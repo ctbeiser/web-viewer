@@ -161,7 +161,7 @@
 "ContextMenu.BookmarkLinkButtonTitle" = "Enlace a marcadores";
 
 /* The label text in the Button Toast for switching to a fresh New Private Tab. */
-"ContextMenu.ButtonToast.NewPrivateTabOpened.LabelText" = "Se abrió una nueva pestaña privada";
+"ContextMenu.ButtonToast.NewPrivateTabOpened.LabelText" = "Se ha abierto una nueva pestaña privada";
 
 /* The label text in the Button Toast for switching to a fresh New Private Tab. */
 "ContextMenu.ButtonToast.NewPrivateTabOpened.LabelText.v113" = "Se abrió una nueva pestaña privada";
@@ -170,7 +170,7 @@
 "ContextMenu.ButtonToast.NewTabOpened.ButtonText" = "Cambiar";
 
 /* The label text in the Button Toast for switching to a fresh New Tab. */
-"ContextMenu.ButtonToast.NewTabOpened.LabelText" = "Se abrió una nueva pestaña";
+"ContextMenu.ButtonToast.NewTabOpened.LabelText" = "Se ha abierto una nueva pestaña";
 
 /* The label text in the Button Toast for switching to a fresh New Tab. */
 "ContextMenu.ButtonToast.NewTabOpened.LabelText.v114" = "Nueva pestaña abierta";
@@ -563,7 +563,7 @@
 "Keyboard.Shortcuts.Section.Window" = "Ventana";
 
 /* A label indicating the keyboard shortcut of opening the application's settings menu. This label is displayed inside the Discoverability overlay when a user presses the Command key. The Discoverability overlay and shortcut become available only when a user has connected a hardware keyboard to an iPad. See https://drive.google.com/file/d/1gH3tbvDceg7yG5N67NIHS-AXgDgCzBHN/view?usp=sharing for more details. */
-"Keyboard.Shortcuts.Settings" = "Configuración";
+"Keyboard.Shortcuts.Settings" = "Ajustes";
 
 /* A label indicating the keyboard shortcut of showing all bookmarks. This label is displayed in the Discoverability overlay when a user presses the Command key. The Discoverability overlay and shortcut become available only when a user has connected a hardware keyboard to an iPad. See https://drive.google.com/file/d/1gH3tbvDceg7yG5N67NIHS-AXgDgCzBHN/view?usp=sharing for more details. */
 "Keyboard.Shortcuts.ShowBookmarks" = "Mostrar marcadores";
@@ -842,7 +842,7 @@
 "Menu.TrackingProtectionDescription.Fingerprinters" = "La configuración de tu navegador y equipo es única. Los analizadores de huellas digitales recopilan una gran variedad de esas configuraciones únicas para crear un perfil de ti y rastrearte mientras navegas.";
 
 /* Description of social network trackers. */
-"Menu.TrackingProtectionDescription.SocialNetworksNew" = "Las redes sociales colocan rastreadores para que otros sitios web construyan un perfil más completo dirigido a ti. Si bloqueas estos rastreadores, muchas empresas de medios sociales dejarán de tener acceso a tus datos y no podrán ver tus actividades en línea.";
+"Menu.TrackingProtectionDescription.SocialNetworksNew" = "Las redes sociales colocan rastreadores en otros sitios web para crear un perfil más completo y personalizado sobre ti. Al bloquear estos rastreadores reduces la visibilidad que tienen las empresas dueñas de estas redes sobre tu actividad en línea.";
 
 /* The title that shows the number of fingerprinting scripts blocked */
 "Menu.TrackingProtectionFingerprintersBlocked.Title" = "Analizadores de huellas digitales";
@@ -1097,7 +1097,7 @@
 "SentTab_TabArrivingNotification_WithDevice_body" = "Se agregó una nueva pestaña en %@";
 
 /* Title of notification shown when the device is sent one or more tabs from the named device. %@ is the placeholder for the device name. This device name will be localized by that device. */
-"SentTab_TabArrivingNotification_WithDevice_title" = "Se recibió una pestaña desde %@";
+"SentTab_TabArrivingNotification_WithDevice_title" = "Pestaña recibida de %@";
 
 /* Body of notification received after a spurious message from FxA has been received. */
 "SentTab.NoTabArrivingNotification.body" = "Selecciona para empezar";
