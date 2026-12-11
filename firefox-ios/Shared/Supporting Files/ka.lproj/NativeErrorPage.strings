@@ -14,7 +14,7 @@
 "NativeErrorPage.BadCertDomain.AdvancedWarning2.v149" = "თუ დაწესებულების ქსელში ხართ, მხარდაჭერის გუნდს ეცოდინება ამის შესახებ ვრცლად.";
 
 /* On certificate error page, this is the description explaining the security risk. */
-"NativeErrorPage.BadCertDomain.Description.v149" = "ვიღაც, საიტად ასაღებს თავს და შეიძლება ეცადოს თქვენი პირადი ინფორმაციის მოპარვას. თქვენი კავშირის პარამეტრებიც შესაძლოა, გაუმართავი იყოს.";
+"NativeErrorPage.BadCertDomain.Description.v149" = "ვიღაც მოჩვენებითი საიტით შეიძლება ცდილობდეს მოიპაროს თქვენი პირადი მონაცემები. ამას გარდა, შესაძლოა, თქვენი კავშირის პარამეტრები იყოს გაუმართავი.";
 
 /* On certificate error page, this is the label prefix for the error code. %@ is the error code (e.g. SSL_ERROR_BAD_CERT_DOMAIN). */
 "NativeErrorPage.BadCertDomain.ErrorCodeLabel.v149" = "შეცდომის კოდი: %@";

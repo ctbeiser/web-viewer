@@ -71,7 +71,7 @@
 "Addresses.EditAddress.AutofillAddressPostalCode.v129" = "PSČ";
 
 /* Label for the post town field, used primarily in the UK and some other regions for mail sorting. Essential for users in applicable areas to specify for correct mail delivery through autofill. */
-"Addresses.EditAddress.AutofillAddressPostTown.v129" = "Pošta - mesto";
+"Addresses.EditAddress.AutofillAddressPostTown.v129" = "Pošta – mesto";
 
 /* Label for the prefecture field, essential for addresses in countries like Japan where prefectures are a major administrative division. Aids in precise location specification for autofill. */
 "Addresses.EditAddress.AutofillAddressPrefecture.v129" = "Prefektúra";

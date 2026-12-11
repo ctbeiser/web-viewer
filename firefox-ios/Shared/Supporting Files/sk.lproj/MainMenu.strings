@@ -71,7 +71,7 @@
 "MainMenu.PanelLinkSection.AccessibilityLabels.Bookmarks.v132" = "Záložky";
 
 /* On the main menu, the accessibility label for the action that will take the user to the Downloads panel. */
-"MainMenu.PanelLinkSection.AccessibilityLabels.Downloads.v132" = "Stiahnuť";
+"MainMenu.PanelLinkSection.AccessibilityLabels.Downloads.v132" = "Stiahnuté súbory";
 
 /* On the main menu, the accessibility label for the action that will take the user to the History panel. */
 "MainMenu.PanelLinkSection.AccessibilityLabels.History.v132" = "História";
@@ -134,7 +134,7 @@
 "MainMenu.Submenus.Save.AccessibilityLabels.AddToHomeScreen.Subtitle.v132" = "Domov";
 
 /* On the main menu, in the Save submenu, the accessibility label for the menu component that allows a user to add a website to the iOS home screen. */
-"MainMenu.Submenus.Save.AccessibilityLabels.AddToHomeScreen.Title.v132" = "Pridať na úvodnú obrazovku";
+"MainMenu.Submenus.Save.AccessibilityLabels.AddToHomeScreen.Title.v132" = "Pridať na domovskú obrazovku";
 
 /* On the main menu, a string below the Save submenu accessibility label, indicating what kind of tools are available in that menu. This string is for the Shortcuts tool. */
 "MainMenu.Submenus.Save.AccessibilityLabels.AddToShortcuts.Subtitle.v132" = "Skratka";
@@ -173,7 +173,7 @@
 "MainMenu.Submenus.Save.AddToHomeScreen.Subtitle.v131" = "Úvodná obrazovka";
 
 /* On the main menu, in the Save submenu, the title for the menu component that allows a user to add a website to the home screen. */
-"MainMenu.Submenus.Save.AddToHomeScreen.Title.v131" = "Pridať na plochu";
+"MainMenu.Submenus.Save.AddToHomeScreen.Title.v131" = "Pridať na domovskú obrazovku";
 
 /* On the main menu, a string below the Save submenu title, indicating what kind of tools are available in that menu. This string is for the Shortcuts tool. */
 "MainMenu.Submenus.Save.AddToShortcuts.Subtitle.v131" = "Skratka";
@@ -295,12 +295,6 @@
 /* On the main menu, the title for the action that will take the user to the Share module in the application. */
 "MainMenu.Submenus.Tools.Share.Title.v144" = "Zdieľať";
 
-/* On the main menu, the title for the action that will turn Website's Dark Mode off in the application. */
-"MainMenu.Submenus.Tools.WebsiteDarkMode.Off.Title.v137" = "Vypnúť tmavý režim webových stránok";
-
-/* On the main menu, the title for the action that will turn Website's Dark Mode on in the application. */
-"MainMenu.Submenus.Tools.WebsiteDarkMode.On.Title.v137" = "Zapnúť tmavý režim webových stránok";
-
 /* On the main menu, the title for the action that indicate, website dark mode can be turned on or off. */
 "MainMenu.Submenus.Tools.WebsiteDarkMode.Title.v141" = "Tmavý režim webových stránok";
 
@@ -365,7 +359,7 @@
 "MainMenu.ToolsSection.AccessibilityLabels.Save.v133" = "Podponuka Uložiť";
 
 /* On the main menu, the accessibility label for the action that will summarize the content of the webpage. */
-"MainMenu.ToolsSection.AccessibilityLabels.SummarizePage.v142" = "Vytvor súhrn stránky";
+"MainMenu.ToolsSection.AccessibilityLabels.SummarizePage.v142" = "Vytvoriť súhrn stránky";
 
 /* On the main menu, the accessibility label for the action that will switch a site from mobile version to the desktop version, if available. */
 "MainMenu.ToolsSection.AccessibilityLabels.SwitchToDesktopSite.v132" = "Prepnúť na plnú verziu webu";
@@ -410,7 +404,7 @@
 "MainMenu.ToolsSection.SaveSubmenu.Title.v131" = "Uložiť";
 
 /* On the main menu, the title for the action that will summarize the content of the webpage. */
-"MainMenu.ToolsSection.SummarizePage.Title.v142" = "Vytvor súhrn stránky";
+"MainMenu.ToolsSection.SummarizePage.Title.v142" = "Vytvoriť súhrn stránky";
 
 /* On the main menu, the title for the action that will switch a site from mobile version to the desktop version, if available. */
 "MainMenu.ToolsSection.SwitchToDesktopSite.Title.v131" = "Prepnúť na verziu pre počítače";
