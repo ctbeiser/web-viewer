@@ -43,7 +43,10 @@ Change the Blockzilla app target `PRODUCT_NAME` from `"Firefox Focus"` to
 built app name are consistent. Also update shared Xcode schemes under
 `Blockzilla.xcodeproj/xcshareddata/xcschemes/` so every `BuildableName` that
 points at the Blockzilla app uses `Web Viewer.app` instead of
-`Firefox Focus.app`.
+`Firefox Focus.app`. Point the ClientTests target's `TEST_HOST` at
+`Web Viewer.app/Web Viewer` in every Focus build configuration, and keep the
+app target's `PRODUCT_MODULE_NAME` set to `Firefox_Focus` so ClientTests can
+continue importing it.
 
 Set `INFOPLIST_KEY_LSApplicationCategoryType` to
 `public.app-category.utilities` for the app build configurations.
@@ -579,3 +582,12 @@ check that Web Viewer compiles. The Focus UI tests remain available manually.
 After syncing with upstream, keep only `workflow_dispatch` and `workflow_call`
 triggers in other workflows. Remove workflows that have neither trigger,
 including Mozilla's Glean probe scraper.
+
+---
+
+## 20. Keep Dragged URLs Current
+
+In `Blockzilla/BrowserViewController.swift`, apply every WebKit location-change
+callback to the URL bar and search overlay. The URL bar drag interaction uses
+this value, so redirects and same-document navigation must update it before a
+URL is dragged into another app.

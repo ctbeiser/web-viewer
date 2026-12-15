@@ -77,6 +77,25 @@ class BrowserViewControllerTests: XCTestCase {
         XCTAssertEqual(components.queryItems, [URLQueryItem(name: "url", value: sourceURL.absoluteString)])
     }
 
+    func testWebControllerURLChangeUpdatesURLBar() throws {
+        let browserViewController = BrowserViewController(
+            shortcutManager: ShortcutsManager(),
+            authenticationManager: AuthenticationManager(),
+            onboardingEventsHandler: onboardingEventsHandler,
+            gleanUsageReportingMetricsService: GleanUsageReportingMetricsService(),
+            themeManager: themeManager
+        )
+        browserViewController.loadViewIfNeeded()
+
+        let urlBar = try XCTUnwrap(findSubview(ofType: URLBar.self, in: browserViewController.view))
+        urlBar.url = try XCTUnwrap(URL(string: "https://example.com/old"))
+        let updatedURL = try XCTUnwrap(URL(string: "https://example.com/current"))
+
+        browserViewController.webControllerURLDidChange(MockLegacyWebController(), url: updatedURL)
+
+        XCTAssertEqual(urlBar.url, updatedURL)
+    }
+
     func testForcedDarkModeOverrideState_reflectsAutoNightModeAndOverride() {
         XCTAssertEqual(
             BrowserViewController.forcedDarkModeOverrideState(isAppOverrideActive: false, isUserDisabled: false),
@@ -169,6 +188,14 @@ class BrowserViewControllerTests: XCTestCase {
         return data
     }
 
+    private func findSubview<T: UIView>(ofType type: T.Type, in view: UIView) -> T? {
+        if let matchingView = view as? T {
+            return matchingView
+        }
+
+        return view.subviews.lazy.compactMap { self.findSubview(ofType: type, in: $0) }.first
+    }
+
     func testLegacyWebViewUsesPersistentWebsiteDataStore() {
         let controller = LegacyWebViewController(
             trackingProtectionManager: TrackingProtectionManager(isTrackingEnabled: { false }),
@@ -182,6 +209,14 @@ class BrowserViewControllerTests: XCTestCase {
 
         XCTAssertTrue(controller.browserView.configuration.websiteDataStore.isPersistent)
     }
+}
+
+private final class MockLegacyWebController: LegacyWebController {
+    weak var delegate: LegacyWebControllerDelegate?
+    var canGoBack = false
+    var canGoForward = false
+
+    func load(_ request: URLRequest) { }
 }
 
 private class MockUserDefaults: UserDefaults {
