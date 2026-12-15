@@ -1,16 +1,6 @@
 name: 'Firefox: reference string linter'
 permissions: read-all
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'focus-ios/**'
-  pull_request:
-    branches:
-      - main
-    paths-ignore:
-      - 'focus-ios/**'
   workflow_dispatch:
 
 jobs:

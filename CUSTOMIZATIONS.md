@@ -570,9 +570,12 @@ Wi-Fi. Set `DEVICE_ID` when more than one paired iPhone is available.
 
 ---
 
-## 19. Fork-Scoped Glean Probe Scraper
+## 19. GitHub Actions for Web Viewer
 
-The `glean-probe-scraper` workflow should invoke Mozilla's reusable workflow
-only when `github.repository` is `mozilla-mobile/firefox-ios`. Mozilla's
-production probe-scraper service does not register the Web Viewer fork, so
-submitting `ctbeiser/web-viewer` always returns an HTTP 400 response.
+Only `.github/workflows/focus-ios-ci.yml` runs automatically, on pushes to
+`main`. It runs `./bootstrap.sh focus` and `scripts/build-simulator.sh` to
+check that Web Viewer compiles. The Focus UI tests remain available manually.
+
+After syncing with upstream, keep only `workflow_dispatch` and `workflow_call`
+triggers in other workflows. Remove workflows that have neither trigger,
+including Mozilla's Glean probe scraper.

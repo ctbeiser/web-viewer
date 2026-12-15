@@ -1,18 +1,6 @@
 name: 'Focus: reference string linter'
 permissions: read-all
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'focus-ios/**'
-      - '.github/workflows/focus-ios-l10n-linter.yml'
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'focus-ios/**'
-      - '.github/workflows/focus-ios-l10n-linter.yml'
   workflow_dispatch:
 
 jobs:
