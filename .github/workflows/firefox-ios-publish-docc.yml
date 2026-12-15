@@ -1,12 +1,6 @@
 name: Build and publish ComponentLibrary DocC
 on:
   workflow_dispatch: # Allow manual runs
-  push:
-    branches:
-      - main
-    paths: # Only runs on changes to BrowserKit files
-      - BrowserKit/Sources/ComponentLibrary/**
-      - .github/workflows/firefox-ios-publish-docc.yml
 
 permissions:
   contents: read

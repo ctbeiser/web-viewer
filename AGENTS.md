@@ -28,7 +28,7 @@ fxios test
 
 ### Continuous Integration
 
-`.github/workflows/focus-ios-ci.yml` bootstraps and builds the `Focus` scheme for an unsigned iOS Simulator on every pull request, every push to `main`, and manual dispatches. Keep this check on Focus rather than the Firefox `Fennec` scheme. The scheduled and manual Focus UI-test workflows remain separate from this compiler check.
+`.github/workflows/focus-ios-ci.yml` is the only workflow that runs automatically. It bootstraps and builds the `Focus` scheme for an unsigned iOS Simulator on pushes to `main` and on manual dispatch. Keep the Focus UI tests separate and run them manually.
 
 ### JavaScript User Scripts
 
