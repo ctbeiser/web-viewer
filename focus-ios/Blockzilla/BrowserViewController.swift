@@ -1171,11 +1171,15 @@ final class BrowserViewController: UIViewController { // swiftlint:disable:this 
     // FXIOS-8640 - #19163 - Clean up Focus iOS WebEngine related code
     // This function won't exist as is as part of the WebEngine. URL bar gets updated through onLocationChange(url:)
     func updateURLBar() {
-        if webViewController.url?.absoluteString != "about:blank" {
-            resetForcedDarkModeOverrideIfSiteChanged(to: webViewController.url)
-            urlBar.url = webViewController.url
-            overlayView.currentURL = urlBar.url?.absoluteString ?? ""
-        }
+        updateURLBar(to: webViewController.url)
+    }
+
+    private func updateURLBar(to url: URL?) {
+        guard url?.absoluteString != "about:blank" else { return }
+
+        resetForcedDarkModeOverrideIfSiteChanged(to: url)
+        urlBar.url = url
+        overlayView.currentURL = url?.absoluteString ?? ""
     }
 
     @available(iOS 14, *)
@@ -1740,6 +1744,7 @@ extension BrowserViewController: LegacyWebControllerDelegate {
     }
 
     func webControllerURLDidChange(_ controller: LegacyWebController, url: URL) {
+        updateURLBar(to: url)
         showToolbars()
     }
 
