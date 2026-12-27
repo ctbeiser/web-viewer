@@ -14,8 +14,11 @@ class MockMainMenuCoordinatorDelegate: MainMenuCoordinatorDelegate {
     private(set) var updateZoomPageBarVisibilityCalled = 0
     private(set) var presentSavePDFControllerCalled = 0
     private(set) var presentSiteProtectionsCalled = 0
+    private(set) var presentReportBrokenSiteCalled = 0
+    private(set) var presentReportBrokenSiteURL: URL?
+    private(set) var presentAdBlockerSettingsCalled = 0
+    private(set) var presentVPNSettingsCalled = 0
     private(set) var showPrintSheetCalled = 0
-    private(set) var showReaderModeCalled = 0
     private(set) var showShareSheetForCurrentlySelectedTabCalled = 0
     private(set) var showSummarizePanelCalled = 0
     private(set) var showSummarizePanelTrigger: SummarizerTrigger?
@@ -52,12 +55,21 @@ class MockMainMenuCoordinatorDelegate: MainMenuCoordinatorDelegate {
         presentSiteProtectionsCalled += 1
     }
 
-    func showPrintSheet() {
-        showPrintSheetCalled += 1
+    func presentReportBrokenSite(url: URL?) {
+        presentReportBrokenSiteCalled += 1
+        presentReportBrokenSiteURL = url
     }
 
-    func showReaderMode() {
-        showReaderModeCalled += 1
+    func presentAdBlockerSettings() {
+        presentAdBlockerSettingsCalled += 1
+    }
+
+    func presentVPNSettings() {
+        presentVPNSettingsCalled += 1
+    }
+
+    func showPrintSheet() {
+        showPrintSheetCalled += 1
     }
 
     func showShareSheetForCurrentlySelectedTab() {

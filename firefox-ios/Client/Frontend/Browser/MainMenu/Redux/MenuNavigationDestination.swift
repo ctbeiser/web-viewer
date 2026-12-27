@@ -6,6 +6,7 @@ import Foundation
 import SummarizeKit
 
 enum MainMenuNavigationDestination: Equatable {
+    case adBlocker
     case bookmarks
     case defaultBrowser
     case downloads
@@ -18,8 +19,10 @@ enum MainMenuNavigationDestination: Equatable {
     case siteProtections
     case syncSignIn
     case printSheet
+    case reportBrokenSite
     case shareSheet
     case saveAsPDF
+    case vpn
     case webpageSummary(config: SummarizerConfig?)
     case zoom
     case translatePage
@@ -31,6 +34,7 @@ enum MainMenuNavigationDestination: Equatable {
     /// revert to using CaseIterable on the enum.
     public static var allCasesForTests: [MainMenuNavigationDestination] {
         [
+            .adBlocker,
             .bookmarks,
             .defaultBrowser,
             .downloads,
@@ -43,8 +47,10 @@ enum MainMenuNavigationDestination: Equatable {
             .siteProtections,
             .syncSignIn,
             .printSheet,
+            .reportBrokenSite,
             .shareSheet,
             .saveAsPDF,
+            .vpn,
             .webpageSummary(config: SummarizerConfig(instructions: "", options: [:])),
             .zoom,
             .translatePage

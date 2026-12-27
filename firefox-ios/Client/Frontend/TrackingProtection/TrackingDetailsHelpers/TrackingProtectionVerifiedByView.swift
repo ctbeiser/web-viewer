@@ -7,7 +7,7 @@ import UIKit
 import Common
 
 class TrackingProtectionVerifiedByView: UIView {
-    private struct UX {
+    private enum UX {
         static let labelsVerticalMargins: CGFloat = 11
     }
 
@@ -53,7 +53,7 @@ class TrackingProtectionVerifiedByView: UIView {
 
     // MARK: ThemeApplicable
     public func applyTheme(theme: Theme) {
-        backgroundColor = theme.colors.layer2
+        backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer2
         verifiedByLabel.textColor = theme.colors.textPrimary
     }
 }

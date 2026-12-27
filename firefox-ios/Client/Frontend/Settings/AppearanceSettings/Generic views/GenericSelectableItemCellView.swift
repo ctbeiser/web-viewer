@@ -6,7 +6,7 @@ import SwiftUI
 import Common
 
 struct GenericSelectableItemCellView: View {
-    private struct UX {
+    private enum UX {
         static let horizontalSpacing: CGFloat = 16
         static let minHeight: CGFloat = 24
     }
@@ -14,6 +14,7 @@ struct GenericSelectableItemCellView: View {
     let title: String
     let isSelected: Bool
     let theme: Theme?
+    let a11yIdentifier: String
     private(set) var onTap: () -> Void
 
     var textColor: Color {
@@ -26,6 +27,10 @@ struct GenericSelectableItemCellView: View {
 
     var backgroundColor: Color {
         return Color(theme?.colors.layer5 ?? UIColor.clear)
+    }
+
+    var selectionTraits: AccessibilityTraits {
+        isSelected ? .isSelected : []
     }
 
     var body: some View {
@@ -46,8 +51,11 @@ struct GenericSelectableItemCellView: View {
         .padding(.horizontal, UX.horizontalSpacing)
         .background(backgroundColor)
         .accessibilityElement()
+        .accessibilityIdentifier(a11yIdentifier)
         .accessibilityLabel(title)
+        .accessibilityValue(isSelected ? "1" : "0")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selectionTraits)
         .onTapGesture {
             onTap()
         }

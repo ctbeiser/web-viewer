@@ -26,7 +26,7 @@
       }
 
       p {
-        font-family: -apple-system, sans-serif;
+        font-family: ui-sans-serif, sans-serif;
         text-align: center;
       }
 
@@ -67,7 +67,7 @@
       request.open("GET", "/reader-mode/page-exists" + document.location.search, true);
       request.onload = function() {
         if (request.status == 200) {
-          webkit.messageHandlers.localRequestHelper.postMessage({ appIdToken: APP_ID_TOKEN, type: "reload" });
+          window.location.reload();
         } else {
           triggerCheck();
         }

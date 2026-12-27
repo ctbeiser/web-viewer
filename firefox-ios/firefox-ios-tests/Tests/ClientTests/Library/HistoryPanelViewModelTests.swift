@@ -18,14 +18,11 @@ class HistoryPanelViewModelTests: XCTestCase {
         try await super.setUp()
 
         DependencyHelperMock().bootstrapDependencies()
-        profile = MockProfile(databasePrefix: "HistoryPanelViewModelTest")
-        profile.reopen()
+        profile = makeProfile()
     }
 
     override func tearDown() async throws {
         DependencyHelperMock().reset()
-        clear(profile: profile)
-        profile.shutdown()
         profile = nil
         try await super.tearDown()
     }
@@ -187,6 +184,32 @@ class HistoryPanelViewModelTests: XCTestCase {
         }
     }
 
+    func testDeleteEverythingHistory() {
+        setupSiteVisits()
+
+        let result = profile.places.deleteEverythingHistory()
+        XCTAssertTrue(result.value.isSuccess, "History cleared.")
+    }
+
+    func testRemoveHistoryItems_ForSearchResultSite_RemovesEveryListRowForThatURL() {
+        let subject = createSubject()
+        let url = "https://example.com/page"
+        let now = Date().toMillisecondsSince1970()
+        [now - 120_000, now - 60_000].forEach { timestamp in
+            let observation = VisitObservation(url: url, title: "Page", visitType: .link, at: timestamp)
+            XCTAssertTrue(profile.places.applyObservation(visitObservation: observation).value.isSuccess)
+        }
+
+        fetchHistory(from: subject) { _ in
+            XCTAssertEqual(subject.dateGroupedSites.allItems().map(\.url), [url, url])
+
+            let searchResultSite = Site.createBasicSite(url: url, title: "Page")
+            subject.removeHistoryItems(item: [.site(searchResultSite)], at: 0)
+
+            XCTAssertTrue(subject.dateGroupedSites.isEmpty)
+        }
+    }
+
     // MARK: - Setup
     private func createSubject() -> HistoryPanelViewModel {
         let subject = HistoryPanelViewModel(profile: profile)
@@ -209,13 +232,6 @@ class HistoryPanelViewModelTests: XCTestCase {
         let result = profile.places.applyObservation(visitObservation: visitObservation)
 
         XCTAssertEqual(true, result.value.isSuccess, "Site added: \(url).", file: file, line: line)
-    }
-
-    private func clear(profile: MockProfile,
-                       file: StaticString = #filePath,
-                       line: UInt = #line) {
-        let result = profile.places.deleteEverythingHistory()
-        XCTAssertTrue(result.value.isSuccess, "History cleared.", file: file, line: line)
     }
 
     private func fetchHistory(from subject: HistoryPanelViewModel,
@@ -247,30 +263,5 @@ class HistoryPanelViewModelTests: XCTestCase {
         }
 
         waitForExpectations(timeout: 5)
-    }
-
-    private func createSearchTermGroup(timestamp: MicrosecondTimestamp,
-                                       file: StaticString = #filePath,
-                                       line: UInt = #line) -> ASGroup<Site> {
-        var groupSites = [Site]()
-        for index in 0...3 {
-            var site = Site.createBasicSite(url: "http://site\(index).com", title: "Site \(index)")
-            site.latestVisit = Visit(date: timestamp)
-            let visit = VisitObservation(
-                url: site.url,
-                title: site.title,
-                visitType: .link,
-                at: Int64(timestamp) / 1000
-            )
-            XCTAssertTrue(
-                profile.places.applyObservation(visitObservation: visit).value.isSuccess,
-                "Site added: \(site.url).",
-                file: file,
-                line: line
-            )
-            groupSites.append(site)
-        }
-
-        return ASGroup<Site>(searchTerm: "site", groupedItems: groupSites, timestamp: timestamp)
     }
 }

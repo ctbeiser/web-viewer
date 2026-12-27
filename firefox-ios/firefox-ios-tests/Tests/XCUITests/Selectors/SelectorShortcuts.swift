@@ -10,6 +10,12 @@ extension Selector {
         Selector(strategy: .anyById(id), value: id, description: description, groups: groups)
     }
 
+    /// Matches an element of any type by its accessibility identifier. Use when the element's XCUIElement
+    /// type is uncertain (e.g. a label that surfaces as a link/otherElement due to embedded interactions).
+    static func anyElementById(_ id: String, description: String, groups: [String] = []) -> Selector {
+        Selector(strategy: .anyElementById(id), value: id, description: description, groups: groups)
+    }
+
     static func buttonId(_ id: String, description: String, groups: [String] = []) -> Selector {
         Selector(strategy: .buttonById(id), value: id, description: description, groups: groups)
     }
@@ -97,6 +103,27 @@ extension Selector {
         return Selector(strategy: .predicate(p), value: id, description: description, groups: groups)
     }
 
+    static func cellIdBeginsWith(_ prefix: String, description: String, groups: [String] = []) -> Selector {
+        let p = NSPredicate(format: "elementType == %d AND identifier BEGINSWITH %@",
+                            XCUIElement.ElementType.cell.rawValue,
+                            prefix)
+        return Selector(strategy: .predicate(p), value: prefix, description: description, groups: groups)
+    }
+
+    static func cellLabelBeginsWith(_ prefix: String, description: String, groups: [String] = []) -> Selector {
+        let p = NSPredicate(format: "elementType == %d AND label BEGINSWITH %@",
+                            XCUIElement.ElementType.cell.rawValue,
+                            prefix)
+        return Selector(strategy: .predicate(p), value: prefix, description: description, groups: groups)
+    }
+
+    /// Matches a toggle row by the text it shows, for rows whose cell has neither an identifier nor a label.
+    static func switchCellContainingStaticText(_ label: String,
+                                               description: String,
+                                               groups: [String] = []) -> Selector {
+        Selector(strategy: .switchCellContainingStaticText(label), value: label, description: description, groups: groups)
+    }
+
     static func cellByLabel(_ label: String, description: String, groups: [String]) -> Selector {
         let p = NSPredicate(format: "elementType == %d AND label == %@",
                             XCUIElement.ElementType.cell.rawValue,
@@ -124,6 +151,21 @@ extension Selector {
         )
     }
 
+    static func iconById(_ id: String, description: String, groups: [String] = []) -> Selector {
+        Selector(
+            strategy: .predicate(
+                NSPredicate(
+                    format: "elementType == %d AND identifier == %@",
+                    XCUIElement.ElementType.icon.rawValue,
+                    id
+                )
+            ),
+            value: id,
+            description: description,
+            groups: groups
+        )
+    }
+
     static func staticTextByExactLabel(_ label: String, description: String, groups: [String] = []) -> Selector {
         Selector(
             strategy: .predicate(
@@ -137,6 +179,12 @@ extension Selector {
             description: description,
             groups: groups
         )
+    }
+
+    static func textFieldContainingButton(labeled label: String,
+                                          description: String,
+                                          groups: [String] = []) -> Selector {
+        Selector(strategy: .textFieldContainingButtonByLabel(label), value: label, description: description, groups: groups)
     }
 
     static func staticTextLabelContains(_ text: String, description: String, groups: [String] = []) -> Selector {
@@ -154,14 +202,14 @@ extension Selector {
         )
     }
 
-    static func cellStaticTextLabelContains(_ text: String, description: String, groups: [String] = []) -> Selector {
+    static func staticTextLabelBeginsWith(_ prefix: String, description: String, groups: [String] = []) -> Selector {
         let predicate = NSPredicate(
-            format: "elementType == %d AND label CONTAINS[c] %@",
+            format: "elementType == %d AND label BEGINSWITH %@",
             XCUIElement.ElementType.staticText.rawValue,
-            text
+            prefix
         )
         return Selector(strategy: .predicate(predicate),
-                        value: text,
+                        value: prefix,
                         description: description,
                         groups: groups)
     }
@@ -173,6 +221,20 @@ extension Selector {
                  value: id,
                  description: description,
                  groups: groups
+        )
+    }
+
+    static func searchFieldByIdOrLabel(_ value: String, description: String, groups: [String] = []) -> Selector {
+        let predicate = NSPredicate(
+            format: "elementType == %d AND (identifier == %@ OR label == %@)",
+            XCUIElement.ElementType.searchField.rawValue,
+            value,
+            value
+        )
+        return Selector(strategy: .predicate(predicate),
+                        value: value,
+                        description: description,
+                        groups: groups
         )
     }
 
@@ -283,6 +345,18 @@ extension Selector {
                         groups: groups)
     }
 
+    /// Matches buttons whose identifier starts with `prefix`, leaving out the one with identifier `excludedId`.
+    static func buttonIdBeginsWith(_ prefix: String,
+                                   excluding excludedId: String,
+                                   description: String,
+                                   groups: [String] = []) -> Selector {
+        let p = NSPredicate(format: "elementType == %d AND identifier BEGINSWITH %@ AND identifier != %@",
+                            XCUIElement.ElementType.button.rawValue,
+                            prefix,
+                            excludedId)
+        return Selector(strategy: .predicate(p), value: prefix, description: description, groups: groups)
+    }
+
     static func buttonLabelContains(_ text: String,
                                     description: String,
                                     groups: [String] = []) -> Selector {
@@ -290,6 +364,26 @@ extension Selector {
             format: "elementType == %d AND label CONTAINS[c] %@",
             XCUIElement.ElementType.button.rawValue,
             text
+        )
+
+        return Selector(
+            strategy: .predicate(predicate),
+            value: text,
+            description: description,
+            groups: groups
+        )
+    }
+
+    /// Matches a button whose label contains either text, for elements labelled differently per scheme.
+    static func buttonLabelContainsEither(_ text: String,
+                                          or otherText: String,
+                                          description: String,
+                                          groups: [String] = []) -> Selector {
+        let predicate = NSPredicate(
+            format: "elementType == %d AND (label CONTAINS[c] %@ OR label CONTAINS[c] %@)",
+            XCUIElement.ElementType.button.rawValue,
+            text,
+            otherText
         )
 
         return Selector(
@@ -442,6 +536,165 @@ extension Selector {
           description: description,
           groups: groups
           )
+    }
+
+    static func collectionViewButtonByLabel(_ label: String, description: String, groups: [String] = []) -> Selector {
+        Selector(strategy: .collectionViewButtonByLabel(label), value: label, description: description, groups: groups)
+    }
+
+    static func otherElementsButtonByLabel(_ label: String, description: String, groups: [String] = []) -> Selector {
+        Selector(strategy: .otherElementsButtonByLabel(label), value: label, description: description, groups: groups)
+    }
+
+    /// Matches a button only inside `container`, for labels that other buttons in the app share.
+    static func buttonByLabel(_ label: String,
+                              in container: Selector,
+                              description: String,
+                              groups: [String] = []) -> Selector {
+        Selector(
+            strategy: .buttonInContainerByLabel(container: container, label: label),
+            value: label,
+            description: description,
+            groups: groups
+        )
+    }
+
+    /// Matches the first text field inside `container`, e.g. a form field in a web view.
+    static func textField(in container: Selector, description: String, groups: [String] = []) -> Selector {
+        Selector(
+            strategy: .textFieldInContainer(container: container),
+            value: "textField",
+            description: description,
+            groups: groups
+        )
+    }
+
+    /// Matches elements of `type` inside `container`, optionally filtered by `matching` and by what they contain.
+    static func element(_ type: XCUIElement.ElementType,
+                        in container: Selector,
+                        matching: NSPredicate? = nil,
+                        containing: NSPredicate? = nil,
+                        value: String,
+                        description: String,
+                        groups: [String] = []) -> Selector {
+        Selector(
+            strategy: .elementInContainer(container: container, type: type, matching: matching, containing: containing),
+            value: value,
+            description: description,
+            groups: groups
+        )
+    }
+
+    static func staticTextByExactLabel(_ label: String,
+                                       in container: Selector,
+                                       description: String,
+                                       groups: [String] = []) -> Selector {
+        element(.staticText,
+                in: container,
+                matching: NSPredicate(format: "label == %@", label),
+                value: label,
+                description: description,
+                groups: groups)
+    }
+
+    /// Matches cells inside `container` holding a text with this exact label.
+    static func cellContainingStaticText(_ label: String,
+                                         in container: Selector,
+                                         description: String,
+                                         groups: [String] = []) -> Selector {
+        element(.cell,
+                in: container,
+                containing: NSPredicate(format: "elementType == %d AND label == %@",
+                                        XCUIElement.ElementType.staticText.rawValue,
+                                        label),
+                value: label,
+                description: description,
+                groups: groups)
+    }
+
+    /// Matches cells inside `container` holding a text whose label starts with `prefix`.
+    static func cellContainingStaticText(beginningWith prefix: String,
+                                         in container: Selector,
+                                         description: String,
+                                         groups: [String] = []) -> Selector {
+        element(.cell,
+                in: container,
+                containing: NSPredicate(format: "elementType == %d AND label BEGINSWITH %@",
+                                        XCUIElement.ElementType.staticText.rawValue,
+                                        prefix),
+                value: prefix,
+                description: description,
+                groups: groups)
+    }
+
+    static func imageId(_ id: String, in container: Selector, description: String, groups: [String] = []) -> Selector {
+        element(.image,
+                in: container,
+                matching: NSPredicate(format: "identifier == %@", id),
+                value: id,
+                description: description,
+                groups: groups)
+    }
+
+    static func buttonLabelBeginsWith(_ prefix: String,
+                                      in container: Selector,
+                                      description: String,
+                                      groups: [String] = []) -> Selector {
+        element(.button,
+                in: container,
+                matching: NSPredicate(format: "label BEGINSWITH %@", prefix),
+                value: prefix,
+                description: description,
+                groups: groups)
+    }
+
+    static func elementType(_ type: XCUIElement.ElementType, description: String, groups: [String] = []) -> Selector {
+        Selector(strategy: .predicate(NSPredicate(format: "elementType == %d", type.rawValue)),
+                 value: "\(type)",
+                 description: description,
+                 groups: groups)
+    }
+
+    /// Matches an alert-style action sheet: a Sheet element, or on iOS 17 the "Other" labelled with its title.
+    static func actionSheet(titled title: String, description: String, groups: [String] = []) -> Selector {
+        Selector(strategy: .actionSheetByTitle(title), value: title, description: description, groups: groups)
+    }
+
+    /// Matches the collection view holding an element whose identifier starts with `prefix`.
+    static func collectionViewContainingIdPrefix(_ prefix: String,
+                                                 description: String,
+                                                 groups: [String] = []) -> Selector {
+        Selector(
+            strategy: .collectionViewContainingIdPrefix(prefix),
+            value: prefix,
+            description: description,
+            groups: groups
+        )
+    }
+
+    /// Edit menu items surface as menu items on older iOS and as buttons on newer versions.
+    static func menuItemOrButtonByLabel(_ label: String, description: String, groups: [String] = []) -> Selector {
+        let p = NSPredicate(
+            format: "(elementType == %d OR elementType == %d) AND label == %@",
+            XCUIElement.ElementType.menuItem.rawValue,
+            XCUIElement.ElementType.button.rawValue,
+            label
+        )
+        return Selector(strategy: .predicate(p), value: label, description: description, groups: groups)
+    }
+
+    /// Matches a button by label, skipping the button with `excludedButtonId`.
+    static func buttonByLabel(_ label: String,
+                              excludingButtonId excludedButtonId: String,
+                              description: String,
+                              groups: [String] = []) -> Selector {
+        let p = NSPredicate(
+            format: "elementType == %d AND label == %@ AND identifier != %@",
+            XCUIElement.ElementType.button.rawValue,
+            label,
+            excludedButtonId
+        )
+        return Selector(strategy: .predicate(p), value: label, description: description, groups: groups)
     }
 
     static func otherElementByLabel(_ label: String, description: String, groups: [String] = []) -> Selector {

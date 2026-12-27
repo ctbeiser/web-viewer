@@ -3,15 +3,15 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import UIKit
-import Storage
 import Shared
 import Common
 
 import struct MozillaAppServices.LoginEntry
 
 class PasswordManagerListViewController: SensitiveViewController,
+                                         FeatureFlaggable,
                                          Themeable {
-    private struct UX {
+    private enum UX {
         static let separatorInset: CGFloat = 20
         static let selectAllButtonMargin: CGFloat = 16
     }
@@ -27,10 +27,22 @@ class PasswordManagerListViewController: SensitiveViewController,
     private let searchController = UISearchController(searchResultsController: nil)
     private let loadingView: SettingsLoadingView = .build()
     private var deleteAlert: UIAlertController?
-    private var selectedIndexPaths = [IndexPath]()
     private let tableView: UITableView
     let windowUUID: WindowUUID
     var currentWindowUUID: UUID? { return windowUUID }
+
+    var shouldUsePrivateOverride: Bool { return true }
+    var shouldBeInPrivateTheme: Bool { return false }
+
+    private var usesUpdatedSyncStrings: Bool {
+        featureFlagsProvider.isEnabled(.perDeviceSync)
+    }
+
+    private func currentTheme() -> Theme {
+        return themeManager.resolveTheme(for: windowUUID,
+                                         shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                         shouldBeInPrivateTheme: shouldBeInPrivateTheme)
+    }
 
     weak var coordinator: PasswordManagerFlowDelegate?
 
@@ -47,7 +59,7 @@ class PasswordManagerListViewController: SensitiveViewController,
         self.viewModel = PasswordManagerViewModel(
             profile: profile,
             searchController: searchController,
-            theme: themeManager.getCurrentTheme(for: windowUUID),
+            theme: themeManager.resolveTheme(for: windowUUID, privateOverride: false),
             loginProvider: profile.logins
         )
         self.loginDataSource = LoginDataSource(viewModel: viewModel)
@@ -169,7 +181,7 @@ class PasswordManagerListViewController: SensitiveViewController,
     }
 
     func applyTheme() {
-        let theme = themeManager.getCurrentTheme(for: windowUUID)
+        let theme = currentTheme()
         viewModel.theme = theme
         loginDataSource.viewModel = viewModel
 
@@ -210,11 +222,10 @@ class PasswordManagerListViewController: SensitiveViewController,
                                                    action: #selector(presentAddCredential))
 
     lazy var deleteButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(title: .LoginListDelete,
-                                     style: .plain,
-                                     target: self,
-                                     action: #selector(tappedDelete))
-        return button
+        return UIBarButtonItem(title: .LoginListDelete,
+                               style: .plain,
+                               target: self,
+                               action: #selector(tappedDelete))
     }()
 
     lazy var cancelSelectionButton = UIBarButtonItem(barButtonSystemItem: .cancel,
@@ -305,8 +316,10 @@ extension PasswordManagerListViewController: UISearchControllerDelegate {
 // MARK: - Selectors
 private extension PasswordManagerListViewController {
     func loadLogins(_ query: String? = nil) {
-        loadingView.isHidden = false
-        loadingView.applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+        if let query, !query.isEmpty {
+            loadingView.isHidden = false
+            loadingView.applyTheme(theme: currentTheme())
+        }
         viewModel.loadLogins(query, loginDataSource: self.loginDataSource)
     }
 
@@ -353,8 +366,8 @@ private extension PasswordManagerListViewController {
         viewModel.profile.hasSyncedLogins()
             .uponQueue(.main) { yes in
                 // FXIOS-13228 It should be safe to assumeIsolated here because of `.main` queue above
-                MainActor.assumeIsolated {
-                    self.deleteAlert = UIAlertController.deleteLoginAlertWithDeleteCallback({ [unowned self] _ in
+                MainActor.assumeIsolated { [unowned self] in
+                    self.deleteAlert = UIAlertController.deleteLoginAlertWithDeleteCallback({ _ in
                         // Delete here
                         let guidsToDelete = self.tableView.allLoginIndexPaths.compactMap { index in
                             if let loginRecord = self.viewModel.loginAtIndexPath(index),
@@ -371,7 +384,8 @@ private extension PasswordManagerListViewController {
                                 self?.sendLoginsDeletedTelemetry()
                             }
                         }
-                    }, hasSyncedLogins: yes.successValue ?? true)
+                    }, hasSyncedLogins: yes.successValue ?? true,
+                       usesUpdatedSyncStrings: self.usesUpdatedSyncStrings)
 
                     self.present(self.deleteAlert!, animated: true, completion: nil)
                 }
@@ -423,7 +437,7 @@ extension PasswordManagerListViewController: UITableViewDelegate {
             headerView.showBorder(for: .top, true)
             headerView.showBorder(for: .bottom, true)
         }
-        headerView.applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+        headerView.applyTheme(theme: currentTheme())
         return headerView
     }
 

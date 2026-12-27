@@ -23,17 +23,24 @@ import Common
 /// - `tappedAccessoryButton()`: Handles the tap action on the accessory view.
 final class AutofillAccessoryViewButtonItem: UIBarButtonItem {
     // MARK: - Constants
-    private struct UX {
+    private enum UX {
         static let accessoryImageViewSize: CGFloat = 24
         static let accessoryButtonStackViewSpacing: CGFloat = 2
         static let cornerRadius: CGFloat = 4
-        static let iPadPadding: CGFloat = 80
+        static let contentHorizontalInset: CGFloat = 16
     }
 
     // MARK: - Properties
+    private let containerView = UIView()
     private let accessoryImageView: UIImageView
     private let useAccessoryTextLabel: UILabel
     private let tappedAccessoryButtonAction: (@MainActor () -> Void)?
+
+    private lazy var contentStackView: UIStackView = {
+        let stackView = UIStackView(arrangedSubviews: [accessoryImageView, useAccessoryTextLabel])
+        stackView.spacing = UX.accessoryButtonStackViewSpacing
+        return stackView
+    }()
 
     /// Tint color for the accessory image view.
     var accessoryImageViewTintColor: UIColor? {
@@ -79,13 +86,14 @@ final class AutofillAccessoryViewButtonItem: UIBarButtonItem {
             label.adjustsFontSizeToFitWidth = true
             label.minimumScaleFactor = 0.65
             label.text = labelText
-            label.numberOfLines = 0
+            label.numberOfLines = 1
             label.accessibilityTraits = .button
         }
 
         self.tappedAccessoryButtonAction = tappedAction
         super.init()
         setup()
+        configureOverflowBehavior(image: image, labelText: labelText)
     }
 
     required init?(coder: NSCoder) {
@@ -97,56 +105,22 @@ final class AutofillAccessoryViewButtonItem: UIBarButtonItem {
         configureAccessibility()
         let stackViewTapped = UITapGestureRecognizer(target: self, action: #selector(tappedAccessoryButton))
 
-        // Create a container view for the stack view
-        let containerView = UIView()
-
         // Add the stack view to the container view
-        let accessoryView = UIStackView(arrangedSubviews: [accessoryImageView, useAccessoryTextLabel])
-        accessoryView.spacing = UX.accessoryButtonStackViewSpacing
-
-        // Add the stack view to the container view
-        containerView.addSubview(accessoryView)
-
-        // Add constraints to provide padding
-        accessoryView.translatesAutoresizingMaskIntoConstraints = false
-        let isiPad = UIDevice.current.userInterfaceIdiom == .pad
+        containerView.translatesAutoresizingMaskIntoConstraints = false
+        containerView.addSubview(contentStackView)
+        contentStackView.translatesAutoresizingMaskIntoConstraints = false
 
         if #available(iOS 26.0, *) {
             sharesBackground = false
-            accessoryView.centerXAnchor.constraint(equalTo: containerView.centerXAnchor).isActive = true
-        }
-
-        let leadingConstraint = if #available(iOS 26.0, *), isiPad {
-            accessoryView.leadingAnchor
-                .constraint(
-                    equalTo: containerView.leadingAnchor,
-                    constant: UX.iPadPadding
-                )
-        } else {
-            accessoryView.leadingAnchor
-                .constraint(
-                greaterThanOrEqualTo: containerView.leadingAnchor
-            )
-        }
-
-        let trailingConstraint = if #available(iOS 26.0, *), isiPad {
-            accessoryView.trailingAnchor
-                .constraint(
-                    equalTo: containerView.trailingAnchor,
-                    constant: -UX.iPadPadding
-                )
-        } else {
-            accessoryView.trailingAnchor
-                .constraint(
-                lessThanOrEqualTo: containerView.trailingAnchor
-            )
         }
 
         NSLayoutConstraint.activate([
-            leadingConstraint,
-            trailingConstraint,
-            accessoryView.topAnchor.constraint(equalTo: containerView.topAnchor),
-            accessoryView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
+            contentStackView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor,
+                                                      constant: UX.contentHorizontalInset),
+            contentStackView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor,
+                                                       constant: -UX.contentHorizontalInset),
+            contentStackView.topAnchor.constraint(equalTo: containerView.topAnchor),
+            contentStackView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
         ])
 
         containerView.layer.cornerRadius = UX.cornerRadius
@@ -170,6 +144,12 @@ final class AutofillAccessoryViewButtonItem: UIBarButtonItem {
     private func updateBackgroundColor() {
         if let backgroundColor {
             customView?.backgroundColor = backgroundColor
+        }
+    }
+
+    private func configureOverflowBehavior(image: UIImage?, labelText: String) {
+        menuRepresentation = UIAction(title: labelText, image: image) { [weak self] _ in
+            self?.tappedAccessoryButton()
         }
     }
 

@@ -7,14 +7,26 @@ import XCTest
 
 @testable import Client
 
-final class HomepageStateTests: XCTestCase {
+final class HomepageStateTests: XCTestCase, FeatureFlagTestUtility {
+    internal var mockProfile: MockProfile!
+    internal var mockNimbusLayer: MockNimbusFeatureFlagLayer!
+
     override func setUp() async throws {
         try await super.setUp()
-        await DependencyHelperMock().bootstrapDependencies()
+        mockProfile = makeProfile()
+        mockNimbusLayer = MockNimbusFeatureFlagLayer()
+
+        DependencyHelperMock().bootstrapDependencies(
+            injectedProfile: mockProfile,
+            injectedFeatureFlagProvider: featureFlagsProviderFactory(),
+            injectedUserFeaturePreferences: userFeaturePreferenceManagerFactory()
+        )
     }
 
     override func tearDown() async throws {
         DependencyHelperMock().reset()
+        mockProfile = nil
+        mockNimbusLayer = nil
         try await super.tearDown()
     }
 
@@ -24,11 +36,8 @@ final class HomepageStateTests: XCTestCase {
         XCTAssertEqual(initialState.windowUUID, .XCTestDefaultUUID)
 
         XCTAssertFalse(initialState.headerState.isPrivate)
-        XCTAssertFalse(initialState.headerState.showiPadSetup)
-        XCTAssertFalse(initialState.isZeroSearch)
-        XCTAssertFalse(initialState.shouldTriggerImpression)
-        XCTAssertEqual(initialState.availableContentHeight, 0)
-        XCTAssertEqual(initialState.availableWallpaperHeight, 0)
+        XCTAssertFalse(initialState.trackerBlockerModuleState.shouldShowSection)
+        XCTAssertFalse(initialState.webWidgetState.shouldShowSection)
     }
 
     @MainActor
@@ -36,10 +45,9 @@ final class HomepageStateTests: XCTestCase {
         let initialState = createSubject()
         let reducer = homepageReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             HomepageAction(
-                showiPadSetup: true,
                 windowUUID: .XCTestDefaultUUID,
                 actionType: HomepageActionType.initialize
             )
@@ -47,53 +55,6 @@ final class HomepageStateTests: XCTestCase {
 
         XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
         XCTAssertFalse(newState.headerState.isPrivate)
-        XCTAssertTrue(newState.headerState.showiPadSetup)
-        XCTAssertFalse(newState.isZeroSearch)
-        XCTAssertFalse(initialState.shouldTriggerImpression)
-        XCTAssertEqual(newState.availableContentHeight, initialState.availableContentHeight)
-        XCTAssertEqual(newState.availableWallpaperHeight, initialState.availableWallpaperHeight)
-    }
-
-    @MainActor
-    func test_embeddedHomepageAction_withTrueZeroSearch_returnsExpectedState() {
-        let initialState = createSubject()
-        let reducer = homepageReducer()
-
-        let newState = reducer(
-            initialState,
-            HomepageAction(
-                isZeroSearch: true,
-                windowUUID: .XCTestDefaultUUID,
-                actionType: HomepageActionType.embeddedHomepage
-            )
-        )
-
-        XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertTrue(newState.isZeroSearch)
-        XCTAssertFalse(initialState.shouldTriggerImpression)
-        XCTAssertEqual(newState.availableContentHeight, initialState.availableContentHeight)
-        XCTAssertEqual(newState.availableWallpaperHeight, initialState.availableWallpaperHeight)
-    }
-
-    @MainActor
-    func test_embeddedHomepageAction_withFalseZeroSearch_returnsExpectedState() {
-        let initialState = createSubject()
-        let reducer = homepageReducer()
-
-        let newState = reducer(
-            initialState,
-            HomepageAction(
-                isZeroSearch: false,
-                windowUUID: .XCTestDefaultUUID,
-                actionType: HomepageActionType.embeddedHomepage
-            )
-        )
-
-        XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertFalse(newState.isZeroSearch)
-        XCTAssertFalse(initialState.shouldTriggerImpression)
-        XCTAssertEqual(newState.availableContentHeight, initialState.availableContentHeight)
-        XCTAssertEqual(newState.availableWallpaperHeight, initialState.availableWallpaperHeight)
     }
 
     @MainActor
@@ -101,41 +62,15 @@ final class HomepageStateTests: XCTestCase {
         let initialState = createSubject()
         let reducer = homepageReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             GeneralBrowserAction(
                 windowUUID: .XCTestDefaultUUID,
                 actionType: GeneralBrowserActionType.didSelectedTabChangeToHomepage
             )
         )
-        XCTAssertFalse(initialState.shouldTriggerImpression)
+        XCTAssertFalse(initialState.telemetryState.shouldTriggerImpression)
         XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertFalse(newState.isZeroSearch)
-        XCTAssertTrue(newState.shouldTriggerImpression)
-        XCTAssertEqual(newState.availableContentHeight, initialState.availableContentHeight)
-        XCTAssertEqual(newState.availableWallpaperHeight, initialState.availableWallpaperHeight)
-    }
-
-    @MainActor
-    func test_handleAvailableContentHeightChangeAction_returnsExpectedState() {
-        let initialState = createSubject()
-        let reducer = homepageReducer()
-
-        let newState = reducer(
-            initialState,
-            HomepageAction(
-                availableContentHeight: 500,
-                availableWallpaperHeight: 525,
-                windowUUID: .XCTestDefaultUUID,
-                actionType: HomepageActionType.availableContentHeightDidChange
-            )
-        )
-
-        XCTAssertEqual(newState.availableContentHeight, 500)
-        XCTAssertEqual(newState.availableWallpaperHeight, 525)
-        XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertFalse(newState.shouldTriggerImpression)
-        XCTAssertEqual(newState.isZeroSearch, initialState.isZeroSearch)
     }
 
     @MainActor
@@ -143,7 +78,7 @@ final class HomepageStateTests: XCTestCase {
         let initialState = createSubject()
         let reducer = homepageReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             HomepageAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -151,7 +86,7 @@ final class HomepageStateTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(newState.shouldShowPrivacyNotice)
+        XCTAssertTrue(newState.privacyNoticeState.shouldShowPrivacyNotice)
         XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
     }
 
@@ -160,7 +95,7 @@ final class HomepageStateTests: XCTestCase {
         let initialState = createSubject()
         let reducer = homepageReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             HomepageAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -168,8 +103,60 @@ final class HomepageStateTests: XCTestCase {
             )
         )
 
-        XCTAssertFalse(newState.shouldShowPrivacyNotice)
+        XCTAssertFalse(newState.privacyNoticeState.shouldShowPrivacyNotice)
         XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
+    }
+
+    @MainActor
+    func test_trackerBlockerModuleToggleAction_withToggleOn_returnsExpectedState() {
+        setFeatureFlag(.homepageTrackerBlockerModule, isEnabled: true)
+        let initialState = createSubject()
+        let reducer = homepageReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            TrackerBlockerModuleAction(
+                isEnabled: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: TrackerBlockerModuleActionType.toggleShowSectionSetting
+            )
+        )
+
+        XCTAssertTrue(newState.trackerBlockerModuleState.shouldShowSection)
+    }
+
+    func test_trackerBlockerModuleState_withFeatureDisabledAndPreferenceEnabled_returnsExpectedState() {
+        let profile = makeProfile()
+        let mockNimbusLayer = MockNimbusFeatureFlagLayer()
+        let userPreferences = UserFeaturePreferenceManager(prefs: profile.prefs, backendLayer: mockNimbusLayer)
+        userPreferences.setPreferenceFor(.homepageTrackerBlockerModule, to: true)
+        let featureFlagsProvider = FeatureFlagsProvider(prefs: profile.prefs, backendLayer: mockNimbusLayer)
+
+        let state = TrackerBlockerModuleState(
+            userPreferences: userPreferences,
+            featureFlagsProvider: featureFlagsProvider,
+            windowUUID: .XCTestDefaultUUID
+        )
+
+        XCTAssertFalse(state.shouldShowSection)
+    }
+
+    @MainActor
+    func test_trackerBlockerModuleToggleAction_withToggleOff_returnsExpectedState() {
+        setFeatureFlag(.homepageTrackerBlockerModule, isEnabled: true)
+        let initialState = createSubject()
+        let reducer = homepageReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            TrackerBlockerModuleAction(
+                isEnabled: false,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: TrackerBlockerModuleActionType.toggleShowSectionSetting
+            )
+        )
+
+        XCTAssertFalse(newState.trackerBlockerModuleState.shouldShowSection)
     }
 
     // MARK: - Private

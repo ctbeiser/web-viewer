@@ -16,7 +16,7 @@ protocol PhotonActionSheetViewDelegate: AnyObject {
 // More than one PhotonActionSheetView can be in the parent container cell.
 class PhotonActionSheetView: UIView, UIGestureRecognizerDelegate, ThemeApplicable {
     // MARK: - PhotonActionSheetViewUX
-    struct UX {
+    enum UX {
         static let StatusIconSize = CGSize(width: 24, height: 24)
         static let StatusIconMaxSize = CGSize(width: 58, height: 58)
         static let SelectedOverlayColor = UIColor(white: 0.0, alpha: 0.25)
@@ -71,7 +71,7 @@ class PhotonActionSheetView: UIView, UIGestureRecognizerDelegate, ThemeApplicabl
         return label
     }()
 
-    private lazy var statusIcon: UIImageView = .build { icon in
+    private(set) lazy var statusIcon: UIImageView = .build { icon in
         icon.contentMode = .scaleAspectFit
         icon.clipsToBounds = true
         icon.layer.cornerRadius = UX.CornerRadius
@@ -168,7 +168,7 @@ class PhotonActionSheetView: UIView, UIGestureRecognizerDelegate, ThemeApplicabl
         item = SingleActionViewModel.copy(item, isEnabled: item.isEnabled)
 
         // Notify the delegate then wait until all animations are completed before handling the item
-        // (Note: The iOS16 system find interactor will only work if the settings menu dismiss animation has completed)
+        // (Note: The system find interactor will only work if the settings menu dismiss animation has completed)
         self.delegate?.didClick(item: item, animationCompletion: {
             handler(item)
         })
@@ -314,8 +314,10 @@ class PhotonActionSheetView: UIView, UIGestureRecognizerDelegate, ThemeApplicabl
     private func setupActionName(action: SingleActionViewModel, name: String) {
         switch action.iconType {
         case .Image:
-            let image = UIImage(named: name)?.withRenderingMode(.alwaysTemplate)
-            statusIcon.image = image
+            let baseImage = UIImage(named: name)?.withRenderingMode(.alwaysTemplate)
+            statusIcon.image = action.isIconFlippedForRTL
+                ? baseImage?.imageFlippedForRightToLeftLayoutDirection()
+                : baseImage
 
         case .URL:
             let image = UIImage(named: name)?

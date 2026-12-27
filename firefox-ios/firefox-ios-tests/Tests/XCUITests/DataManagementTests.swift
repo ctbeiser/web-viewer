@@ -17,7 +17,7 @@ class DataManagementTests: BaseTestCase {
         app.tables.cells["ClearAllWebsiteData"].staticTexts["Clear All Website Data"].waitAndTap(timeout: TIMEOUT)
         app.alerts.buttons["OK"].waitAndTap(timeout: TIMEOUT)
         mozWaitForElementToNotExist(app.alerts.buttons["OK"])
-        XCTAssertEqual(app.cells.buttons.images.count, 0, "The Website data has not cleared correctly")
+        XCTAssertEqual(app.tables.cells.buttons.images.count, 0, "The Website data has not cleared correctly")
         // Navigate back to the browser
         mozWaitElementEnabled(element: app.buttons["Data Management"], timeout: TIMEOUT)
         app.buttons["Data Management"].waitAndTap()
@@ -27,42 +27,28 @@ class DataManagementTests: BaseTestCase {
 
     // Testing the search bar, and clear website data option
     // https://mozilla.testrail.io/index.php?/cases/view/2307015
+    // Regression
     func testWebSiteDataOptions() {
         cleanAllData()
         navigator.nowAt(BrowserTab)
-        navigator.openURL(path(forTestPage: "test-mozilla-org.html"))
+        navigator.openURL(path(forTestPage: TestPages.mozillaOrg))
         navigator.nowAt(BrowserTab)
-        navigator.openURL(path(forTestPage: "test-example.html"))
+        navigator.openURL(path(forTestPage: TestPages.exampleHTML))
         navigator.nowAt(NewTabScreen)
         waitForTabsButton()
-        // The Settings button may not be visible on iOS 15
-        if #unavailable(iOS 16) {
-            navigator.goto(BrowserTabMenu)
-            app.swipeUp()
-        }
         navigator.goto(WebsiteDataSettings)
         mozWaitForElementToExist(app.tables.otherElements["Website Data"])
 
-        var beforeDelete = 0
-        if #available(iOS 17, *) {
-            beforeDelete = app.cells.images.count
-            app.cells.images["circle"].firstMatch.waitAndTap()
-        } else {
-            beforeDelete = app.cells.staticTexts.count
-            app.cells.staticTexts.firstMatch.waitAndTap()
-        }
+        let beforeDelete = app.cells.images.count
+        app.cells.images["circle"].firstMatch.waitAndTap()
 
         app.otherElements.staticTexts["Clear Items: 1"].waitAndTap()
         app.alerts.buttons["OK"].waitAndTap()
         mozWaitForElementToNotExist(app.alerts.buttons["OK"])
-        if #available(iOS 17, *) {
-            XCTAssertEqual(beforeDelete-1, app.cells.images.count, "The first entry has not been deleted correctly")
-        } else {
-            XCTAssertEqual(beforeDelete-1, app.cells.staticTexts.count, "The first entry has not been deleted correctly")
-        }
+        XCTAssertEqual(beforeDelete-1, app.cells.images.count, "The first entry has not been deleted correctly")
         navigator.performAction(Action.AcceptClearAllWebsiteData)
         mozWaitForElementToExist(app.tables.cells["ClearAllWebsiteData"].staticTexts["Clear All Website Data"])
-        XCTAssertEqual(0, app.cells.buttons.images.count)
+        XCTAssertEqual(0, app.tables.cells.buttons.images.count)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307017
@@ -82,19 +68,15 @@ class DataManagementTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2802088
+    // Regression
     func testFilterWebsiteData() {
         cleanAllData()
         navigator.nowAt(BrowserTab)
-        navigator.openURL(path(forTestPage: "test-mozilla-org.html"))
+        navigator.openURL(path(forTestPage: TestPages.mozillaOrg))
         navigator.nowAt(BrowserTab)
-        navigator.openURL(path(forTestPage: "test-example.html"))
+        navigator.openURL(path(forTestPage: TestPages.exampleHTML))
         navigator.nowAt(NewTabScreen)
         waitForTabsButton()
-        // The Settings button may not be visible on iOS 15
-        if #unavailable(iOS 16) {
-            navigator.goto(BrowserTabMenu)
-            app.swipeUp()
-        }
         navigator.goto(WebsiteDataSettings)
         mozWaitForElementToExist(app.tables.otherElements["Website Data"])
         app.tables.otherElements["Website Data"].swipeDown()
@@ -116,10 +98,6 @@ class DataManagementTests: BaseTestCase {
             app.buttons["Cancel"].waitAndTap()
         }
         mozWaitForElementToExist(app.tables.otherElements["Website Data"])
-        if #available(iOS 17, *) {
-            XCTAssertGreaterThan(app.cells.images.count, 1)
-        } else {
-            XCTAssertGreaterThan(app.cells.staticTexts.count-1, 1)
-        }
+        XCTAssertGreaterThan(app.cells.images.count, 1)
     }
  }

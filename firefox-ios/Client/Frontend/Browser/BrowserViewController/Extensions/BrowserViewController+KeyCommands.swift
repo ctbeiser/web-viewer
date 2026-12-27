@@ -105,7 +105,7 @@ extension BrowserViewController {
 
     @objc
     func findInPageAgainKeyCommand() {
-        findInPage(withText: FindInPageBar.retrieveSavedText ?? "")
+        findInPage(withText: "")
     }
 
     private func findInPage(withText text: String) {
@@ -123,7 +123,7 @@ extension BrowserViewController {
                                      object: .keyCommand,
                                      extras: ["action": "select-location-bar"])
         scrollController.showToolbars(animated: true)
-        store.dispatch(ToolbarAction(windowUUID: windowUUID, actionType: ToolbarActionType.didStartEditingUrl))
+        store.dispatch(ToolbarModernAction.didStartEditingUrl(searchTerm: nil), forWindowUUID: windowUUID)
     }
 
     @objc
@@ -135,6 +135,7 @@ extension BrowserViewController {
 
         store.dispatch(GeneralBrowserAction(windowUUID: windowUUID,
                                             actionType: GeneralBrowserActionType.addNewTab))
+        keyboardPressesHandler().reset()
     }
 
     @objc
@@ -210,7 +211,7 @@ extension BrowserViewController {
                                      extras: ["action": "next-tab"])
         guard let currentTab = tabManager.selectedTab else { return }
 
-        let tabs = currentTab.isPrivate ? tabManager.privateTabs : tabManager.normalTabs
+        let tabs = tabManager.tabsInCurrentGroup
         if let index = tabs.firstIndex(of: currentTab), index + 1 < tabs.count {
             tabManager.selectTab(tabs[index + 1])
         } else if let firstTab = tabs.first {
@@ -228,7 +229,7 @@ extension BrowserViewController {
                                      extras: ["action": "previous-tab"])
         guard let currentTab = tabManager.selectedTab else { return }
 
-        let tabs = currentTab.isPrivate ? tabManager.privateTabs : tabManager.normalTabs
+        let tabs = tabManager.tabsInCurrentGroup
         if let index = tabs.firstIndex(of: currentTab), index - 1 < tabs.count && index != 0 {
             tabManager.selectTab(tabs[index - 1])
         } else if let lastTab = tabs.last {
@@ -280,9 +281,8 @@ extension BrowserViewController {
 
     @objc
     func selectLastTab() {
-        guard let currentTab = tabManager.selectedTab else { return }
-
-        let tabs = currentTab.isPrivate ? tabManager.privateTabs : tabManager.normalTabs
+        let tabs = tabManager.tabsInCurrentGroup
+        guard !tabs.isEmpty else { return }
         selectTab(number: tabs.count - 1)
     }
 
@@ -291,7 +291,7 @@ extension BrowserViewController {
     private func selectTab(number: Int) {
         guard let currentTab = tabManager.selectedTab else { return }
 
-        let tabs = currentTab.isPrivate ? tabManager.privateTabs : tabManager.normalTabs
+        let tabs = tabManager.tabsInCurrentGroup
         // Do not continue if the index of the new tab to select is the current one
         guard let currentTabIndex = tabs.firstIndex(of: currentTab), currentTabIndex != number else { return }
 
@@ -375,6 +375,11 @@ extension BrowserViewController {
             UIKeyCommand(action: #selector(undoLastTabClosedKeyCommand), input: "t", modifierFlags: [.command, .shift]),
             UIKeyCommand(action: #selector(newNormalTabKeyCommand), input: "n", modifierFlags: [.command, .shift]),
             UIKeyCommand(action: #selector(zoomIn), input: "=", modifierFlags: .command),
+            UIKeyCommand(
+                action: #selector(reloadTabIgnoringCacheKeyCommand),
+                input: UIKeyCommand.f5,
+                modifierFlags: .control
+            ),
             UIKeyCommand(action: #selector(selectTabTwo), input: "2", modifierFlags: .command),
             UIKeyCommand(action: #selector(selectTabThree), input: "3", modifierFlags: .command),
             UIKeyCommand(action: #selector(selectTabFour), input: "4", modifierFlags: .command),
@@ -393,7 +398,6 @@ extension BrowserViewController {
     }
 
     // MARK: Keyboards + Link click shortcuts
-    @available(iOS 13.4, *)
     func navigateLinkShortcutIfNeeded(url: URL) -> Bool {
         var shouldCancelHandler = false
 

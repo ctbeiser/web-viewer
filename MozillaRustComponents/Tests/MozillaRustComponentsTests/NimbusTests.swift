@@ -218,7 +218,8 @@ class NimbusTests: XCTestCase {
             slug: "test-experiment",
             userFacingName: "Test Experiment",
             userFacingDescription: "A test experiment for testing experiments",
-            branchSlug: "test-branch"
+            branchSlug: "test-branch",
+            isRollout: false
         )]
 
         nimbus.recordExperimentTelemetry(enrolledExperiments)
@@ -244,19 +245,22 @@ class NimbusTests: XCTestCase {
                 experimentSlug: "test-experiment",
                 branchSlug: "test-branch",
                 reason: "test-reason",
-                change: .enrollment
+                change: .enrollment,
+                featureIds: []
             ),
             EnrollmentChangeEvent(
                 experimentSlug: "test-experiment",
                 branchSlug: "test-branch",
                 reason: "test-reason",
-                change: .unenrollment
+                change: .unenrollment,
+                featureIds: []
             ),
             EnrollmentChangeEvent(
                 experimentSlug: "test-experiment",
                 branchSlug: "test-branch",
                 reason: "test-reason",
-                change: .disqualification
+                change: .disqualification,
+                featureIds: []
             ),
         ]
 
@@ -575,12 +579,12 @@ class NimbusTests: XCTestCase {
         let databasePath = createDatabasePath()
         _ = try Nimbus.create(server: nil, appSettings: appSettings, dbPath: databasePath) as! Nimbus
 
-        let calculatedAttributes = try getCalculatedAttributes(installationDate: Int64(Date().timeIntervalSince1970 * 1000) - (86_400_000 * 5), dbPath: databasePath, locale: getLocaleTag())
+        let calculatedAttributes = try getCalculatedAttributes(installationDate: Int64(Date().timeIntervalSince1970 * 1000) - (86_400_000 * 5), dbPath: databasePath, locale: "en-CA")
 
         XCTAssertEqual(5, calculatedAttributes.daysSinceInstall)
         XCTAssertEqual(0, calculatedAttributes.daysSinceUpdate)
         XCTAssertEqual("en", calculatedAttributes.language)
-        XCTAssertEqual("US", calculatedAttributes.region)
+        XCTAssertEqual("CA", calculatedAttributes.region)
     }
 
     func testRecordEnrollmentStatuses() throws {
@@ -609,6 +613,7 @@ class NimbusTests: XCTestCase {
                 reason: "reason",
                 slug: "slug",
                 status: "status",
+                language: "en",
                 prevGeckoPrefStates: nil
             )
         ])
@@ -622,11 +627,30 @@ class NimbusTests: XCTestCase {
                 "branch": "branch",
                 "conflict_slug": "conflictSlug",
                 "error_string": "errorString",
+                "language": "en",
                 "reason": "reason",
                 "slug": "slug",
                 "status": "status"
             ]]
         )
+    }
+
+    func testEvalJexl() throws {
+        let appSettings = NimbusAppSettings(appName: "test", channel: "nightly")
+        let databasePath = createDatabasePath()
+        let nimbus = try Nimbus.create(server: nil, appSettings: appSettings, dbPath: databasePath) as! Nimbus
+        
+        var result = try XCTUnwrap(try Dictionary.parse(jsonString: ArgumentProcessor.evalJexl(nimbus: nimbus, expression: "true")))
+        XCTAssertEqual(try XCTUnwrap(result["success"]) as? Bool, true)
+        XCTAssertEqual(try XCTUnwrap(result["result"]) as? Bool, true)
+        
+        result = try XCTUnwrap(try Dictionary.parse(jsonString: ArgumentProcessor.evalJexl(nimbus: nimbus, expression: "\"true\"")))
+        XCTAssertEqual(try XCTUnwrap(result["success"]) as? Bool, true)
+        XCTAssertEqual(try XCTUnwrap(result["result"]) as? String, "true")
+        
+        result = try XCTUnwrap(try Dictionary.parse(jsonString: ArgumentProcessor.evalJexl(nimbus: nimbus, expression: "bogus")))
+        XCTAssertEqual(try XCTUnwrap(result["success"]) as? Bool, false)
+        XCTAssertEqual(try XCTUnwrap(result["error"]) as? String, "EvaluationError: Identifier 'bogus' is undefined")
     }
 }
 

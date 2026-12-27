@@ -20,7 +20,6 @@ enum TabAnimationType {
     case addTab
     case removedNonLastTab
     case removedLastTab
-    case updateTab
     case moveTab
 }
 
@@ -60,7 +59,7 @@ struct TabDisplayOrder: Codable {
 /// but the code is not as clear as it could be since this class had multiple purposes.
 @MainActor
 class TopTabDisplayManager: NSObject {
-    private struct UX {
+    private enum UX {
         static let tabCornerRadius: CGFloat = 8
     }
 
@@ -748,8 +747,7 @@ extension TabDisplayOrder {
         if let tabDisplayOrder = TabDisplayOrder.defaults.object(forKey: PrefsKeys.KeyTabDisplayOrder) as? Data {
             do {
                 let jsonDecoder = JSONDecoder()
-                let order = try jsonDecoder.decode(TabDisplayOrder.self, from: tabDisplayOrder)
-                return order
+                return try jsonDecoder.decode(TabDisplayOrder.self, from: tabDisplayOrder)
             } catch let error as NSError {
                 DefaultLogger.shared.log("Error: Unable to decode tab display order",
                                          level: .warning,

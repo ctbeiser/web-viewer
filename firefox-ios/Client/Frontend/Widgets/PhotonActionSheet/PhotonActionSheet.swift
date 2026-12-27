@@ -6,6 +6,7 @@ import Foundation
 import Shared
 import UIKit
 import Common
+import ComponentLibrary
 
 /// This class is used as a custom Context Menu for long press action throughout the application.
 /// It was also used as the Main menu in our application, and the code is a bit tangled in here
@@ -16,7 +17,7 @@ class PhotonActionSheet: UIViewController,
                          UITableViewDataSource,
                          UITableViewDelegate,
                          PhotonActionSheetContainerCellDelegate {
-    struct UX {
+    enum UX {
         static let maxWidth: CGFloat = 414
         static let padding: CGFloat = 6
         static let rowHeight: CGFloat = 44
@@ -38,6 +39,8 @@ class PhotonActionSheet: UIViewController,
     var themeListenerCancellable: Any?
     let windowUUID: WindowUUID
     var currentWindowUUID: UUID? { windowUUID }
+    let shouldUsePrivateOverride: Bool
+    var shouldBeInPrivateTheme: Bool { return false }
 
     weak var coordinator: ContextMenuCoordinatorDelegate?
 
@@ -59,11 +62,13 @@ class PhotonActionSheet: UIViewController,
 
     init(viewModel: PhotonActionSheetViewModel,
          windowUUID: WindowUUID,
+         shouldUsePrivateOverride: Bool = false,
          themeManager: ThemeManager = AppContainer.shared.resolve(),
          notificationCenter: NotificationProtocol = NotificationCenter.default) {
         self.viewModel = viewModel
         self.themeManager = themeManager
         self.windowUUID = windowUUID
+        self.shouldUsePrivateOverride = shouldUsePrivateOverride
         self.notificationCenter = notificationCenter
         super.init(nibName: nil, bundle: nil)
 
@@ -103,6 +108,10 @@ class PhotonActionSheet: UIViewController,
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         view.addSubview(tableView)
         view.accessibilityIdentifier = AccessibilityIdentifiers.Photon.view
 
@@ -167,11 +176,9 @@ class PhotonActionSheet: UIViewController,
         setDefaultStyleTableViewHeight()
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-
-        if traitCollection.verticalSizeClass != previousTraitCollection?.verticalSizeClass
-            || traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass {
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
+        if traitCollection.verticalSizeClass != previousTraitCollection.verticalSizeClass
+            || traitCollection.horizontalSizeClass != previousTraitCollection.horizontalSizeClass {
             updateViewConstraints()
         }
     }
@@ -265,8 +272,18 @@ class PhotonActionSheet: UIViewController,
         applyTheme()
     }
 
+    private func currentTheme() -> Theme {
+        return themeManager.resolveTheme(for: windowUUID,
+                                         shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                         shouldBeInPrivateTheme: shouldBeInPrivateTheme)
+    }
+
     func applyTheme() {
-        let theme = themeManager.getCurrentTheme(for: windowUUID)
+        let theme = currentTheme()
+
+        if shouldUsePrivateOverride {
+            overrideUserInterfaceStyle = theme.type.getInterfaceStyle()
+        }
 
         if viewModel.presentationStyle == .centered {
             setupBackgroundBlur()
@@ -274,14 +291,14 @@ class PhotonActionSheet: UIViewController,
 
         // In a popover the popover provides the blur background
         if viewModel.presentationStyle == .popover {
-            view.backgroundColor = theme.colors.layer1
+            view.backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer1
         } else if UIAccessibility.isReduceTransparencyEnabled {
             backgroundBlurView?.alpha = 0.0
 
             // Remove the visual effect and the background alpha
             (tableView.backgroundView as? UIVisualEffectView)?.effect = nil
-            tableView.backgroundView?.backgroundColor = theme.colors.layer1
-            tableView.backgroundColor = theme.colors.layer1
+            tableView.backgroundView?.backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer1
+            tableView.backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer1
         } else {
             backgroundBlurView?.alpha = 1.0
 
@@ -294,10 +311,12 @@ class PhotonActionSheet: UIViewController,
                 let blurEffectView = UIVisualEffectView(effect: blurEffect)
                 tableView.backgroundView = blurEffectView
             }
-            tableView.backgroundView?.backgroundColor = theme.colors.layer1.withAlphaComponent(0.9)
+            tableView.backgroundView?.backgroundColor = theme.isNova
+                ? theme.colors.layerSurfaceMedium.withAlphaComponent(0.9)
+                : theme.colors.layer1.withAlphaComponent(0.9)
         }
 
-        closeButton.backgroundColor = theme.colors.layer1
+        closeButton.backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer1
         closeButton.setTitleColor(theme.colors.actionPrimary, for: .normal)
     }
 
@@ -371,7 +390,7 @@ class PhotonActionSheet: UIViewController,
         else { return UITableViewCell() }
 
         let actions = viewModel.actions[indexPath.section][indexPath.row]
-        cell.configure(actions: actions, viewModel: viewModel, theme: themeManager.getCurrentTheme(for: windowUUID))
+        cell.configure(actions: actions, viewModel: viewModel, theme: currentTheme())
         cell.delegate = self
 
         let isLastRow = indexPath.row == tableView.numberOfRows(inSection: indexPath.section) - 1
@@ -393,7 +412,7 @@ class PhotonActionSheet: UIViewController,
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let header = viewModel.getViewHeader(tableView: tableView, section: section)
-        (header as? ThemeApplicable)?.applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+        (header as? ThemeApplicable)?.applyTheme(theme: currentTheme())
         return header
     }
 

@@ -31,6 +31,7 @@ final class SettingsCoordinator: BaseCoordinator,
                                  QRCodeNavigationHandler,
                                  BrowsingSettingsDelegate,
                                  AppearanceSettingsDelegate,
+                                 WallpaperSettingsDelegate,
                                  TranslationPickerSettingsDelegate,
                                  FeatureFlaggable {
     var settingsViewController: AppSettingsScreen?
@@ -43,6 +44,7 @@ final class SettingsCoordinator: BaseCoordinator,
     weak var parentCoordinator: SettingsCoordinatorDelegate?
     private var windowUUID: WindowUUID { return tabManager.windowUUID }
     private let settingsTelemetry: SettingsTelemetry
+    private let browserDataImportTelemetry: BrowserDataImportTelemetry
 
     init(
         router: Router,
@@ -60,6 +62,7 @@ final class SettingsCoordinator: BaseCoordinator,
         self.themeManager = themeManager
         self.gleanUsageReportingMetricsService = gleanUsageReportingMetricsService
         self.settingsTelemetry = SettingsTelemetry(gleanWrapper: gleanWrapper)
+        self.browserDataImportTelemetry = BrowserDataImportTelemetry(gleanWrapper: gleanWrapper)
         self.relayController = relayController
         super.init(router: router)
 
@@ -75,15 +78,33 @@ final class SettingsCoordinator: BaseCoordinator,
         router.setRootViewController(settingsViewController)
     }
 
-    func start(with settingsSection: Route.SettingsSection) {
+    func start(with settingsSection: Route.SettingsSection, shouldResetNavigationStack: Bool = false) {
         // We might already know the sub-settings page we want to show, but in some case we don't and
         // the flow decision needs to be figured out by the view controller
         if let viewController = getSettingsViewController(settingsSection: settingsSection) {
-            router.push(viewController)
+            // FIXME: FXIOS-15967 We should pop to the root of the settings screen before pushing new screens from deeplinks,
+            // which might push a view controller to the wrong sub-settings nav hierarchy.
+            if isAlreadyOnTop(viewController) { return }
+            // If Settings is already showing a subpage, reset to root before opening the routed destination.
+            if shouldResetNavigationStack,
+               let root = router.rootViewController,
+               router.navigationController.viewControllers.count > 1 {
+                router.navigationController.setViewControllers([root, viewController], animated: false)
+            } else {
+                router.push(viewController)
+            }
         } else {
+            if shouldResetNavigationStack, let root = router.rootViewController {
+                router.popToViewController(root, reason: .deeplink, animated: false)
+            }
             assert(settingsViewController != nil)
             settingsViewController?.handle(route: settingsSection)
         }
+    }
+
+    private func isAlreadyOnTop(_ vc: UIViewController) -> Bool {
+        guard let top = router.navigationController.topViewController else { return false }
+        return type(of: top) == type(of: vc)
     }
 
     override func canHandle(route: Route) -> Bool {
@@ -98,7 +119,7 @@ final class SettingsCoordinator: BaseCoordinator,
     override func handle(route: Route) {
         switch route {
         case let .settings(section):
-            start(with: section)
+            start(with: section, shouldResetNavigationStack: true)
         default:
             break
         }
@@ -120,11 +141,10 @@ final class SettingsCoordinator: BaseCoordinator,
                 profile: profile,
                 windowUUID: windowUUID
             )
-            let viewController = AddressAutofillSettingsViewController(
+            return AddressAutofillSettingsViewController(
                 addressAutofillViewModel: viewModel,
                 windowUUID: windowUUID
             )
-            return viewController
         case .newTab:
             let viewController = NewTabContentSettingsViewController(prefs: profile.prefs,
                                                                      windowUUID: windowUUID)
@@ -139,19 +159,16 @@ final class SettingsCoordinator: BaseCoordinator,
             return viewController
 
         case .mailto:
-            let viewController = OpenWithSettingsViewController(prefs: profile.prefs, windowUUID: windowUUID)
-            return viewController
+            return OpenWithSettingsViewController(prefs: profile.prefs, windowUUID: windowUUID)
 
         case .search:
-            let viewController = SearchSettingsTableViewController(
+            return SearchSettingsTableViewController(
                 profile: profile,
                 windowUUID: windowUUID
             )
-            return viewController
 
         case .clearPrivateData:
-            let viewController = ClearPrivateDataTableViewController(profile: profile, tabManager: tabManager)
-            return viewController
+            return makeClearPrivateDataViewController()
 
         case .fxa:
             let fxaParams = FxALaunchParams(entrypoint: .fxaDeepLinkSetting, query: [:])
@@ -166,23 +183,24 @@ final class SettingsCoordinator: BaseCoordinator,
             return viewController
 
         case .theme:
-            if themeManager.isNewAppearanceMenuOn {
-                let appearanceView = AppearanceSettingsView(windowUUID: windowUUID, delegate: self)
-                return UIHostingController(rootView: appearanceView)
-            } else {
-                return ThemeSettingsController(windowUUID: windowUUID)
-            }
+            let appearanceView = AppearanceSettingsView(
+                windowUUID: windowUUID,
+                delegate: self,
+                isWallpaperSectionEnabled: wallpaperManager.canSettingsBeShown
+            )
+            return UIHostingController(rootView: appearanceView)
 
         case .wallpaper:
             if wallpaperManager.canSettingsBeShown {
                 let viewModel = WallpaperSettingsViewModel(
                     wallpaperManager: wallpaperManager,
                     tabManager: tabManager,
-                    theme: themeManager.getCurrentTheme(for: windowUUID),
+                    theme: themeManager.resolveTheme(for: windowUUID, privateOverride: false),
                     windowUUID: windowUUID
                 )
                 let wallpaperVC = WallpaperSettingsViewController(viewModel: viewModel, windowUUID: windowUUID)
                 wallpaperVC.settingsDelegate = self
+                wallpaperVC.wallpaperSettingsDelegate = self
                 return wallpaperVC
             } else {
                 return nil
@@ -198,37 +216,36 @@ final class SettingsCoordinator: BaseCoordinator,
             return contentBlockerVC
 
         case .browser:
-            return BrowsingSettingsViewController(profile: profile, windowUUID: windowUUID)
+            let viewController = BrowsingSettingsViewController(profile: profile, windowUUID: windowUUID)
+            viewController.parentCoordinator = self
+            return viewController
 
         case .toolbar:
             // Toolbar position cannot be changed on iPad
             guard UIDeviceDetails.userInterfaceIdiom != .pad else { return nil }
             let viewModel = SearchBarSettingsViewModel(prefs: profile.prefs)
-            return featureFlagsProvider.isEnabled(.addressBarMenu)
-            ? UIHostingController(
+            return UIHostingController(
                 rootView: AddressBarSettingsView(
                     windowUUID: windowUUID,
                     viewModel: viewModel,
                     prefs: profile.prefs
                 )
             )
-               : SearchBarSettingsViewController(viewModel: viewModel, windowUUID: windowUUID)
 
         case .topSites:
             let viewController = TopSitesSettingsViewController(windowUUID: windowUUID)
             viewController.profile = profile
             return viewController
 
-        case .relayMask:
-            return RelayMaskSettingsViewController(profile: profile,
-                                                   windowUUID: windowUUID,
-                                                   tabManager: tabManager,
-                                                   relayController: relayController)
-
         case .creditCard, .password:
             return nil // Needs authentication, decision handled by VC
 
         case .translation: return translationSettingsViewController()
+        case .vpn:
+            guard featureFlagsProvider.isEnabled(.vpnFeature) else {
+                return nil
+            }
+            return VPNSettingsViewController(windowUUID: windowUUID)
         case .general, .rateApp:
             return nil // Return nil since we're already at the general page
         }
@@ -254,6 +271,15 @@ final class SettingsCoordinator: BaseCoordinator,
         let viewModel = CreditCardSettingsViewModel(profile: profile, windowUUID: windowUUID)
         let creditCardViewController = CreditCardSettingsViewController(creditCardViewModel: viewModel)
         router.push(creditCardViewController)
+    }
+
+    func showDebugSettings() {
+        let debugViewController = DebugSettingsTableViewController(
+            profile: profile,
+            tabManager: tabManager,
+            parentCoordinator: self
+        )
+        router.push(debugViewController)
     }
 
     func showExperiments() {
@@ -339,16 +365,37 @@ final class SettingsCoordinator: BaseCoordinator,
     }
 
     func pressedCreditCard() {
-        findAndHandle(route: .settings(section: .creditCard))
+        settingsViewController?.handle(route: .creditCard)
     }
 
     func pressedRelayMask() {
-        findAndHandle(route: .settings(section: .relayMask))
+        let viewController = RelayMaskSettingsViewController(profile: profile,
+                                                             windowUUID: windowUUID,
+                                                             tabManager: tabManager,
+                                                             relayController: relayController)
+        router.push(viewController)
     }
 
     func pressedClearPrivateData() {
+        router.push(makeClearPrivateDataViewController())
+    }
+
+    private func makeClearPrivateDataViewController() -> ClearPrivateDataTableViewController {
         let viewController = ClearPrivateDataTableViewController(profile: profile, tabManager: tabManager)
+        viewController.browserDataTransferActions[.import] = { [weak self, weak viewController] in
+            self?.browserDataImportTelemetry.importButtonTapped()
+            guard #available(iOS 26.4, *),
+                  let windowScene = viewController?.view.window?.windowScene,
+                  let sceneDelegate = windowScene.delegate as? SceneDelegate else { return }
+            sceneDelegate.browserDataTransferActivityHandler.importHandler(for: windowScene).startImport()
+        }
+        return viewController
+    }
+
+    func pressedVPN() {
+        let viewController = VPNSettingsViewController(windowUUID: windowUUID)
         router.push(viewController)
+        settingsTelemetry.optionSelected(option: .VPN)
     }
 
     func pressedContentBlocker() {
@@ -360,7 +407,7 @@ final class SettingsCoordinator: BaseCoordinator,
     }
 
     func pressedPasswords() {
-        findAndHandle(route: .settings(section: .password))
+        settingsViewController?.handle(route: .password)
     }
 
     func pressedNotifications() {
@@ -372,7 +419,11 @@ final class SettingsCoordinator: BaseCoordinator,
 
     func askedToOpen(url: URL?, withTitle title: NSAttributedString?) {
         guard let url = url else { return }
-        let viewController = SettingsContentViewController(windowUUID: windowUUID)
+        let viewController = SettingsContentViewController(
+            windowUUID: windowUUID,
+            shouldUsePrivateOverride: true,
+            shouldBeInPrivateTheme: false
+        )
         viewController.settingsTitle = title
         viewController.url = url
         router.push(viewController)
@@ -435,34 +486,24 @@ final class SettingsCoordinator: BaseCoordinator,
         // Toolbar position cannot be changed on iPad
         guard UIDeviceDetails.userInterfaceIdiom != .pad else { return }
         let viewModel = SearchBarSettingsViewModel(prefs: profile.prefs)
-        if featureFlagsProvider.isEnabled(.addressBarMenu) {
-            let viewController = UIHostingController(
-                rootView: AddressBarSettingsView(
+        let viewController = UIHostingController(
+            rootView: AddressBarSettingsView(
                 windowUUID: windowUUID,
                 viewModel: viewModel,
                 prefs: profile.prefs))
-            viewController.title = .Settings.AddressBar.AddressBarMenuTitle
-            router.push(viewController)
-        } else {
-            let viewController = SearchBarSettingsViewController(viewModel: viewModel, windowUUID: windowUUID)
-            router.push(viewController)
-        }
+        viewController.title = .Settings.AddressBar.AddressBarMenuTitle
+        router.push(viewController)
     }
 
     func pressedTheme() {
-        let action = ComponentAction(windowUUID: windowUUID,
-                                     actionType: ComponentActionType.addComponent,
-                                     component: .themeSettings)
-        store.dispatch(action)
-
-        if themeManager.isNewAppearanceMenuOn {
-            let appearanceView = AppearanceSettingsView(windowUUID: windowUUID, delegate: self)
-            let viewController = UIHostingController(rootView: appearanceView)
-            viewController.title = .SettingsAppearanceTitle
-            router.push(viewController)
-        } else {
-            router.push(ThemeSettingsController(windowUUID: windowUUID))
-        }
+        let appearanceView = AppearanceSettingsView(
+            windowUUID: windowUUID,
+            delegate: self,
+            isWallpaperSectionEnabled: wallpaperManager.canSettingsBeShown
+        )
+        let viewController = UIHostingController(rootView: appearanceView)
+        viewController.title = .SettingsAppearanceTitle
+        router.push(viewController)
     }
 
     func pressedBrowsing() {
@@ -580,6 +621,36 @@ final class SettingsCoordinator: BaseCoordinator,
         router.push(viewController)
     }
 
+    func pressedWallpaper() {
+        guard wallpaperManager.canSettingsBeShown else { return }
+        let viewModel = WallpaperSettingsViewModel(
+            wallpaperManager: wallpaperManager,
+            tabManager: tabManager,
+            theme: themeManager.resolveTheme(for: windowUUID, privateOverride: false),
+            windowUUID: windowUUID
+        )
+        let viewController = WallpaperSettingsViewController(viewModel: viewModel, windowUUID: windowUUID)
+        viewController.settingsDelegate = self
+        viewController.wallpaperSettingsDelegate = self
+        router.push(viewController)
+    }
+
+    // MARK: - WallpaperSettingsDelegate
+
+    func pressedAddCustomWallpaper(onLoadingFinished: @escaping @MainActor () -> Void,
+                                   onWallpaperSet: @escaping @MainActor () -> Void) {
+        guard featureFlagsProvider.isEnabled(.customWallpapers),
+              !childCoordinators.contains(where: { $0 is CustomWallpaperCoordinator }) else { return }
+        let coordinator = CustomWallpaperCoordinator(router: router,
+                                                     windowUUID: windowUUID,
+                                                     wallpaperManager: wallpaperManager,
+                                                     parentCoordinatorDelegate: self,
+                                                     onLoadingFinished: onLoadingFinished,
+                                                     onWallpaperSet: onWallpaperSet)
+        add(child: coordinator)
+        coordinator.start()
+    }
+
     // MARK: - AboutSettingsDelegate
 
     func pressedRateApp() {
@@ -588,14 +659,22 @@ final class SettingsCoordinator: BaseCoordinator,
     }
 
     func pressedLicense(url: URL, title: NSAttributedString) {
-        let viewController = SettingsContentViewController(windowUUID: windowUUID)
+        let viewController = SettingsContentViewController(
+            windowUUID: windowUUID,
+            shouldUsePrivateOverride: true,
+            shouldBeInPrivateTheme: false
+        )
         viewController.settingsTitle = title
         viewController.url = url
         router.push(viewController)
     }
 
     func pressedYourRights(url: URL, title: NSAttributedString) {
-        let viewController = SettingsContentViewController(windowUUID: windowUUID)
+        let viewController = SettingsContentViewController(
+            windowUUID: windowUUID,
+            shouldUsePrivateOverride: true,
+            shouldBeInPrivateTheme: false
+        )
         viewController.settingsTitle = title
         viewController.url = url
         router.push(viewController)

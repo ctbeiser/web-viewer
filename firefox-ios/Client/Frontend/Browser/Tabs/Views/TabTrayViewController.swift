@@ -26,6 +26,7 @@ protocol TabTrayViewControllerDelegate: AnyObject {
 
 final class TabTrayViewController: UIViewController,
                                    TabTrayController,
+                                   FeatureFlaggable,
                                    UIToolbarDelegate,
                                    UIPageViewControllerDataSource,
                                    UIPageViewControllerDelegate,
@@ -36,14 +37,18 @@ final class TabTrayViewController: UIViewController,
                                    TabDisplayViewDragAndDropInteraction,
                                    Notifiable {
     typealias SubscriberStateType = TabTrayState
-    private struct UX {
-        struct NavigationMenu {
+    private enum UX {
+        enum NavigationMenu {
             static let width: CGFloat = 343
             static let iPadWidth: CGFloat = 500
         }
 
         static let fixedSpaceWidth: CGFloat = 32
         static let segmentedControlHorizontalSpacing: CGFloat = 16
+        static let verticalBarSegmentedControlBottomSpacing: CGFloat = 18
+        /// UIKit places vertical bar items 8pt lower than Safari does on iPhone Duo, so Safari most likely
+        /// uses a custom bottom spacing as well. This matches its position.
+        static let verticalBarItemsBottomSpacing: CGFloat = 8
         static let titleFont: UIFont = FXFontStyles.Bold.caption2.systemFont()
         static let cornerRadius: CGFloat = 2
     }
@@ -111,6 +116,7 @@ final class TabTrayViewController: UIViewController,
 
     // MARK: - UI
     private var titleWidthConstraint: NSLayoutConstraint?
+    private var experimentSegmentControlBottomConstraint: NSLayoutConstraint?
     private var containerView: UIView = .build()
     private lazy var navigationToolbar: UIToolbar = .build { [self] toolbar in
         toolbar.delegate = self
@@ -126,8 +132,8 @@ final class TabTrayViewController: UIViewController,
     private lazy var experimentSegmentControl: TabTraySelectorView = {
         let selectedIndex = experimentConvertSelectedIndex()
         let titles = [TabTrayPanelType.privateTabs.label,
-                     TabTrayPanelType.tabs.label,
-                     TabTrayPanelType.syncedTabs.label]
+                      TabTrayPanelType.tabs.label,
+                      TabTrayPanelType.syncedTabs.label]
         let selector = TabTraySelectorView(selectedIndex: selectedIndex,
                                            theme: retrieveTheme(),
                                            buttonTitles: titles)
@@ -137,6 +143,25 @@ final class TabTrayViewController: UIViewController,
         didSelectSection(panelType: tabTrayState.selectedPanel)
         return selector
     }()
+
+    private lazy var experimentiPadSegmentControl: TabTrayiPadSelectorView = {
+        let selectedIndex = experimentConvertSelectedIndex()
+        let titles = [TabTrayPanelType.privateTabs.label,
+                      TabTrayPanelType.tabs.label,
+                      TabTrayPanelType.syncedTabs.label]
+        let selector = TabTrayiPadSelectorView(selectedIndex: selectedIndex,
+                                               theme: retrieveTheme(),
+                                               buttonTitles: titles)
+        selector.delegate = self
+        selector.accessibilityIdentifier = AccessibilityIdentifiers.TabTray.navBarSegmentedControl
+
+        didSelectSection(panelType: tabTrayState.selectedPanel)
+        return selector
+    }()
+
+    private var activeExperimentSegmentControl: TabTraySelectorView {
+        shouldUseiPadSetup() ? experimentiPadSegmentControl : experimentSegmentControl
+    }
 
     private func experimentConvertSelectedIndex() -> Int {
         // Temporary offset of numbers to account for the different order in the experiment - tabTrayUIExperiments
@@ -170,6 +195,45 @@ final class TabTrayViewController: UIViewController,
         return isRegularLayout ? regularLayoutItems : iPhoneItems
     }
 
+    private var isNovaDesignEnabled: Bool {
+        (AppContainer.shared.resolve() as FeatureFlagProviding).isEnabled(.novaDesign)
+    }
+
+    private var usesUpdatedSyncStrings: Bool {
+        featureFlagsProvider.isEnabled(.perDeviceSync)
+    }
+
+    private var usesNovaGlassToolbarButtons: Bool {
+        guard #available(iOS 26.0, *) else { return false }
+        return isNovaDesignEnabled
+    }
+
+    @available(iOS 26.0, *)
+    private func applyToolbarGlassButtonTints(theme: Theme) {
+        guard theme.isNova else { return }
+        let glassTint = theme.colors.layerGlassTintNova
+        setProminentGlass(deleteButton,
+                          StandardImageIdentifiers.Large.delete,
+                          background: glassTint,
+                          glyph: theme.colors.iconPrimary)
+        setProminentGlass(newTabButton,
+                          StandardImageIdentifiers.Large.plus,
+                          background: glassTint,
+                          glyph: theme.colors.iconPrimary)
+        setProminentGlass(doneButton,
+                          StandardImageIdentifiers.Large.checkmark,
+                          background: theme.colors.actionPrimary,
+                          glyph: theme.colors.iconInverted)
+        syncTabButton.tintColor = theme.colors.iconPrimary
+    }
+
+    @available(iOS 26.0, *)
+    private func setProminentGlass(_ button: UIBarButtonItem, _ imageName: String, background: UIColor, glyph: UIColor) {
+        button.style = .prominent
+        button.tintColor = background
+        button.image = UIImage(named: imageName)?.withTintColor(glyph, renderingMode: .alwaysOriginal)
+    }
+
     private lazy var deleteButton: UIBarButtonItem = {
         return createButtonItem(imageName: StandardImageIdentifiers.Large.delete,
                                 action: #selector(deleteTabsButtonTapped),
@@ -191,6 +255,15 @@ final class TabTrayViewController: UIViewController,
     }()
 
     private lazy var doneButton: UIBarButtonItem = {
+        if usesNovaGlassToolbarButtons {
+            let button = UIBarButtonItem(image: UIImage.templateImageNamed(StandardImageIdentifiers.Large.checkmark),
+                                         style: .plain,
+                                         target: self,
+                                         action: #selector(doneButtonTapped))
+            button.accessibilityIdentifier = AccessibilityIdentifiers.TabTray.doneButton
+            button.accessibilityLabel = .SettingsSearchDoneButton
+            return button
+        }
         let button = UIBarButtonItem(barButtonSystemItem: .done,
                                      target: self,
                                      action: #selector(doneButtonTapped))
@@ -199,7 +272,10 @@ final class TabTrayViewController: UIViewController,
     }()
 
     private lazy var syncTabButton: UIBarButtonItem = {
-        let button = UIBarButtonItem(title: .TabsTray.Sync.SyncTabs,
+        let title: String = usesUpdatedSyncStrings
+            ? .TabsTray.Sync.Refresh
+            : .TabsTray.Sync.SyncTabs
+        let button = UIBarButtonItem(title: title,
                                      style: .plain,
                                      target: self,
                                      action: #selector(syncTabsTapped))
@@ -229,6 +305,8 @@ final class TabTrayViewController: UIViewController,
         fixedSpace.width = CGFloat(UX.fixedSpaceWidth)
         return fixedSpace
     }()
+
+    private lazy var verticalBarBottomSpace: UIBarButtonItem = .fixedSpace(UX.verticalBarItemsBottomSpacing)
 
     private lazy var bottomToolbarItems: [UIBarButtonItem] = {
         return [deleteButton, flexibleSpace, newTabButton]
@@ -289,6 +367,12 @@ final class TabTrayViewController: UIViewController,
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]
+            + UITraitCollection.systemTraitsAffectingColorAppearance
+            + UITraitCollection.verticalSystemBarTraits
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         setupView()
         subscribeToRedux()
         updateToolbarItems()
@@ -314,13 +398,21 @@ final class TabTrayViewController: UIViewController,
         updateLayout()
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        applyTheme()
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
+        // Changing the interface style triggers a trait change, so we end up back here on the transition's first
+        // frame. Re-theming now would flash the destination colors before the animation gets a chance to start.
+        if !themeAnimator.isAnimating && swipeFromIndex == nil {
+            applyTheme()
+        }
 
-        if previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass
-            || previousTraitCollection?.verticalSizeClass != traitCollection.verticalSizeClass {
+        if previousTraitCollection.horizontalSizeClass != traitCollection.horizontalSizeClass
+            || previousTraitCollection.verticalSizeClass != traitCollection.verticalSizeClass {
             updateLayout()
+        }
+
+        if previousTraitCollection.hasVerticalSystemBar != traitCollection.hasVerticalSystemBar {
+            updateExperimentSegmentControlBottomConstraint()
+            updateToolbarItems()
         }
     }
 
@@ -345,9 +437,16 @@ final class TabTrayViewController: UIViewController,
                 navigationItem.rightBarButtonItems = [doneButton]
             }
         case .regular:
-            navigationItem.titleView = tabTrayUtils.shouldDisplayExperimentUI() ? experimentSegmentControl : segmentedControl
+
+            navigationItem.titleView = getSegmentedControl()
         }
         updateToolbarItems()
+    }
+
+    func getSegmentedControl() -> UIView {
+        guard tabTrayUtils.shouldDisplayExperimentUI() else { return segmentedControl }
+
+        return shouldUseiPadSetup() ? experimentiPadSegmentControl : experimentSegmentControl
     }
 
     // MARK: - Redux
@@ -421,6 +520,11 @@ final class TabTrayViewController: UIViewController,
         return tabTrayState?.isPrivateMode ?? false
     }
 
+    /// This override predates the Nova implementation and must remain unchanged.
+    var isSubjectToNovaPrivateOverride: Bool {
+        return false
+    }
+
     func applyTheme() {
         childPanelThemes = childPanelControllers.compactMap { panel in
             (panel.topViewController as? TabTrayThemeable)?.retrieveTheme()
@@ -431,19 +535,41 @@ final class TabTrayViewController: UIViewController,
         navigationToolbar.barTintColor = theme.colors.layer1
         deleteButton.tintColor = theme.colors.iconPrimary
         newTabButton.tintColor = theme.colors.iconPrimary
-        doneButton.tintColor = theme.colors.iconPrimary
+        if #available(iOS 26, *) {
+            doneButton.tintColor = theme.isNova ? theme.colors.iconInverted : theme.colors.iconPrimary
+        } else {
+            doneButton.tintColor = theme.colors.iconPrimary
+        }
         syncTabButton.tintColor = theme.colors.iconPrimary
-        panelContainer.backgroundColor = theme.colors.layer3
+        panelContainer.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
+        if #available(iOS 26.0, *) {
+            applyToolbarGlassButtonTints(theme: theme)
+        }
+        if theme.isNova {
+            segmentedControl.selectedSegmentTintColor = theme.colors.layer2
+            if #unavailable(iOS 26) {
+                segmentedControl.backgroundColor = theme.colors.layerSurfaceLow
+            }
+        }
 
         if shouldUsePrivateOverride {
-            experimentSegmentControl.applyTheme(theme: theme)
-
-            let userInterfaceStyle = tabTrayState.isPrivateMode ? .dark : theme.type.getInterfaceStyle()
-            navigationController?.overrideUserInterfaceStyle = userInterfaceStyle
+            activeExperimentSegmentControl.applyTheme(theme: theme)
+            updateInterfaceStyle(isPrivateMode: tabTrayState.isPrivateMode)
         }
 
         setupToolBarAppearance(theme: theme)
         setupNavigationBarAppearance(theme: theme)
+    }
+
+    private func updateInterfaceStyle(isPrivateMode: Bool) {
+        guard shouldUsePrivateOverride else { return }
+
+        let style: UIUserInterfaceStyle = if isPrivateMode {
+            .dark
+        } else {
+            themeManager.resolvedTheme(with: false).type.getInterfaceStyle()
+        }
+        navigationController?.overrideUserInterfaceStyle = style
     }
 
     func applyTheme(fromIndex: Int, toIndex: Int, progress: CGFloat) {
@@ -451,19 +577,36 @@ final class TabTrayViewController: UIViewController,
               let toTheme = childPanelThemes?[safe: toIndex] else { return }
 
         let swipeTheme = TabTrayPanelSwipeTheme(from: fromTheme, to: toTheme, progress: progress)
-        childPanelControllers.forEach({ ($0.topViewController as? TabTrayThemeable)?.applyTheme(swipeTheme) })
+        for (index, navigationController) in childPanelControllers.enumerated() {
+            let panelTheme = childPanelThemes?[safe: index]
+            let theme = panelTheme.map(swipeTheme.withAccentGradient(from:)) ?? swipeTheme
+            (navigationController.topViewController as? TabTrayThemeable)?.applyTheme(theme)
+        }
 
         view.backgroundColor = swipeTheme.colors.layer1
         navigationToolbar.barTintColor = swipeTheme.colors.layer1
-        deleteButton.tintColor = swipeTheme.colors.iconPrimary
-        newTabButton.tintColor = swipeTheme.colors.iconPrimary
-        doneButton.tintColor = swipeTheme.colors.iconPrimary
+        if !usesNovaGlassToolbarButtons {
+            deleteButton.tintColor = swipeTheme.colors.iconPrimary
+            newTabButton.tintColor = swipeTheme.colors.iconPrimary
+            if #available(iOS 26, *) {
+                doneButton.tintColor = swipeTheme.isNova ? swipeTheme.colors.iconInverted : swipeTheme.colors.iconPrimary
+            } else {
+                doneButton.tintColor = swipeTheme.colors.iconPrimary
+            }
+        }
         syncTabButton.tintColor = swipeTheme.colors.iconPrimary
-        panelContainer.backgroundColor = swipeTheme.colors.layer3
+        panelContainer.backgroundColor = swipeTheme.isNova ? swipeTheme.colors.layer1 : swipeTheme.colors.layer3
 
-        experimentSegmentControl.applyTheme(theme: swipeTheme)
+        activeExperimentSegmentControl.applyTheme(theme: swipeTheme)
+        if progress >= 1.0, let toTheme = childPanelThemes?[safe: toIndex] {
+            activeExperimentSegmentControl.applyTheme(theme: toTheme)
+            if #available(iOS 26.0, *) {
+                applyToolbarGlassButtonTints(theme: toTheme)
+            }
+        }
         setupToolBarAppearance(theme: swipeTheme)
         setupNavigationBarAppearance(theme: swipeTheme)
+        updateInterfaceStyle(isPrivateMode: tabTrayState.isPrivateMode)
     }
 
     private func setupToolBarAppearance(theme: Theme) {
@@ -474,7 +617,8 @@ final class TabTrayViewController: UIViewController,
         if #available(iOS 26, *), !isReduceTransparencyEnabled { return }
 
         let backgroundAlpha = tabTrayUtils.backgroundAlpha()
-        let color = theme.colors.layer1.withAlphaComponent(backgroundAlpha)
+        let color = (theme.isNova ? theme.colors.layerSurfaceLow : theme.colors.layer1)
+            .withAlphaComponent(backgroundAlpha)
 
         let standardAppearance = UIToolbarAppearance()
         standardAppearance.configureWithDefaultBackground()
@@ -492,7 +636,8 @@ final class TabTrayViewController: UIViewController,
         guard tabTrayUtils.shouldDisplayExperimentUI() else { return }
 
         let backgroundAlpha = tabTrayUtils.backgroundAlpha()
-        let color = theme.colors.layer1.withAlphaComponent(backgroundAlpha)
+        let color = (theme.isNova ? theme.colors.layerSurfaceLow : theme.colors.layer1)
+            .withAlphaComponent(backgroundAlpha)
 
         let standardAppearance = UINavigationBarAppearance()
         standardAppearance.configureWithDefaultBackground()
@@ -547,17 +692,18 @@ final class TabTrayViewController: UIViewController,
                 containerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
                 containerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
-                segmentedControl.leadingAnchor.constraint(equalTo: containerView.leadingAnchor,
+                segmentedControl.leadingAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.leadingAnchor,
                                                           constant: UX.segmentedControlHorizontalSpacing),
                 segmentedControl.bottomAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.bottomAnchor),
-                segmentedControl.trailingAnchor.constraint(equalTo: containerView.trailingAnchor,
+                segmentedControl.trailingAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.trailingAnchor,
                                                            constant: -UX.segmentedControlHorizontalSpacing),
 
-                experimentSegmentControl.bottomAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.bottomAnchor),
-                experimentSegmentControl.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-                experimentSegmentControl.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+                experimentSegmentControl.leadingAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.leadingAnchor),
+                experimentSegmentControl.trailingAnchor.constraint(
+                    equalTo: containerView.safeAreaLayoutGuide.trailingAnchor),
                 experimentSegmentControl.heightAnchor.constraint(equalToConstant: segmentControlHeight)
             ])
+            updateExperimentSegmentControlBottomConstraint()
 
             setupBlurView()
         } else {
@@ -575,6 +721,22 @@ final class TabTrayViewController: UIViewController,
                 containerView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
             ])
         }
+    }
+
+    /// The vertical system bar lays its toolbar items out closer to the bottom edge than the safe area,
+    /// so the selector follows them to stay centered with the bottom-most item.
+    private func updateExperimentSegmentControlBottomConstraint() {
+        guard experimentSegmentControl.superview == containerView else { return }
+
+        experimentSegmentControlBottomConstraint?.isActive = false
+        experimentSegmentControlBottomConstraint = if traitCollection.hasVerticalSystemBar {
+            experimentSegmentControl.bottomAnchor.constraint(
+                equalTo: containerView.bottomAnchor,
+                constant: -UX.verticalBarSegmentedControlBottomSpacing)
+        } else {
+            experimentSegmentControl.bottomAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.bottomAnchor)
+        }
+        experimentSegmentControlBottomConstraint?.isActive = true
     }
 
     private func setupBlurView() {
@@ -610,7 +772,7 @@ final class TabTrayViewController: UIViewController,
         applyTheme()
 
         if #available(iOS 26, *) { return }
-        blurView.isHidden = !tabTrayUtils.shouldBlur()
+        blurView.isHidden = isNovaDesignEnabled || !tabTrayUtils.shouldBlur()
     }
 
     private func updateTitle() {
@@ -646,7 +808,7 @@ final class TabTrayViewController: UIViewController,
     }
 
     private func setupForiPadExperiment() {
-        navigationItem.titleView = experimentSegmentControl
+        navigationItem.titleView = getSegmentedControl()
         view.addSubviews(containerView)
         containerView.addSubview(panelContainer)
         setupBlurView()
@@ -660,12 +822,7 @@ final class TabTrayViewController: UIViewController,
             panelContainer.topAnchor.constraint(equalTo: containerView.topAnchor),
             panelContainer.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             panelContainer.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            panelContainer.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
-
-            // Because experimentSegmentControl doesn't inherit from UISegmentControl
-            // we need to set height and width constraints
-            experimentSegmentControl.widthAnchor.constraint(equalToConstant: UX.NavigationMenu.iPadWidth),
-            experimentSegmentControl.heightAnchor.constraint(equalToConstant: tabTrayUtils.segmentedControlHeight)
+            panelContainer.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
         ])
     }
 
@@ -677,13 +834,22 @@ final class TabTrayViewController: UIViewController,
         }
 
         let isSyncTabsPanel = tabTrayState.isSyncTabsPanel
-        var toolbarItems: [UIBarButtonItem]
+        var items: [UIBarButtonItem]
         if tabTrayUtils.shouldDisplayExperimentUI() {
-            toolbarItems = isSyncTabsPanel ? experimentBottomToolbarItemsForSync : experimentBottomToolbarItems
+            items = isSyncTabsPanel ? experimentBottomToolbarItemsForSync : experimentBottomToolbarItems
         } else {
-            toolbarItems = isSyncTabsPanel ? bottomToolbarItemsForSync : bottomToolbarItems
+            items = isSyncTabsPanel ? bottomToolbarItemsForSync : bottomToolbarItems
         }
-        setToolbarItems(toolbarItems, animated: true)
+        // A trailing space lifts the items off the bottom edge of the vertical system bar.
+        if traitCollection.hasVerticalSystemBar {
+            items.append(verticalBarBottomSpace)
+        }
+        setToolbarItemsIfChanged(items)
+    }
+
+    private func setToolbarItemsIfChanged(_ items: [UIBarButtonItem]) {
+        guard items != toolbarItems else { return }
+        setToolbarItems(items, animated: true)
     }
 
     private func setupToolbarForIpad() {
@@ -696,8 +862,8 @@ final class TabTrayViewController: UIViewController,
         }
 
         navigationController?.isToolbarHidden = true
-        let toolbarItems = tabTrayState.isSyncTabsPanel ? bottomToolbarItemsForSync : bottomToolbarItems
-        setToolbarItems(toolbarItems, animated: true)
+        let items = tabTrayState.isSyncTabsPanel ? bottomToolbarItemsForSync : bottomToolbarItems
+        setToolbarItemsIfChanged(items)
     }
 
     private func createSegmentedControl(
@@ -761,6 +927,14 @@ final class TabTrayViewController: UIViewController,
         } else {
             navigationHandler?.start(panelType: panelType, navigationController: currentPanel)
         }
+    }
+
+    func preloadSelectedPanelForPresentation() {
+        loadViewIfNeeded()
+        let panel = tabTrayUtils.shouldDisplayExperimentUI() ? currentExperimentPanel : currentPanel
+        guard let panel, let tabsPanel = panel.topViewController as? TabDisplayPanelViewController else { return }
+        panel.loadViewIfNeeded()
+        tabsPanel.loadViewIfNeeded()
     }
 
     private func showPanel(_ panel: UIViewController) {
@@ -870,6 +1044,7 @@ final class TabTrayViewController: UIViewController,
             accessibilityIdentifier: AccessibilityIdentifiers.TabTray.deleteCancelButton
         )
         alert.popoverPresentationController?.barButtonItem = deleteButton
+        alert.applyNovaActionTint(retrieveTheme())
         present(alert, animated: true, completion: nil)
     }
 
@@ -916,6 +1091,7 @@ final class TabTrayViewController: UIViewController,
         )
 
         alert.popoverPresentationController?.barButtonItem = deleteButton
+        alert.applyNovaActionTint(retrieveTheme())
         present(alert, animated: true, completion: nil)
     }
 
@@ -943,10 +1119,11 @@ final class TabTrayViewController: UIViewController,
 
     @objc
     private func newTabButtonTapped() {
-        let action = TabPanelViewAction(panelType: tabTrayState.selectedPanel,
-                                        windowUUID: windowUUID,
-                                        actionType: TabPanelViewActionType.addNewTab)
-        store.dispatch(action)
+        guard let type = TabsDisplayViewPanelType(fromTabTrayPanelType: tabTrayState.selectedPanel) else { return }
+        store.dispatch(
+            TabPanelViewModernAction.addNewTab(ofType: type),
+            forWindowUUID: self.windowUUID
+        )
     }
 
     @objc
@@ -983,6 +1160,7 @@ final class TabTrayViewController: UIViewController,
 
             let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
             if !reduceMotionEnabled {
+                updateInterfaceStyle(isPrivateMode: panelType == .privateTabs)
                 themeAnimator.animateThemeTransition(fromIndex: currentIndex, toIndex: targetIndex)
             }
 

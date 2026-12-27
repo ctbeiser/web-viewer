@@ -26,6 +26,7 @@ enum NavigationBrowserActionType: ActionType {
     case tapOnTrackingProtection
     case tapOnShareSheet
     case tapOnSettingsSection
+    case tapOnReaderMode
 
     // link related
     case tapOnLink
@@ -38,8 +39,8 @@ enum NavigationBrowserActionType: ActionType {
     case tapOnBookmarksShowMoreButton
     case tapOnHomepageSearchBar
     case tapOnShortcutsShowAllButton
-    case tapOnWorldCupCountryPicker
     case tapOnQuickAnswersButton
+    case longPressOnHomepageLogo
     case tapOnPrivacyNoticeLink
     case tapOnShowCertificatesFromErrorPage
     case tapOnNativeErrorPageLearnMore

@@ -3,7 +3,6 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import UIKit
-import SnapKit
 
 @MainActor
 protocol ToolbarViewProtocol: AnyObject {
@@ -13,9 +12,9 @@ protocol ToolbarViewProtocol: AnyObject {
     var bottomBlurView: UIVisualEffectView { get }
     var overKeyboardContainer: BaseAlphaStackView { get }
     var isBottomSearchBar: Bool { get }
-    var headerTopConstraint: ConstraintReference? { get }
-    var bottomContainerConstraint: ConstraintReference? { get }
-    var overKeyboardContainerConstraint: ConstraintReference? { get }
+    var headerTopConstraint: NSLayoutConstraint? { get }
+    var bottomContainerConstraint: NSLayoutConstraint? { get }
+    var overKeyboardContainerConstraint: NSLayoutConstraint? { get }
 }
 
 struct ToolbarContext {
@@ -31,7 +30,7 @@ final class ToolbarAnimator {
         func dispatchScrollAlphaChange(alpha: CGFloat)
     }
 
-    struct UX {
+    enum UX {
         static let transitionDuration: TimeInterval = 0.2
         static let topToolbarDuration: TimeInterval = 0.3
         static let bottomToolbarDuration: TimeInterval = 0.4
@@ -117,7 +116,7 @@ final class ToolbarAnimator {
     private func updateTopToolbarConstraints(topContainerOffset: CGFloat) {
         guard let view else { return }
 
-        view.headerTopConstraint?.update(offset: topContainerOffset)
+        view.headerTopConstraint?.constant = topContainerOffset
         view.header.superview?.setNeedsLayout()
     }
 
@@ -143,8 +142,8 @@ final class ToolbarAnimator {
                                                 overKeyboardContainerOffset: CGFloat) {
         guard let view else { return }
 
-        view.overKeyboardContainerConstraint?.update(offset: overKeyboardContainerOffset)
-        view.bottomContainerConstraint?.update(offset: bottomContainerOffset)
+        view.overKeyboardContainerConstraint?.constant = overKeyboardContainerOffset
+        view.bottomContainerConstraint?.constant = bottomContainerOffset
         // Both view shared the same parent so layoutIfNeeded is called only once
         view.overKeyboardContainer.superview?.layoutIfNeeded()
     }
@@ -164,6 +163,7 @@ final class ToolbarAnimator {
                 view.header.transform = .identity
                 view.topBlurView.transform = .identity
             }
+            view.header.updateScrollCollapsibleView(isCollapsed: !isShowing)
         }
         delegate?.dispatchScrollAlphaChange(alpha: alpha)
    }

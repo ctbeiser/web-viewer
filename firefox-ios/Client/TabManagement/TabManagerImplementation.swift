@@ -4,17 +4,26 @@
 
 import Foundation
 import TabDataStore
-import Storage
 import Common
 import Shared
 import WebKit
 
-enum SwitchPrivacyModeResult {
-    case createdNewTab
-    case usedExistingTab
-}
+import protocol Storage.DiskImageStore
 
-final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
+final class TabManagerImplementation: NSObject,
+                                      TabManager,
+                                      FeatureFlaggable,
+                                      TabRestorerDelegate {
+    let tabGroupManager: (any TabGroupManaging)?
+    /// Groups are saved in the same `WindowData` as the tabs, so every save rewrites them. While Tab
+    /// Groups is off, the loaded groups are kept here and saved back unchanged, so turning the flag
+    /// off and on again doesn't lose them.
+    private var tabGroupDataKeptWhileDisabled: [TabGroupData] = []
+    /// The groups to save with this window's tabs.
+    private var tabGroupDataForSaving: [TabGroupData] {
+        tabGroupManager?.groups.map(\.data) ?? tabGroupDataKeptWhileDisabled
+    }
+    var tabGroupSelection = TabGroupSelection()
     let windowUUID: WindowUUID
 
     var tabEventWindowResponseType: TabEventHandlerWindowResponseType { return .singleWindow(windowUUID) }
@@ -47,6 +56,12 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
     var normalTabs: [Tab] { tabSplit().normal }
     var privateTabs: [Tab] { tabSplit().private }
 
+    /// The non-persistent data store is shared across all windows so private tabs can share cookies.
+    /// It must only be cleared once no window has any private tabs left open.
+    private var hasNoPrivateTabsAcrossWindows: Bool {
+        windowManager.allWindowTabManagers().allSatisfy { $0.privateTabs.isEmpty }
+    }
+
     var recentlyAccessedNormalTabs: [Tab] {
         var eligibleTabs = normalTabs
 
@@ -73,7 +88,10 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
     private let tabSessionStore: TabSessionStore
     nonisolated private let imageStore: DiskImageStore?
     private let windowManager: WindowManager
+    private let themeManager: ThemeManager
     private let windowIsNew: Bool
+    /// Whether tab restore is skipped and the window starts with a single new tab, as UI tests do by default.
+    private let shouldSkipSessionRestore: Bool
     private let profile: Profile
     private weak var navigationDelegate: WKNavigationDelegate?
     private var tabsTelemetry = TabsTelemetry()
@@ -82,7 +100,7 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
     private(set) var selectedIndex: Int = -1
 
     private lazy var tabConfigurationProvider = {
-        return TabConfigurationProvider(prefs: profile.prefs)
+        return TabConfigurationProvider(profile: profile, tabManager: self)
     }()
 
     private var selectedTabUUID: UUID? {
@@ -94,23 +112,35 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         return uuid
     }
 
+    private var shouldClearPrivateTabs: Bool {
+        // FXIOS-9519: By default if no bool value is set we close the private tabs and mark it true
+        return profile.prefs.boolForKey(PrefsKeys.Settings.closePrivateTabs) ?? true
+    }
+
     init(profile: Profile,
          imageStore: DiskImageStore = AppContainer.shared.resolve(),
          logger: Logger = DefaultLogger.shared,
          uuid: ReservedWindowUUID,
          tabDataStore: TabDataStore? = nil,
+         tabGroupManager: (any TabGroupManaging)? = nil,
+         isTabGroupsEnabled: Bool = TabGroupsFeatureFlag.isEnabled,
          tabSessionStore: TabSessionStore = DefaultTabSessionStore(),
          notificationCenter: NotificationProtocol = NotificationCenter.default,
          windowManager: WindowManager = AppContainer.shared.resolve(),
-         tabs: [Tab] = []
+         themeManager: ThemeManager = AppContainer.shared.resolve(),
+         tabs: [Tab] = [],
+         shouldSkipSessionRestore: Bool = AppConstants.isRunningUITests && !AppConstants.isSessionRestoreEnabledForTests
     ) {
         let dataStore =  tabDataStore ?? DefaultTabDataStore(logger: logger, fileManager: DefaultTabFileManager())
         self.tabDataStore = dataStore
+        self.tabGroupManager = isTabGroupsEnabled ? tabGroupManager ?? TabGroupManager() : nil
         self.tabSessionStore = tabSessionStore
         self.imageStore = imageStore
         self.notificationCenter = notificationCenter
         self.windowManager = windowManager
+        self.themeManager = themeManager
         self.windowIsNew = uuid.isNew
+        self.shouldSkipSessionRestore = shouldSkipSessionRestore
         self.windowUUID = uuid.uuid
         self.profile = profile
         self.logger = logger
@@ -119,13 +149,16 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         super.init()
 
         GlobalTabEventHandlers.configure(with: profile)
+        self.tabGroupManager?.onChange = { [weak self] in
+            self?.refreshFollowedTabGroup()
+            self?.preserveTabs()
+        }
 
         startObservingNotifications(
             withNotificationCenter: notificationCenter,
             forObserver: self,
             observing: [
                 UIApplication.willResignActiveNotification,
-                .TabMimeTypeDidSet,
                 .BlockPopup,
                 .AutoPlayChanged
             ])
@@ -189,16 +222,69 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         navigationDelegate = delegate
     }
 
+    // MARK: - Tab Groups
+
+    /// Loads the groups saved with this window's tabs. Without Tab Groups they are kept as saved.
+    func loadTabGroups(_ savedGroups: [TabGroupData]) {
+        guard let tabGroupManager else {
+            tabGroupDataKeptWhileDisabled = savedGroups
+            return
+        }
+        tabGroupManager.load(savedGroups)
+        followSelectedTab(selectedTab?.isPrivate == true ? mostRecentTab(inTabs: normalTabs) : selectedTab)
+    }
+
+    func deleteTabGroup(_ groupID: TabGroupID) throws {
+        let tabGroupManager = try requireLoadedGroup(groupID)
+        removeTabs(inGroup: groupID)
+        try tabGroupManager.deleteGroup(groupID)
+    }
+
+    func ungroupTabGroup(_ groupID: TabGroupID) throws {
+        let tabGroupManager = try requireLoadedGroup(groupID)
+        normalTabs.filter { $0.groupID == groupID }.forEach { $0.groupID = nil }
+        try tabGroupManager.deleteGroup(groupID)
+    }
+
+    private func removeTabs(inGroup groupID: TabGroupID) {
+        let members = normalTabs.filter { $0.groupID == groupID }
+        guard !members.isEmpty else { return }
+        let previous = selectedTab
+        removeTabsWithoutSelecting(members)
+        // Keep the selected tab if it survived; otherwise select the most recent ungrouped tab, or a new one.
+        if let previous, tabs.contains(where: { $0 === previous }) {
+            if selectedTab !== previous { selectTab(previous, previous: previous) }
+        } else {
+            let ungroupedTabs = normalTabs.filter { tab in
+                guard let groupID = tab.groupID else { return true }
+                return tabGroupManager?.containsGroup(groupID) != true
+            }
+            selectTab(mostRecentTab(inTabs: ungroupedTabs) ?? addTab(), previous: previous)
+        }
+    }
+
+    private func requireLoadedGroup(_ groupID: TabGroupID) throws -> any TabGroupManaging {
+        guard let tabGroupManager, tabGroupManager.isLoaded else { throw TabGroupManager.GroupError.notLoaded }
+        guard tabGroupManager.containsGroup(groupID) else { throw TabGroupManager.GroupError.unknownGroup }
+        return tabGroupManager
+    }
+
     // MARK: - Remove Tab
     func removeTab(_ tabUUID: TabUUID) {
         guard let index = tabs.firstIndex(where: { $0.tabUUID == tabUUID }) else { return }
 
         let tab = tabs[index]
+        guard !usesTabGroups(toRemove: [tab]) else { return removeTabsKeepingGroupSelection([tab]) }
         removeTab(tab, flushToDisk: true)
         updateSelectedTabAfterRemovalOf(tab, deletedIndex: index)
     }
 
     func removeTabs(_ tabs: [Tab]) {
+        guard !usesTabGroups(toRemove: tabs) else { return removeTabsKeepingGroupSelection(tabs) }
+        removeTabsWithoutSelecting(tabs)
+    }
+
+    func removeTabsWithoutSelecting(_ tabs: [Tab]) {
         for tab in tabs {
             removeTab(tab, flushToDisk: false)
         }
@@ -280,6 +366,10 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         }
         TabEvent.post(.didClose, for: tab)
 
+        if tab.isPrivate, hasNoPrivateTabsAcrossWindows {
+            tabConfigurationProvider.endPrivateBrowsingSession()
+        }
+
         if flushToDisk {
             // Only preserve tabs if restore has finished
             if tabRestoreHasFinished {
@@ -309,38 +399,50 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
 
         guard !tabsToRemove.isEmpty else { return }
 
-        let selectedTab = selectedTab
+        let previouslySelectedTab = selectedTab
+        let selectedTabWillBeRemoved = previouslySelectedTab.map { selectedTab in
+            tabsToRemove.contains { $0 === selectedTab }
+        } ?? false
+
         for tab in tabsToRemove {
             // Remove each tab without persisting changes
             removeTab(tab, flushToDisk: false)
         }
-        // We need to reselect the tab and adjust the selected index after tabs removal.
-        // The selected tab will not be removed with `removeNormalTabsOlderThan` since it's
-        // `lastExecutedTime` won't be less than the `cutoffDate`.
-        selectTab(selectedTab)
+
+        if normalTabs.isEmpty {
+            selectTab(addTab())
+        } else if selectedTabWillBeRemoved {
+            selectTab(mostRecentTab(inTabs: normalTabs))
+        } else {
+            selectTab(previouslySelectedTab)
+        }
+
         commitChanges()
     }
 
     // MARK: - Add Tab
-    func addTab(_ request: URLRequest?, afterTab: Tab?, isPrivate: Bool) -> Tab {
+    func addTab(_ request: URLRequest?, afterTab: Tab?, isPrivate: Bool, groupID: TabGroupID? = nil) -> Tab {
         return addTab(request,
                       afterTab: afterTab,
                       flushToDisk: true,
                       zombie: false,
-                      isPrivate: isPrivate)
+                      isPrivate: isPrivate,
+                      groupID: groupID)
     }
 
     @discardableResult
     func addTab(_ request: URLRequest? = nil,
                 afterTab: Tab? = nil,
                 zombie: Bool = false,
-                isPrivate: Bool = false
+                isPrivate: Bool = false,
+                groupID: TabGroupID? = nil
     ) -> Tab {
         return addTab(request,
                       afterTab: afterTab,
                       flushToDisk: true,
                       zombie: zombie,
-                      isPrivate: isPrivate)
+                      isPrivate: isPrivate,
+                      groupID: groupID)
     }
 
     func addTabsForURLs(_ urls: [URL], zombie: Bool, shouldSelectTab: Bool = true, isPrivate: Bool = false) {
@@ -349,8 +451,9 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         }
 
         var tab: Tab?
+        let groupID = isPrivate ? nil : groupIDForNewTab(after: nil)
         for url in urls {
-            tab = addTab(URLRequest(url: url), flushToDisk: false, zombie: zombie, isPrivate: isPrivate)
+            tab = addTab(URLRequest(url: url), flushToDisk: false, zombie: zombie, isPrivate: isPrivate, groupID: groupID)
         }
 
         if shouldSelectTab {
@@ -373,14 +476,19 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
     ///   - flushToDisk: Will save session data and persist tabs data to disk if true
     ///   - zombie: Whether it should create the webview right away for this tab or not
     ///   - isPrivate: Whether the tab should be created in private mode or not
+    ///   - groupID: The group identifier, or nil for an ungrouped tab
     /// - Returns: the newly created tab
     private func addTab(_ request: URLRequest? = nil,
                         afterTab: Tab? = nil,
                         flushToDisk: Bool,
                         zombie: Bool,
-                        isPrivate: Bool = false
+                        isPrivate: Bool = false,
+                        groupID: TabGroupID? = nil
     ) -> Tab {
-        let tab = Tab(profile: profile, isPrivate: isPrivate, windowUUID: windowUUID)
+        let tab = Tab(profile: profile,
+                      isPrivate: isPrivate,
+                      groupID: groupID,
+                      windowUUID: windowUUID)
         configureTab(tab, request: request, afterTab: afterTab, flushToDisk: flushToDisk, zombie: zombie)
         return tab
     }
@@ -402,6 +510,14 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
     func restoreTabs() {
         assert(Thread.isMainThread)
 
+        if isDeeplinkOptimizationRefactorEnabled {
+            startRestoreTabs()
+        } else {
+            legacyRestoreTabs()
+        }
+    }
+
+    private func legacyRestoreTabs() {
         guard !isRestoringTabs, tabs.isEmpty else {
             logger.log("No restore tabs running",
                        level: .debug,
@@ -413,20 +529,99 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
                    level: .debug,
                    category: .tabs)
 
-        guard !AppConstants.isRunningUITests,
-              !DebugSettingsBundleOptions.skipSessionRestore
-        else {
-            if tabs.isEmpty {
-                let newTab = addTab()
-                selectTab(newTab)
-            }
+        guard !shouldSkipSessionRestore else {
+            finishSkippedRestore()
+            logger.log("Skipping legacy tab restore; isTest: \(AppConstants.isRunningUITests), launchTest: \(AppConstants.isSessionRestoreEnabledForTests)", level: .warning, category: .tabs)
             return
         }
 
         isRestoringTabs = true
         AppEventQueue.started(.tabRestoration(windowUUID))
 
-        startRestoreTabsTask()
+        startLegacyRestoreTabsTask()
+    }
+
+    /// Snapshot-and-merge restore path used when the deeplink-optimization refactor is enabled.
+    /// Captures any pre-existing tabs (e.g. a deeplink tab added before restore ran), delegates
+    /// the actual restoration to `TabRestorer`, then merges the snapshot back into the
+    /// `tabs` array so deeplink tabs always land last. Guarded by `isRestoringTabs` to prevent
+    /// concurrent re-entry while a restore is in flight.
+    private func startRestoreTabs() {
+        guard !isRestoringTabs, !tabRestoreHasFinished else {
+            logger.log("Tab restore already in progress or has already been ran.",
+                       level: .warning,
+                       category: .tabs)
+            return
+        }
+
+        logger.log("Tabs restore started using TabRestorer; pre-restore tab count: \(tabs.count), crashed at last launch is \(logger.crashedLastLaunch)",
+                   level: .debug,
+                   category: .tabs)
+
+        guard !shouldSkipSessionRestore else {
+            finishSkippedRestore()
+
+            // swiftlint:disable line_length
+            logger.log("Skipping tab restore; isTest: \(AppConstants.isRunningUITests), launchTest: \(AppConstants.isSessionRestoreEnabledForTests)", level: .warning, category: .tabs)
+            // swiftlint:enable line_length
+
+            return
+        }
+
+        isRestoringTabs = true
+        AppEventQueue.started(.tabRestoration(windowUUID))
+
+        let preRestoreTabs = tabs
+        let restorer = DefaultTabRestorer(
+            delegate: self,
+            tabDataStore: tabDataStore,
+            shouldClearPrivateTabs: shouldClearPrivateTabs,
+            windowIsNew: windowIsNew,
+            logger: logger
+        )
+
+        Task { @MainActor in
+            let result = await restorer.restoreTabs(for: windowUUID)
+            applyRestorationResult(result, preRestoreTabs: preRestoreTabs)
+            TabErrorTelemetryHelper.shared.validateTabCountAfterRestoringTabs(windowUUID)
+            logger.log("Tabs restore ended using TabRestorer", level: .debug, category: .tabs)
+            logger.log("Normal tabs count; \(normalTabs.count), Private tabs count; \(privateTabs.count)",
+                       level: .debug,
+                       category: .tabs)
+        }
+    }
+
+    /// Starts the window fresh when restore is skipped. The window must still persist its tabs afterwards,
+    /// otherwise every tab opened in this session is lost on the next launch.
+    private func finishSkippedRestore() {
+        ensureAtLeastOneSelectedTab()
+        tabRestoreHasFinished = true
+        signalTabRestorationSkipped()
+        loadTabGroups([])
+    }
+
+    func skipTabRestore() {
+        assert(Thread.isMainThread)
+        guard !isRestoringTabs, !tabRestoreHasFinished else { return }
+
+        logger.log("Skipping tab restore and clearing saved tabs", level: .info, category: .tabs)
+        finishSkippedRestore()
+        preserveTabs(forced: true)
+    }
+
+    /// Releases `AppEventQueue` waiters when no restore will run, otherwise deeplink routes are stranded.
+    private func signalTabRestorationSkipped() {
+        let event = AppEvent.tabRestoration(windowUUID)
+        guard !AppEventQueue.activityIsCompleted(event) else { return }
+
+        AppEventQueue.started(event)
+        AppEventQueue.completed(event)
+    }
+
+    private func ensureAtLeastOneSelectedTab() {
+        guard tabs.isEmpty else { return }
+        let newTab = addTab()
+        selectTab(newTab)
     }
 
     private func updateSelectedTabAfterRemovalOf(_ removedTab: Tab, deletedIndex: Int) {
@@ -449,13 +644,20 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
                 }
                 return
             }
-
             if let mostRecentViableTab = mostRecentTab(inTabs: viableTabs), mostRecentViableTab == removedTab.parent {
                 // 1. Try to select the most recently used viable tab, if it's the removed tab's parent.
                 selectTab(mostRecentViableTab, previous: removedTab)
-            } else if let rightOrLeftTab = findRightOrLeftTab(forRemovedTab: removedTab, withDeletedIndex: deletedIndex) {
+            } else if let rightOrLeftTab = findRightOrLeftTab(
+                forRemovedTab: removedTab,
+                withDeletedIndex: deletedIndex
+            ) {
                 // 2. Try to select an array neighbour of the same tab type
-                selectTab(rightOrLeftTab, previous: removedTab)
+                selectTabInternal(
+                    rightOrLeftTab,
+                    previous: removedTab,
+                    immediatePreservation: false,
+                    updateLastExecutedTime: false
+                )
             } else {
                 // 3. If there are no suitable tabs to select, create a new normal tab.
                 selectTab(addTab(), previous: removedTab)
@@ -472,16 +674,213 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         }
     }
 
-    private func startRestoreTabsTask() {
+    private func startLegacyRestoreTabsTask() {
         Task { @MainActor in
             // Only attempt a tab data store fetch if we know we should have tabs on disk (ignore new windows)
             let windowData: WindowData? = windowIsNew ? nil : await tabDataStore.fetchWindowData(uuid: windowUUID)
-            buildTabRestore(window: windowData)
+            legacyBuildTabRestore(window: windowData)
             TabErrorTelemetryHelper.shared.validateTabCountAfterRestoringTabs(windowUUID)
             logger.log("Tabs restore ended after fetching window data", level: .debug, category: .tabs)
             logger.log("Normal tabs count; \(normalTabs.count), Private tabs count; \(privateTabs.count)", level: .debug, category: .tabs)
         }
     }
+
+    private func legacyBuildTabRestore(window: WindowData?) {
+        defer {
+            isRestoringTabs = false
+            tabRestoreHasFinished = true
+            AppEventQueue.completed(.tabRestoration(windowUUID))
+        }
+
+        loadTabGroups(window?.tabGroupData ?? [])
+        let nonPrivateTabs = window?.tabData.filter { !$0.isPrivate }
+
+        guard let windowData = window else {
+            // Always make sure there is a single normal tab
+            // Note: this is where the first tab in a newly-created browser window will be added
+            legacyGenerateEmptyTab()
+            logger.log("Not restoring tabs because there is no window data.",
+                       level: .warning,
+                       category: .tabs)
+            return
+        }
+
+        guard let nonPrivateTabs,
+              !nonPrivateTabs.isEmpty else {
+            // Always make sure there is a single normal tab
+            // Note: this is where the first tab in a newly-created browser window will be added
+            legacyGenerateEmptyTab()
+            logger.log("Not restoring tabs because there is no tab data on the window data.",
+                       level: .warning,
+                       category: .tabs)
+            return
+        }
+
+        legacyGenerateTabs(from: windowData)
+        cleanUpUnusedScreenshots()
+        cleanUpTabSessionData()
+
+        for delegate in delegates {
+            delegate.get()?.tabManagerDidRestoreTabs(self)
+        }
+    }
+
+    /// Creates the webview so needs to live on the main thread
+    private func legacyGenerateTabs(from windowData: WindowData) {
+        // Clear in memory tabs for tab restore
+        tabs = [Tab]()
+        let filteredTabs = legacyFilterPrivateTabs(from: windowData,
+                                                   clearPrivateTabs: shouldClearPrivateTabs)
+        var tabToSelect: Tab?
+
+        for tabData in filteredTabs {
+            let newTab = legacyConfigureNewTab(with: tabData)
+            if windowData.activeTabId == tabData.id {
+                tabToSelect = newTab
+            }
+        }
+
+        logger.log("There was \(filteredTabs.count) tabs restored",
+                   level: .debug,
+                   category: .tabs)
+        handleTabSelectionAfterRestore(tabToSelect: tabToSelect)
+    }
+
+    /// Applies the output of `TabRestorer` to this manager's state, merging `preRestoreTabs`
+    /// (tabs added before restoration ran, e.g. a deeplink tab) at the end of the array so they
+    /// always land last. Picks a selected tab from the restoration result when available, falling
+    /// back to the most recent normal tab or a freshly created one.
+    private func applyRestorationResult(_ result: TabRestorationResult, preRestoreTabs: [Tab]) {
+        defer {
+            isRestoringTabs = false
+            tabRestoreHasFinished = true
+            AppEventQueue.completed(.tabRestoration(windowUUID))
+        }
+
+        loadTabGroups(result.tabGroupData)
+        tabs = result.restoredTabs + preRestoreTabs
+
+        // Notify delegates of tabs restore before selecting a tab due to tab.tabDelegate assignment
+        for delegate in delegates {
+            delegate.get()?.tabManagerDidRestoreTabs(self)
+        }
+
+        let tabToSelect: Tab? = result.selectedTabUUID.flatMap { uuid in
+            result.restoredTabs.first(where: { $0.tabUUID == uuid })
+        }
+        handleTabSelectionAfterRestore(tabToSelect: tabToSelect)
+
+        cleanUpUnusedScreenshots()
+        cleanUpTabSessionData()
+    }
+
+    private func legacyConfigureNewTab(with tabData: TabData) -> Tab? {
+        let newTab = addTab(flushToDisk: false, zombie: true, isPrivate: tabData.isPrivate)
+        populateTab(newTab, from: tabData)
+        restoreScreenshot(for: newTab)
+        return newTab
+    }
+
+    /// Copies persisted `TabData` onto a `Tab`. Shared by the legacy restore path (after `addTab`)
+    /// and the deeplink-optimization restore path (after a bare `Tab` init in `createTab`).
+    private func populateTab(_ tab: Tab, from tabData: TabData) {
+        tab.url = URL(string: tabData.siteUrl)
+        tab.lastTitle = tabData.title
+        tab.faviconURL = tabData.faviconURL
+        tab.tabUUID = tabData.id.uuidString
+        tab.screenshotUUID = tabData.id
+        tab.firstCreatedTime = tabData.createdAtTime.toTimestamp()
+        tab.lastExecutedTime = tabData.lastUsedTime.toTimestamp()
+        tab.groupID = tab.isPrivate ? nil : tabData.groupID
+        if let documentSession = tabData.temporaryDocumentSession {
+            tab.restoreTemporaryDocumentSession(documentSession)
+        }
+
+        if tab.url == nil {
+            logger.log("Tab restored has empty URL. tabID: \(tabData.id.uuidString), lastUsedTime: \(tabData.lastUsedTime)",
+                       level: .debug,
+                       category: .tabs)
+        }
+    }
+
+    private func handleTabSelectionAfterRestore(tabToSelect: Tab?) {
+        assert(Thread.isMainThread)
+        if let tabToSelect {
+            selectTab(tabToSelect)
+        } else {
+            // If `tabToSelect` is nil after restoration, force selection of the most recent normal tab if one exists.
+            guard let mostRecentTab = mostRecentTab(inTabs: normalTabs) else {
+                selectTab(addTab())
+                return
+            }
+
+            selectTab(mostRecentTab)
+        }
+    }
+
+    /// Builds a zombie `Tab` from persisted `TabData` without mutating `tabs` or notifying delegates.
+    /// Used by `TabRestorer` through `TabRestorerDelegate` in the deeplink-optimization restore path;
+    /// the returned tabs are collected into a `TabRestorationResult` and applied via `applyRestorationResult`.
+    func createTab(with tabData: TabData) -> Tab {
+        let tab = Tab(profile: profile, isPrivate: tabData.isPrivate, windowUUID: windowUUID)
+        populateTab(tab, from: tabData)
+        // Setting those here since `configureTab` applies those on the legacy path. Inlined here because the
+        // deeplink-optimization path intentionally bypasses `addTab` / `configureTab`.
+        tab.navigationDelegate = navigationDelegate
+        tab.nightMode = NightModeHelper.isActivated()
+        tab.noImageMode = NoImageModeHelper.isActivated(profile.prefs)
+        return tab
+    }
+
+    private func legacyFilterPrivateTabs(from windowData: WindowData, clearPrivateTabs: Bool) -> [TabData] {
+        var savedTabs = windowData.tabData
+        if clearPrivateTabs {
+            savedTabs = windowData.tabData.filter { !$0.isPrivate }
+        }
+        return savedTabs
+    }
+
+    /// Creates the webview so needs to live on the main thread
+    private func legacyGenerateEmptyTab() {
+        let newTab = addTab()
+        selectTab(newTab)
+    }
+
+    func restoreScreenshot(for tab: Tab) {
+        loadScreenshotFromDisk(for: tab) { [weak self] shouldReload in
+            guard shouldReload else { return }
+            Task { @MainActor [weak self] in
+                self?.dispatchDidSetScreenshotAction(for: tab)
+                self?.dispatchScreenshotRestoredAction(for: tab)
+            }
+        }
+    }
+
+    /// Loads `tab.screenshot` from disk in the background and fires `onComplete` when done.
+    /// `onComplete` may run on a background thread, so callers must hop to the main thread
+    /// themselves before touching UI or main-actor state.
+    private func loadScreenshotFromDisk(for tab: Tab, onComplete: @escaping (_ shouldReload: Bool) -> Void) {
+        guard tab.screenshot == nil else {
+            onComplete(false)
+            return
+        }
+        Task { [weak tab, weak self] in
+            guard let tab else {
+                onComplete(false)
+                return
+            }
+            do {
+                let screenshot = try await self?.imageStore?.getImageForKey(tab.tabUUID)
+                tab.setScreenshot(screenshot)
+            } catch {
+                self?.logger.log("Failed to restore screenshot: \(error)", level: .warning, category: .tabs)
+                tab.setScreenshot(nil)
+            }
+            onComplete(tab.screenshot != nil)
+        }
+    }
+
+    // MARK: - Configuration
 
     private func blockPopUpDidChange() {
         assert(Thread.isMainThread)
@@ -503,155 +902,54 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         tabConfigurationProvider.updateMediaTypesRequiringUserActionForPlayback(mediaType)
     }
 
-    private func buildTabRestore(window: WindowData?) {
-        defer {
-            isRestoringTabs = false
-            tabRestoreHasFinished = true
-            AppEventQueue.completed(.tabRestoration(windowUUID))
-        }
+    /// After a tab becomes selected, eagerly load its screenshot and those of the tabs the toolbar
+    /// stacks beside it so the toolbar swipe preview and the tab tray have what they need (ADR 0008).
+    /// Dispatches `didSetTabScreenshot` once, after all three screenshots are loaded (screenshot loading is asynchronous).
+    @MainActor
+    private func preloadScreenshotsAroundSelectedTab() {
+        guard let selectedTab,
+              let previews = ToolbarPreviewTabs(tabManager: self, requiresScreenshot: false)
+        else { return }
 
-        let nonPrivateTabs = window?.tabData.filter { !$0.isPrivate }
-
-        guard let windowData = window else {
-            // Always make sure there is a single normal tab
-            // Note: this is where the first tab in a newly-created browser window will be added
-            generateEmptyTab()
-            logger.log("Not restoring tabs because there is no window data.",
-                       level: .warning,
-                       category: .tabs)
-            return
-        }
-
-        guard let nonPrivateTabs,
-              !nonPrivateTabs.isEmpty else {
-            // Always make sure there is a single normal tab
-            // Note: this is where the first tab in a newly-created browser window will be added
-            generateEmptyTab()
-            logger.log("Not restoring tabs because there is no tab data on the window data.",
-                       level: .warning,
-                       category: .tabs)
-            return
-        }
-
-        generateTabs(from: windowData)
-        cleanUpUnusedScreenshots()
-        cleanUpTabSessionData()
-
-        for delegate in delegates {
-            delegate.get()?.tabManagerDidRestoreTabs(self)
-        }
-    }
-
-    private func shouldClearPrivateTabs() -> Bool {
-        // FXIOS-9519: By default if no bool value is set we close the private tabs and mark it true
-        return profile.prefs.boolForKey(PrefsKeys.Settings.closePrivateTabs) ?? true
-    }
-
-    /// Creates the webview so needs to live on the main thread
-    private func generateTabs(from windowData: WindowData) {
-        // Clear in memory tabs for tab restore
-        tabs = [Tab]()
-        let filteredTabs = filterPrivateTabs(from: windowData,
-                                             clearPrivateTabs: shouldClearPrivateTabs())
-        var tabToSelect: Tab?
-
-        for tabData in filteredTabs {
-            let newTab = configureNewTab(with: tabData)
-            if windowData.activeTabId == tabData.id {
-                tabToSelect = newTab
+        let tabsToLoad = [previews.previous, selectedTab, previews.next].compactMap { $0 }
+        let group = DispatchGroup()
+        for tab in tabsToLoad {
+            group.enter()
+            loadScreenshotFromDisk(for: tab) { _ in
+                group.leave()
             }
         }
-
-        logger.log("There was \(filteredTabs.count) tabs restored",
-                   level: .debug,
-                   category: .tabs)
-        handleTabSelectionAfterRestore(tabToSelect: tabToSelect)
-    }
-
-    private func configureNewTab(with tabData: TabData) -> Tab? {
-        let newTab: Tab
-        newTab = addTab(flushToDisk: false, zombie: true, isPrivate: tabData.isPrivate)
-        newTab.url = URL(string: tabData.siteUrl)
-        newTab.lastTitle = tabData.title
-        newTab.tabUUID = tabData.id.uuidString
-        newTab.screenshotUUID = tabData.id
-        newTab.firstCreatedTime = tabData.createdAtTime.toTimestamp()
-        newTab.lastExecutedTime = tabData.lastUsedTime.toTimestamp()
-        if let documentSession = tabData.temporaryDocumentSession {
-            newTab.restoreTemporaryDocumentSession(documentSession)
-        }
-
-        if newTab.url == nil {
-            logger.log("Tab restored has empty URL",
-                       level: .debug,
-                       category: .tabs,
-                       extra: [
-                        "tabID": tabData.id.uuidString,
-                        "lastUsedTime": tabData.lastUsedTime.description
-                       ]
-            )
-        }
-
-        // Restore screenshot
-        restoreScreenshot(tab: newTab)
-        return newTab
-    }
-
-    private func handleTabSelectionAfterRestore(tabToSelect: Tab?) {
-        assert(Thread.isMainThread)
-        if let tabToSelect {
-            selectTab(tabToSelect)
-        } else {
-            // If `tabToSelect` is nil after restoration, force selection of the most recent normal tab if one exists.
-            guard let mostRecentTab = mostRecentTab(inTabs: normalTabs) else {
-                selectTab(addTab())
-                return
-            }
-
-            selectTab(mostRecentTab)
-        }
-    }
-
-    private func filterPrivateTabs(from windowData: WindowData, clearPrivateTabs: Bool) -> [TabData] {
-        var savedTabs = windowData.tabData
-        if clearPrivateTabs {
-            savedTabs = windowData.tabData.filter { !$0.isPrivate }
-        }
-        return savedTabs
-    }
-
-    /// Creates the webview so needs to live on the main thread
-    private func generateEmptyTab() {
-        let newTab = addTab()
-        selectTab(newTab)
-    }
-
-    private func restoreScreenshot(tab: Tab) {
-        Task { [weak tab, weak self] in
-            guard let tab else { return }
-            do {
-                let screenshot = try await self?.imageStore?.getImageForKey(tab.tabUUID)
-                tab.setScreenshot(screenshot)
-            } catch {
-                self?.logger.log("Failed to restore screenshot: \(error)", level: .warning, category: .tabs)
-                tab.setScreenshot(nil)
-            }
-            await MainActor.run { [weak self] in self?.dispatchDidSetScreenshotAction(for: tab) }
+        group.notify(queue: .main) { [weak self] in
+            guard let self, let selectedTab = self.selectedTab else { return }
+            self.dispatchDidSetScreenshotAction(for: selectedTab)
         }
     }
 
     // MARK: - Redux
     @MainActor
     private func dispatchDidSetScreenshotAction(for tab: Tab) {
-        guard selectedTab === tab else { return }
-        let currentTabs = tab.isPrivate ? privateTabs : normalTabs
-        guard let index = currentTabs.firstIndex(of: tab) else { return }
+        guard selectedTab === tab,
+              let previews = ToolbarPreviewTabs(tabManager: self) else { return }
+
         store.dispatch(
-            ToolbarAction(
-                previousTabScreenshot: currentTabs[safe: index-1]?.screenshot,
-                nextTabScreenshot: currentTabs[safe: index+1]?.screenshot,
+            ToolbarModernAction.didSetTabScreenshot(
+                previousTabScreenshot: previews.previous?.screenshot,
+                nextTabScreenshot: previews.next?.screenshot
+            ),
+            forWindowUUID: windowUUID
+        )
+    }
+
+    /// Notifies the tab tray that a lazily-loaded screenshot has settled in memory so the
+    /// affected cell can reload. Only needed when the deeplink-optimization flag is enabled.
+    @MainActor
+    private func dispatchScreenshotRestoredAction(for tab: Tab) {
+        guard isDeeplinkOptimizationRefactorEnabled else { return }
+        store.dispatch(
+            ScreenshotAction(
                 windowUUID: windowUUID,
-                actionType: ToolbarActionType.didSetTabScreenshot
+                tab: tab,
+                actionType: ScreenshotActionType.screenshotRestored
             )
         )
     }
@@ -671,7 +969,8 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
             // FIXME FXIOS-10059 TabManagerImplementation's preserveTabs is called with a nil selectedTab
             let windowData = WindowData(id: windowUUID,
                                         activeTabId: self.selectedTabUUID ?? UUID(),
-                                        tabData: self.generateTabDataForSaving())
+                                        tabData: self.generateTabDataForSaving(),
+                                        tabGroupData: self.tabGroupDataForSaving)
             await tabDataStore.saveWindowData(window: windowData, forced: forced)
 
             // Save simple tabs, used by widget extension
@@ -684,7 +983,7 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
 
     private func generateTabDataForSaving() -> [TabData] {
         var tabsToSave = tabs
-        if shouldClearPrivateTabs() {
+        if shouldClearPrivateTabs {
             tabsToSave = normalTabs
         }
 
@@ -696,14 +995,24 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
                            category: .tabs)
             }
 
+            // Never persist a raw internal error-page URL as a tab's restorable siteUrl,
+            // substitute the original failing URL so restoration points at the real site.
+            let persistedUrl: URL?
+            if let tabUrl = tab.url, let internalUrl = InternalURL(tabUrl), internalUrl.isErrorPage {
+                persistedUrl = internalUrl.originalURLFromErrorPage
+            } else {
+                persistedUrl = tab.url
+            }
+
             return TabData(id: tabId,
                            title: tab.lastTitle,
-                           siteUrl: tab.url?.absoluteString ?? tab.lastKnownUrl?.absoluteString ?? "",
+                           siteUrl: persistedUrl?.absoluteString ?? tab.lastKnownUrl?.absoluteString ?? "",
                            faviconURL: tab.faviconURL,
                            isPrivate: tab.isPrivate,
                            lastUsedTime: Date.fromTimestamp(tab.lastExecutedTime),
                            createdAtTime: Date.fromTimestamp(tab.firstCreatedTime),
-                           temporaryDocumentSession: tab.getTemporaryDocumentsSession())
+                           temporaryDocumentSession: tab.getTemporaryDocumentsSession(),
+                           groupID: tab.isPrivate ? nil : tab.groupID)
         }
 
         let logInfo: String
@@ -736,11 +1045,87 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         self.tabSessionStore.saveTabSession(tabID: tabID, sessionData: tabSession)
     }
 
+    // MARK: - Window merging
+
+    func tabDataForWindowMerge() -> [TabData] {
+        // Persist the live session state (back/forward history) of every tab that currently has a
+        // webview, so that once the tabs are recreated in the destination window their history can
+        // be restored from the tab session store (keyed by tab UUID). Tabs without a live webview
+        // already have their session persisted on disk from when they were last active.
+        for tab in tabs {
+            guard let sessionData = tab.webView?.interactionState as? Data,
+                  let tabID = UUID(uuidString: tab.tabUUID)
+            else { continue }
+            tabSessionStore.saveTabSession(tabID: tabID, sessionData: sessionData)
+        }
+        return generateTabDataForSaving()
+    }
+
+    func tabGroupDataForWindowMerge() -> [TabGroupData] {
+        tabGroupDataForSaving
+    }
+
+    func addTabGroups(fromWindowMergeData tabGroupData: [TabGroupData]) {
+        let groups = tabGroupDataForSaving + tabGroupData
+        guard let tabGroupManager else {
+            tabGroupDataKeptWhileDisabled = groups
+            return
+        }
+        tabGroupManager.load(groups)
+        refreshFollowedTabGroup()
+    }
+
+    func addTabs(fromWindowMergeData tabDataList: [TabData]) {
+        var existingUUIDs = Set(tabs.map { $0.tabUUID })
+        var didAddTab = false
+        for tabData in tabDataList where !existingUUIDs.contains(tabData.id.uuidString) {
+            let tab = createTab(with: tabData)
+            tabs.append(tab)
+            existingUUIDs.insert(tab.tabUUID)
+            restoreScreenshot(for: tab)
+            delegates.forEach {
+                $0.get()?.tabManager(self,
+                                     didAddTab: tab,
+                                     placeNextToParentTab: false,
+                                     isRestoring: !tabRestoreHasFinished)
+            }
+            didAddTab = true
+        }
+
+        guard didAddTab else { return }
+
+        // Keep the current selection; merged tabs are appended as zombies. Notifying delegates
+        // refreshes the tab tray, and commitChanges persists the now-merged window to disk.
+        delegates.forEach { $0.get()?.tabManagerDidAddTabs(self) }
+        commitChanges()
+    }
+
+    func discardTabsMovedToAnotherWindow() {
+        guard !tabs.isEmpty else { return }
+
+        tabs = []
+        selectedIndex = -1
+
+        // No Tab.close(), `.didClose` or screenshot/session cleanup: these tabs moved rather than
+        // closed, and the destination window reuses their UUIDs, so their on-disk data must survive.
+        delegates.forEach { $0.get()?.tabManagerDidRemoveAllTabs(self, toast: nil) }
+
+        // Replaces the tab list any already-scheduled save still holds, which would otherwise be
+        // written after this point and bring the moved tabs back.
+        preserveTabs(forced: true)
+    }
+
     private func saveAllTabData() {
         // Only preserve tabs after the restore has finished
-        guard tabRestoreHasFinished, let url = selectedTab?.url, !url.isFxHomeUrl else { return }
+        guard tabRestoreHasFinished, let tab = selectedTab, let url = tab.url else { return }
+        // Skip a plain Firefox Home tab with no navigation history, but still save when home was
+        // reached by navigating back/forward, otherwise restoration replays the stale forward URL
+        // instead of the home page the user left on.
+        let webView = tab.webView
+        let hasNavigationHistory = (webView?.canGoBack ?? false) || (webView?.canGoForward ?? false)
+        guard !url.isFxHomeUrl || hasNavigationHistory else { return }
 
-        saveSessionData(forTab: selectedTab)
+        saveSessionData(forTab: tab)
         preserveTabs(forced: true)
     }
 
@@ -749,12 +1134,28 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
     /// This function updates the selectedIndex.
     /// Note: it is safe to call this with `tab` and `previous` as the same tab, for use in the case
     /// where the index of the tab has changed (such as after deletion).
-    func selectTab(_ tab: Tab?, previous: Tab? = nil, immediatePreservation: Bool = false) {
+    func selectTab(_ tab: Tab?,
+                   previous: Tab? = nil,
+                   immediatePreservation: Bool = false,
+                   updateLastExecutedTime: Bool = true) {
+        selectTabInternal(
+            tab,
+            previous: previous,
+            immediatePreservation: immediatePreservation,
+            updateLastExecutedTime: updateLastExecutedTime
+        )
+    }
+
+    private func selectTabInternal(
+        _ tab: Tab?,
+        previous: Tab?,
+        immediatePreservation: Bool,
+        updateLastExecutedTime: Bool
+    ) {
         assert(Thread.isMainThread)
         // Fallback everywhere to selectedTab if no previous tab
         let previous = previous ?? selectedTab
         previous?.pauseDocumentDownload()
-
         guard let tab = tab,
               let tabUUID = UUID(uuidString: tab.tabUUID)
         else {
@@ -769,23 +1170,27 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         logger.log("Select tab",
                    level: .info,
                    category: .tabs)
-
         // Before moving to a new tab save the current tab session data in order to preserve things like scroll position
         saveSessionData(forTab: selectedTab)
 
         willSelectTab(url)
 
         // Make sure to wipe the private tabs if the user has the pref turned on and there are private tabs to remove
-        if shouldClearPrivateTabs(), !tab.isPrivate && !privateTabs.isEmpty {
+        if shouldClearPrivateTabs, !tab.isPrivate && !privateTabs.isEmpty {
             removeAllPrivateTabs()
         }
 
         selectedIndex = tabs.firstIndex(of: tab) ?? -1
-
         preserveTabs(immediate: immediatePreservation)
 
-        let sessionData = tabSessionStore.fetchTabSession(tabID: tabUUID)
-        selectTabWithSession(tab: tab, sessionData: sessionData)
+        let sessionData = fetchTabSession(for: tab, tabID: tabUUID)
+        selectTabWithSession(
+            tab: tab,
+            sessionData: sessionData,
+            updateLastExecutedTime: updateLastExecutedTime
+        )
+
+        themeManager.setPrivateTheme(isOn: tab.isPrivate, for: windowUUID)
 
         let action = PrivateModeAction(isPrivate: tab.isPrivate,
                                        windowUUID: windowUUID,
@@ -793,11 +1198,15 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         store.dispatch(action)
 
         tab.resumeDocumentDownload()
-
         didSelectTab(url)
-        dispatchDidSetScreenshotAction(for: tab)
-        updateMenuItemsForSelectedTab()
-
+        if isDeeplinkOptimizationRefactorEnabled {
+            preloadScreenshotsAroundSelectedTab()
+        } else {
+            dispatchDidSetScreenshotAction(for: tab)
+        }
+        if previous !== tab || selectedTabGroupID == tabGroupID(of: tab) {
+            followSelectedTab(tab)
+        }
         // Broadcast updates for any listeners
         delegates.forEach {
             $0.get()?.tabManager(
@@ -814,7 +1223,6 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         if let tab = selectedTab {
             TabEvent.post(.didGainFocus, for: tab)
         }
-
         // Note: we setup last session private case as the session is tied to user's selected
         // tab but there are times when tab manager isn't available and we need to know
         // users's last state (Private vs Regular)
@@ -837,6 +1245,10 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         }
 
         tabs = normalTabs
+
+        if hasNoPrivateTabsAcrossWindows {
+            tabConfigurationProvider.endPrivateBrowsingSession()
+        }
     }
 
     private func willSelectTab(_ url: URL?) {
@@ -845,26 +1257,31 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
 
     private func didSelectTab(_ url: URL?) {
         tabsTelemetry.stopTabSwitchMeasurement()
-        let isNativeErrorPage = featureFlagsProvider.isEnabled(.nativeErrorPage)
-
-        // If app starts with error url, first homepage appears and
-        // then error page is loaded. To directly load error page
-        // isNativeErrorPage flag is added. If native error page flag enabled
-        // then isNativeErrorPage = true.
 
         let action = GeneralBrowserAction(selectedTabURL: url,
                                           isPrivateBrowsing: selectedTab?.isPrivate ?? false,
-                                          isNativeErrorPage: isNativeErrorPage,
                                           windowUUID: windowUUID,
                                           actionType: GeneralBrowserActionType.updateSelectedTab)
         store.dispatch(action)
     }
 
-    private func selectTabWithSession(tab: Tab, sessionData: Data?) {
+    private func fetchTabSession(for tab: Tab, tabID: UUID) -> Data? {
+        let hasLiveSelectedTab = selectedTab === tab && tab.webView != nil
+        return hasLiveSelectedTab ? nil : tabSessionStore.fetchTabSession(tabID: tabID)
+    }
+
+    private func selectTabWithSession(
+        tab: Tab,
+        sessionData: Data?,
+        updateLastExecutedTime: Bool
+    ) {
         MainActor.assertIsolated("Expected to be called only on main actor.")
         let configuration = tabConfigurationProvider.configuration(isPrivate: tab.isPrivate).webViewConfiguration
         selectedTab?.createWebview(with: sessionData, configuration: configuration)
-        selectedTab?.lastExecutedTime = Date.now()
+
+        if updateLastExecutedTime {
+            selectedTab?.lastExecutedTime = Date.now()
+        }
     }
 
     // MARK: - TabEventHandler
@@ -900,22 +1317,52 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
     }
 
     private func cleanUpUnusedScreenshots() {
-        // Clean up any screenshots that are no longer associated with a tab.
-        var savedUUIDs = Set<String>()
-        tabs.forEach { savedUUIDs.insert($0.screenshotUUID?.uuidString ?? "") }
-        let savedUUIDsCopy = savedUUIDs
+        // Clean up any screenshots that are no longer associated with a tab. The image store is
+        // shared by every window, so it must be pruned against all of them (see liveTabUUIDs).
+        let openWindowsTabUUIDs = openWindowsTabUUIDs()
         let imageStore = imageStore
+        let tabDataStore = tabDataStore
         Task {
-            try? await imageStore?.clearAllScreenshotsExcluding(savedUUIDsCopy)
+            let liveTabUUIDs = await Self.liveTabUUIDs(including: openWindowsTabUUIDs, tabDataStore: tabDataStore)
+            try? await imageStore?.clearAllScreenshotsExcluding(liveTabUUIDs)
         }
     }
 
     private func cleanUpTabSessionData() {
-        let liveTabs = tabs.compactMap { UUID(uuidString: $0.tabUUID) }
+        // The tab session store is shared by every window, so it must be pruned against all of
+        // them (see liveTabUUIDs).
+        let openWindowsTabUUIDs = openWindowsTabUUIDs()
         let tabSessionStore = tabSessionStore
+        let tabDataStore = tabDataStore
         Task {
-            await tabSessionStore.deleteUnusedTabSessionData(keeping: liveTabs)
+            let liveTabUUIDs = await Self.liveTabUUIDs(including: openWindowsTabUUIDs, tabDataStore: tabDataStore)
+            await tabSessionStore.deleteUnusedTabSessionData(keeping: liveTabUUIDs.compactMap { UUID(uuidString: $0) })
         }
+    }
+
+    private func openWindowsTabUUIDs() -> Set<String> {
+        var uuids = Set(tabs.map { $0.tabUUID })
+        // This window may not be registered with the WindowManager yet during its own restore.
+        for tabManager in windowManager.allWindowTabManagers() {
+            uuids.formUnion(tabManager.tabs.map { $0.tabUUID })
+        }
+        return uuids
+    }
+
+    /// The tab UUIDs that must be kept in the process-wide screenshot and tab session stores.
+    ///
+    /// Both stores are shared by every window but are pruned per window, so a window that offered
+    /// only its own tabs would delete the screenshots and browsing history of every other window —
+    /// including tabs that had just been moved into another window by a window merge. Windows that
+    /// are saved but not open yet (or still restoring) are read back from disk for the same reason.
+    private static func liveTabUUIDs(including openWindowsTabUUIDs: Set<String>,
+                                     tabDataStore: TabDataStore) async -> Set<String> {
+        var uuids = openWindowsTabUUIDs
+        for uuid in tabDataStore.fetchWindowDataUUIDs() {
+            guard let windowData = await tabDataStore.fetchWindowData(uuid: uuid) else { continue }
+            uuids.formUnion(windowData.tabData.map { $0.id.uuidString })
+        }
+        return uuids
     }
 
     func clearAllTabsHistory() {
@@ -929,10 +1376,14 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         if url.isFxHomeUrl {
             tabToSelect = addTab(PrivilegedRequest(url: url) as URLRequest,
                                  afterTab: selectedTab,
-                                 isPrivate: selectedTab.isPrivate)
+                                 isPrivate: selectedTab.isPrivate,
+                                 groupID: selectedTab.groupID)
         } else {
             let request = URLRequest(url: url)
-            tabToSelect = addTab(request, afterTab: selectedTab, isPrivate: selectedTab.isPrivate)
+            tabToSelect = addTab(request,
+                                 afterTab: selectedTab,
+                                 isPrivate: selectedTab.isPrivate,
+                                 groupID: selectedTab.groupID)
         }
         selectTab(tabToSelect)
         removeTab(selectedTab.tabUUID)
@@ -983,29 +1434,43 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         }
     }
 
-    func switchPrivacyMode() -> SwitchPrivacyModeResult {
-        assert(Thread.isMainThread)
-        var result = SwitchPrivacyModeResult.usedExistingTab
-        guard let selectedTab = selectedTab else { return result }
-        let nextSelectedTab: Tab?
+    func tearDownWebViewsForProxyChange() async {
+        let liveTabs = tabs.filter { $0.webView != nil }
+        logger.log("Tearing down \(liveTabs.count) webviews ahead of proxy change",
+                   level: .info,
+                   category: .tabs)
 
-        if selectedTab.isPrivate {
-            nextSelectedTab = mostRecentTab(inTabs: normalTabs)
-        } else if privateTabs.isEmpty {
-            nextSelectedTab = addTab(isPrivate: true)
-            result = .createdNewTab
-        } else {
-            nextSelectedTab = mostRecentTab(inTabs: privateTabs)
+        // Save selected tab session state before loading a blank page and offloading webviews
+        saveSessionData(forTab: selectedTab)
+
+        for tab in liveTabs {
+            await tab.loadBlankPage()
+            await tab.offloadWebView()
         }
+    }
 
-        selectTab(nextSelectedTab)
-        return result
+    func restoreSelectedTabForProxyChange() {
+        guard let selectedTab,
+              let tabUUID = UUID(uuidString: selectedTab.tabUUID)
+        else { return }
+
+        selectTabWithSession(
+            tab: selectedTab,
+            sessionData: tabSessionStore.fetchTabSession(tabID: tabUUID),
+            updateLastExecutedTime: true
+        )
+    }
+
+    func reloadSelectedTabIfShowingError(code: Int) {
+        guard let selectedTab, selectedTab.errorPageCode == code else { return }
+        selectedTab.reload()
     }
 
     func addPopupForParentTab(profile: any Profile, parentTab: Tab, configuration: WKWebViewConfiguration) -> Tab {
         assert(Thread.isMainThread)
         let popup = Tab(profile: profile,
                         isPrivate: parentTab.isPrivate,
+                        groupID: parentTab.groupID,
                         windowUUID: windowUUID)
         // Configure the tab for the child popup webview. In this scenario we need to be sure to pass along
         // the specific `configuration` that we are given by the WKUIDelegate callback, since if we do not
@@ -1110,7 +1575,7 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         let arraySlice = tabs[0..<deletedIndex]
 
         // Get the count of similar tabs on left side of the array
-        let mappedDeletedIndex = arraySlice.filter({ removedTab.isSameTypeAs($0) }).count
+        let mappedDeletedIndex = arraySlice.count(where: { removedTab.isSameTypeAs($0) })
         let filteredTabs = tabs.filter({ removedTab.isSameTypeAs($0) })
 
         // Now that we know at which index in the subarray the removedTab was removed, we can look for its nearest left or
@@ -1118,51 +1583,16 @@ final class TabManagerImplementation: NSObject, TabManager, FeatureFlaggable {
         // Note: Use safe index into arrays to protect against out of bounds errors (e.g. deletedIndex is 0).
         return filteredTabs[safe: mappedDeletedIndex] ?? filteredTabs[safe: mappedDeletedIndex - 1]
     }
-
-    // MARK: - Update Menu Items
-    private func updateMenuItemsForSelectedTab() {
-        guard let selectedTab,
-              var menuItems = UIMenuController.shared.menuItems
-        else { return }
-
-        if selectedTab.mimeType == MIMEType.PDF {
-            // Iterate in reverse order to avoid index out of range errors when removing items
-            for index in stride(from: menuItems.count - 1, through: 0, by: -1) {
-                if menuItems[index].action == MenuHelperWebViewModel.selectorSearchWith ||
-                    menuItems[index].action == MenuHelperWebViewModel.selectorFindInPage {
-                    menuItems.remove(at: index)
-                }
-            }
-        } else if !menuItems.contains(where: {
-            $0.title == .MenuHelperSearchWithFirefox ||
-            $0.title == .MenuHelperFindInPage
-        }) {
-            let searchItem = UIMenuItem(
-                title: .MenuHelperSearchWithFirefox,
-                action: MenuHelperWebViewModel.selectorSearchWith
-            )
-            let findInPageItem = UIMenuItem(
-                title: .MenuHelperFindInPage,
-                action: MenuHelperWebViewModel.selectorFindInPage
-            )
-            menuItems.append(contentsOf: [searchItem, findInPageItem])
-        }
-        UIMenuController.shared.menuItems = menuItems
-    }
 }
 
 // MARK: - Notifiable
 extension TabManagerImplementation: Notifiable {
     func handleNotifications(_ notification: Notification) {
         let name = notification.name
-        let notificationWindowUUID = notification.windowUUID
         ensureMainThread {
             switch name {
             case UIApplication.willResignActiveNotification:
                 self.saveAllTabData()
-            case .TabMimeTypeDidSet:
-                guard self.windowUUID == notificationWindowUUID else { return }
-                self.updateMenuItemsForSelectedTab()
             case .BlockPopup:
                 self.blockPopUpDidChange()
             case .AutoPlayChanged:

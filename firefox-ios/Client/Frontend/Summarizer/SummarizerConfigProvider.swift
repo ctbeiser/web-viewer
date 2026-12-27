@@ -5,12 +5,12 @@
 import SummarizeKit
 import WebKit
 
-protocol SummarizerConfigProvider {
+protocol SummarizerConfigProvider: Sendable {
     func getConfig(
         summarizerModel: SummarizerModel,
         contentType: SummarizationContentType,
-        locale: Locale
-    ) -> SummarizerConfig
+        languages: SummarizerLanguageResolution
+    ) async -> SummarizerConfig
 }
 
 struct DefaultSummarizerConfigProvider: SummarizerConfigProvider {
@@ -35,8 +35,8 @@ struct DefaultSummarizerConfigProvider: SummarizerConfigProvider {
     func getConfig(
         summarizerModel: SummarizerModel,
         contentType: SummarizationContentType,
-        locale: Locale
-    ) -> SummarizerConfig {
+        languages: SummarizerLanguageResolution
+    ) async -> SummarizerConfig {
         let initialConfig = SummarizerConfig(instructions: "", options: [:])
         // Merge configs in reverse order (so higher priority overrides lower)
         // $0.merging(with: $1) means "merge $0 into $1" so the result will prioritize $0's values.
@@ -48,8 +48,15 @@ struct DefaultSummarizerConfigProvider: SummarizerConfigProvider {
         let instructionsWithLocale = config.instructions
             .replacingOccurrences(
                 of: Constants.languageTag,
-                with: Constants.enLocale.localizedString(forIdentifier: locale.identifier) ?? Constants.englishLanguage
+                with: Constants.enLocale.localizedString(
+                    forIdentifier: languages.summaryLocale.identifier
+                ) ?? Constants.englishLanguage
             )
-        return SummarizerConfig(instructions: instructionsWithLocale, options: config.options)
+        return SummarizerConfig(
+            instructions: instructionsWithLocale,
+            options: config.options,
+            summaryLocale: languages.summaryLocale,
+            pageLocale: languages.pageLocale
+        )
     }
 }

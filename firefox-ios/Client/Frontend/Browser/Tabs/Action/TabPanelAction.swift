@@ -52,8 +52,6 @@ struct TabPanelViewAction: Action {
 enum TabPanelViewActionType: ActionType {
     case tabPanelDidLoad
     case tabPanelWillAppear
-    case tabPanelDidAppear
-    case addNewTab
     case closeTab
     case closeAllTabs
     case cancelCloseAllTabs
@@ -62,6 +60,7 @@ enum TabPanelViewActionType: ActionType {
     case moveTab
     case learnMorePrivateMode
     case selectTab
+    case prefetchScreenshots
 }
 
 struct TabPanelMiddlewareAction: Action {
@@ -106,4 +105,22 @@ struct ScreenshotAction: Action {
 
 enum ScreenshotActionType: ActionType {
     case screenshotTaken
+    case screenshotRestored
 }
+
+// MARK: Modernizing actions
+enum TabPanelViewModernAction: ModernAction {
+    case addNewTab(ofType: TabsDisplayViewPanelType)
+}
+
+/// Picking tabs in the tab tray's selection mode, kept in `TabsPanelState`.
+enum TabSelectionAction: ModernAction, Equatable {
+    case startSelection
+    /// Selects or deselects one of the shown tabs.
+    case toggleTab(TabUUID)
+    /// Selects every shown tab, or deselects all of them when any is selected.
+    case toggleAllTabs
+    case endSelection
+}
+
+// MARK: ModernAction Payload Types

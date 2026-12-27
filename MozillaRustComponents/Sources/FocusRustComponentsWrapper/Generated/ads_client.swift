@@ -39,6 +39,52 @@ fileprivate extension ForeignBytes {
     init(bufferPointer: UnsafeBufferPointer<UInt8>) {
         self.init(len: Int32(bufferPointer.count), data: bufferPointer.baseAddress)
     }
+
+    init(rawBufferPointer: UnsafeRawBufferPointer) {
+        self.init(
+            len: Int32(rawBufferPointer.count),
+            data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+}
+
+// Converter for `&[u8]` / `[ByRef] bytes` arguments.
+//
+// Conforms to `FfiConverter` so the compiler enforces the full converter
+// method set. Only the scope-bound `lower(_:_body:)` overload is sound —
+// zero-copy byte buffers only flow foreign -> Rust, and only in argument
+// position. The four protocol-witness methods (`lift`, `lower`, `read`,
+// `write`) `fatalError` at runtime if anyone reaches them.
+//
+// The scope-bound `lower` takes a closure because the `ForeignBytes`
+// pointer is only guaranteed valid for the duration of
+// `Data.withUnsafeBytes`. Callers must run the full FFI call inside
+// the closure body.
+fileprivate enum FfiConverterByRefBytes: FfiConverter {
+    typealias SwiftType = Data
+    typealias FfiType = ForeignBytes
+
+    static func lower<R>(_ value: Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeBytes { rawBuf in
+            try body(ForeignBytes(rawBufferPointer: rawBuf))
+        }
+    }
+
+    static func lower(_ value: Data) -> ForeignBytes {
+        fatalError("ByRef bytes cannot use the plain lower: returning ForeignBytes escapes the Data.withUnsafeBytes scope. Use the scope-bound lower(_:_body:) overload instead.")
+    }
+
+    static func lift(_ value: ForeignBytes) throws -> Data {
+        fatalError("ByRef bytes cannot be lifted: zero-copy &[u8] only flows foreign->Rust")
+    }
+
+    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        fatalError("ByRef bytes cannot be read from a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+
+    static func write(_ value: Data, into buf: inout [UInt8]) {
+        fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
 }
 
 // For every type used in the interface, we provide helper methods for conveniently
@@ -509,7 +555,11 @@ fileprivate struct FfiConverterString: FfiConverter {
             return String()
         }
         let bytes = UnsafeBufferPointer<UInt8>(start: value.data!, count: Int(value.len))
-        return String(bytes: bytes, encoding: String.Encoding.utf8)!
+        // Use Swift's native UTF-8 decoder; `String(bytes:encoding:.utf8)` goes
+        // through Foundation's NSString and silently strips a leading U+FEFF BOM.
+        // Invalid UTF-8 substitutes U+FFFD instead of trapping (unreachable
+        // given Rust's `String` invariant).
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     public static func lower(_ value: String) -> RustBuffer {
@@ -525,7 +575,8 @@ fileprivate struct FfiConverterString: FfiConverter {
 
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> String {
         let len: Int32 = try readInt(&buf)
-        return String(bytes: try readBytes(&buf, count: Int(len)), encoding: String.Encoding.utf8)!
+        // See `lift` above for why we avoid Foundation's NSString-backed decoder here.
+        return String(decoding: try readBytes(&buf, count: Int(len)), as: UTF8.self)
     }
 
     public static func write(_ value: String, into buf: inout [UInt8]) {
@@ -538,23 +589,77 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 
 
+/**
+ * Requests ads from MARS and records their clicks, impressions and reports.
+ * Build it with [`MozAdsClientBuilder`], ideally once per app.
+ */
 public protocol MozAdsClientProtocol: AnyObject, Sendable {
     
+    /**
+     * Deletes everything in the HTTP cache.
+     */
     func clearCache() throws 
     
+    /**
+     * Records a click on an ad, from its `callbacks.click` URL.
+     */
     func recordClick(clickUrl: String, options: MozAdsCallbackOptions?) throws 
     
+    /**
+     * Records an impression of an ad, from its `callbacks.impression` URL.
+     */
     func recordImpression(impressionUrl: String, options: MozAdsCallbackOptions?) throws 
     
+    /**
+     * Reports an ad, from its `callbacks.report` URL.
+     */
     func reportAd(reportUrl: String, reason: MozAdsReportReason, options: MozAdsCallbackOptions?) throws 
     
+    /**
+     * Requests one image ad per placement. The result is keyed by
+     * `placement_id` and leaves out placements with no ad.
+     */
     func requestImageAds(mozAdRequests: [MozAdsPlacementRequest], options: MozAdsRequestOptions?) throws  -> [String: MozAdsImage]
     
+    /**
+     * Requests `count` spocs per placement. The result is keyed by
+     * `placement_id` and leaves out placements with no ad.
+     */
     func requestSpocAds(mozAdRequests: [MozAdsPlacementRequestWithCount], options: MozAdsRequestOptions?) throws  -> [String: [MozAdsSpoc]]
     
+    /**
+     * Requests `count` ads per placement, for placements that can return
+     * either spocs or image ads. The result is keyed by `placement_id` and
+     * leaves out placements with no ad.
+     */
+    func requestSpocOrImageAds(mozAdRequests: [MozAdsPlacementRequestWithCount], options: MozAdsRequestOptions?) throws  -> [String: [MozAdsImageOrSpoc]]
+    
+    /**
+     * Requests one tile ad per placement. The result is keyed by
+     * `placement_id` and leaves out placements with no ad.
+     */
     func requestTileAds(mozAdRequests: [MozAdsPlacementRequest], options: MozAdsRequestOptions?) throws  -> [String: MozAdsTile]
     
+    /**
+     * Sets defaults for request-level options (OHTTP, etc.). These are overridable on a per-request basis.
+     * Each flag is individually overridable- if None is passed in `new_options`, that field will remain unchanged.
+     * (If request options were never set, it would remain as the default).
+     */
+    func setRequestOptions(newOptions: MozAdsRequestOptions) throws 
+    
+    /**
+     * Allows the ads-client to unload some references and prepare for a safe shutdown.
+     * Other methods should not be called after this one.
+     * Currently, we shutdown (with no expected errors).
+     * However, future shutdowns may require an error to be logged, so we keep the Result.
+     */
+    func shutdown() throws 
+    
 }
+/**
+ * Requests ads from MARS and records their clicks, impressions and reports.
+ * Build it with [`MozAdsClientBuilder`], ideally once per app.
+ */
 open class MozAdsClient: MozAdsClientProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
 
@@ -608,69 +713,144 @@ open class MozAdsClient: MozAdsClientProtocol, @unchecked Sendable {
     
 
     
+    /**
+     * Deletes everything in the HTTP cache.
+     */
 open func clearCache()throws   {try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclient_clear_cache(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
 }
     
+    /**
+     * Records a click on an ad, from its `callbacks.click` URL.
+     */
 open func recordClick(clickUrl: String, options: MozAdsCallbackOptions? = nil)throws   {try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclient_record_click(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(clickUrl),
-        FfiConverterOptionTypeMozAdsCallbackOptions.lower(options),$0
+        FfiConverterOptionTypeMozAdsCallbackOptions.lower(options),uniffiCallStatus
     )
 }
 }
     
+    /**
+     * Records an impression of an ad, from its `callbacks.impression` URL.
+     */
 open func recordImpression(impressionUrl: String, options: MozAdsCallbackOptions? = nil)throws   {try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclient_record_impression(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(impressionUrl),
-        FfiConverterOptionTypeMozAdsCallbackOptions.lower(options),$0
+        FfiConverterOptionTypeMozAdsCallbackOptions.lower(options),uniffiCallStatus
     )
 }
 }
     
+    /**
+     * Reports an ad, from its `callbacks.report` URL.
+     */
 open func reportAd(reportUrl: String, reason: MozAdsReportReason, options: MozAdsCallbackOptions? = nil)throws   {try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclient_report_ad(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(reportUrl),
         FfiConverterTypeMozAdsReportReason_lower(reason),
-        FfiConverterOptionTypeMozAdsCallbackOptions.lower(options),$0
+        FfiConverterOptionTypeMozAdsCallbackOptions.lower(options),uniffiCallStatus
     )
 }
 }
     
+    /**
+     * Requests one image ad per placement. The result is keyed by
+     * `placement_id` and leaves out placements with no ad.
+     */
 open func requestImageAds(mozAdRequests: [MozAdsPlacementRequest], options: MozAdsRequestOptions? = nil)throws  -> [String: MozAdsImage]  {
     return try  FfiConverterDictionaryStringTypeMozAdsImage.lift(try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclient_request_image_ads(
             self.uniffiCloneHandle(),
         FfiConverterSequenceTypeMozAdsPlacementRequest.lower(mozAdRequests),
-        FfiConverterOptionTypeMozAdsRequestOptions.lower(options),$0
+        FfiConverterOptionTypeMozAdsRequestOptions.lower(options),uniffiCallStatus
     )
 })
 }
     
+    /**
+     * Requests `count` spocs per placement. The result is keyed by
+     * `placement_id` and leaves out placements with no ad.
+     */
 open func requestSpocAds(mozAdRequests: [MozAdsPlacementRequestWithCount], options: MozAdsRequestOptions? = nil)throws  -> [String: [MozAdsSpoc]]  {
     return try  FfiConverterDictionaryStringSequenceTypeMozAdsSpoc.lift(try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclient_request_spoc_ads(
             self.uniffiCloneHandle(),
         FfiConverterSequenceTypeMozAdsPlacementRequestWithCount.lower(mozAdRequests),
-        FfiConverterOptionTypeMozAdsRequestOptions.lower(options),$0
+        FfiConverterOptionTypeMozAdsRequestOptions.lower(options),uniffiCallStatus
     )
 })
 }
     
+    /**
+     * Requests `count` ads per placement, for placements that can return
+     * either spocs or image ads. The result is keyed by `placement_id` and
+     * leaves out placements with no ad.
+     */
+open func requestSpocOrImageAds(mozAdRequests: [MozAdsPlacementRequestWithCount], options: MozAdsRequestOptions? = nil)throws  -> [String: [MozAdsImageOrSpoc]]  {
+    return try  FfiConverterDictionaryStringSequenceTypeMozAdsImageOrSpoc.lift(try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
+    uniffi_ads_client_fn_method_mozadsclient_request_spoc_or_image_ads(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeMozAdsPlacementRequestWithCount.lower(mozAdRequests),
+        FfiConverterOptionTypeMozAdsRequestOptions.lower(options),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Requests one tile ad per placement. The result is keyed by
+     * `placement_id` and leaves out placements with no ad.
+     */
 open func requestTileAds(mozAdRequests: [MozAdsPlacementRequest], options: MozAdsRequestOptions? = nil)throws  -> [String: MozAdsTile]  {
     return try  FfiConverterDictionaryStringTypeMozAdsTile.lift(try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclient_request_tile_ads(
             self.uniffiCloneHandle(),
         FfiConverterSequenceTypeMozAdsPlacementRequest.lower(mozAdRequests),
-        FfiConverterOptionTypeMozAdsRequestOptions.lower(options),$0
+        FfiConverterOptionTypeMozAdsRequestOptions.lower(options),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Sets defaults for request-level options (OHTTP, etc.). These are overridable on a per-request basis.
+     * Each flag is individually overridable- if None is passed in `new_options`, that field will remain unchanged.
+     * (If request options were never set, it would remain as the default).
+     */
+open func setRequestOptions(newOptions: MozAdsRequestOptions)throws   {try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
+    uniffi_ads_client_fn_method_mozadsclient_set_request_options(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMozAdsRequestOptions_lower(newOptions),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Allows the ads-client to unload some references and prepare for a safe shutdown.
+     * Other methods should not be called after this one.
+     * Currently, we shutdown (with no expected errors).
+     * However, future shutdowns may require an error to be logged, so we keep the Result.
+     */
+open func shutdown()throws   {try rustCallWithError(FfiConverterTypeMozAdsClientApiError_lift) {
+        uniffiCallStatus in
+    uniffi_ads_client_fn_method_mozadsclient_shutdown(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
 
@@ -723,19 +903,50 @@ public func FfiConverterTypeMozAdsClient_lower(_ value: MozAdsClient) -> UInt64 
 
 
 
+/**
+ * Configures and builds a [`MozAdsClient`].
+ */
 public protocol MozAdsClientBuilderProtocol: AnyObject, Sendable {
     
+    /**
+     * Builds the client. A telemetry instance set on the builder becomes the
+     * destination of every client's metrics in the process.
+     */
     func build()  -> MozAdsClient
     
+    /**
+     * Configures the HTTP cache. Without it, responses are cached in memory.
+     */
     func cacheConfig(cacheConfig: MozAdsCacheConfig)  -> MozAdsClientBuilder
     
-    func contextIdProvider(provider: MozAdsContextIdProvider)  -> MozAdsClientBuilder
-    
+    /**
+     * The MARS environment to send requests to. Defaults to production.
+     */
     func environment(environment: MozAdsEnvironment)  -> MozAdsClientBuilder
     
+    /**
+     * Sets defaults for request-level options (OHTTP, etc.). These are overridable on a per-request basis.
+     * Each new request is another patch (eg: calling this repeatedly for each individual setting, or
+     * calling it once with all of them, should result in the same behavior).
+     */
+    func requestOptions(requestOptions: MozAdsRequestOptions)  -> MozAdsClientBuilder
+    
+    /**
+     * Where the client records its metrics. Telemetry is process-wide: see
+     * [`MozAdsTelemetry`].
+     */
     func telemetry(telemetry: MozAdsTelemetry)  -> MozAdsClientBuilder
     
+    /**
+     * The browser's user agent, sent to MARS on OHTTP requests when the
+     * preflight returns none. Defaults to viaduct's global default user agent.
+     */
+    func userAgent(userAgent: String)  -> MozAdsClientBuilder
+    
 }
+/**
+ * Configures and builds a [`MozAdsClient`].
+ */
 open class MozAdsClientBuilder: MozAdsClientBuilderProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
 
@@ -775,10 +986,15 @@ open class MozAdsClientBuilder: MozAdsClientBuilderProtocol, @unchecked Sendable
     public func uniffiCloneHandle() -> UInt64 {
         return try! rustCall { uniffi_ads_client_fn_clone_mozadsclientbuilder(self.handle, $0) }
     }
+    /**
+     * A builder with the defaults: the production environment, a cache in
+     * memory and no telemetry.
+     */
 public convenience init() {
     let handle =
         try! rustCall() {
-    uniffi_ads_client_fn_constructor_mozadsclientbuilder_new($0
+        uniffiCallStatus in
+    uniffi_ads_client_fn_constructor_mozadsclientbuilder_new(uniffiCallStatus
     )
 }
     self.init(unsafeFromHandle: handle)
@@ -796,46 +1012,84 @@ public convenience init() {
     
 
     
+    /**
+     * Builds the client. A telemetry instance set on the builder becomes the
+     * destination of every client's metrics in the process.
+     */
 open func build() -> MozAdsClient  {
     return try!  FfiConverterTypeMozAdsClient_lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclientbuilder_build(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
     
+    /**
+     * Configures the HTTP cache. Without it, responses are cached in memory.
+     */
 open func cacheConfig(cacheConfig: MozAdsCacheConfig) -> MozAdsClientBuilder  {
     return try!  FfiConverterTypeMozAdsClientBuilder_lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclientbuilder_cache_config(
             self.uniffiCloneHandle(),
-        FfiConverterTypeMozAdsCacheConfig_lower(cacheConfig),$0
+        FfiConverterTypeMozAdsCacheConfig_lower(cacheConfig),uniffiCallStatus
     )
 })
 }
     
-open func contextIdProvider(provider: MozAdsContextIdProvider) -> MozAdsClientBuilder  {
-    return try!  FfiConverterTypeMozAdsClientBuilder_lift(try! rustCall() {
-    uniffi_ads_client_fn_method_mozadsclientbuilder_context_id_provider(
-            self.uniffiCloneHandle(),
-        FfiConverterTypeMozAdsContextIdProvider_lower(provider),$0
-    )
-})
-}
-    
+    /**
+     * The MARS environment to send requests to. Defaults to production.
+     */
 open func environment(environment: MozAdsEnvironment) -> MozAdsClientBuilder  {
     return try!  FfiConverterTypeMozAdsClientBuilder_lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclientbuilder_environment(
             self.uniffiCloneHandle(),
-        FfiConverterTypeMozAdsEnvironment_lower(environment),$0
+        FfiConverterTypeMozAdsEnvironment_lower(environment),uniffiCallStatus
     )
 })
 }
     
+    /**
+     * Sets defaults for request-level options (OHTTP, etc.). These are overridable on a per-request basis.
+     * Each new request is another patch (eg: calling this repeatedly for each individual setting, or
+     * calling it once with all of them, should result in the same behavior).
+     */
+open func requestOptions(requestOptions: MozAdsRequestOptions) -> MozAdsClientBuilder  {
+    return try!  FfiConverterTypeMozAdsClientBuilder_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_ads_client_fn_method_mozadsclientbuilder_request_options(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMozAdsRequestOptions_lower(requestOptions),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Where the client records its metrics. Telemetry is process-wide: see
+     * [`MozAdsTelemetry`].
+     */
 open func telemetry(telemetry: MozAdsTelemetry) -> MozAdsClientBuilder  {
     return try!  FfiConverterTypeMozAdsClientBuilder_lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_ads_client_fn_method_mozadsclientbuilder_telemetry(
             self.uniffiCloneHandle(),
-        FfiConverterTypeMozAdsTelemetry_lower(telemetry),$0
+        FfiConverterCallbackInterfaceMozAdsTelemetry_lower(telemetry),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The browser's user agent, sent to MARS on OHTTP requests when the
+     * preflight returns none. Defaults to viaduct's global default user agent.
+     */
+open func userAgent(userAgent: String) -> MozAdsClientBuilder  {
+    return try!  FfiConverterTypeMozAdsClientBuilder_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_ads_client_fn_method_mozadsclientbuilder_user_agent(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(userAgent),uniffiCallStatus
     )
 })
 }
@@ -888,524 +1142,10 @@ public func FfiConverterTypeMozAdsClientBuilder_lower(_ value: MozAdsClientBuild
 
 
 
-
-
-public protocol MozAdsContextIdProvider: AnyObject, Sendable {
-    
-    func contextId()  -> String
-    
-}
-open class MozAdsContextIdProviderImpl: MozAdsContextIdProvider, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_ads_client_fn_clone_mozadscontextidprovider(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_ads_client_fn_free_mozadscontextidprovider(handle, $0) }
-    }
-
-    
-
-    
-open func contextId() -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_ads_client_fn_method_mozadscontextidprovider_context_id(
-            self.uniffiCloneHandle(),$0
-    )
-})
-}
-    
-
-    
-}
-
-
-
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceMozAdsContextIdProvider {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    //
-    // This creates 1-element array, since this seems to be the only way to construct a const
-    // pointer that we can pass to the Rust code.
-    static let vtable: [UniffiVTableCallbackInterfaceMozAdsContextIdProvider] = [UniffiVTableCallbackInterfaceMozAdsContextIdProvider(
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            do {
-                try FfiConverterTypeMozAdsContextIdProvider.handleMap.remove(handle: uniffiHandle)
-            } catch {
-                print("Uniffi callback interface MozAdsContextIdProvider: handle missing in uniffiFree")
-            }
-        },
-        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
-            do {
-                return try FfiConverterTypeMozAdsContextIdProvider.handleMap.clone(handle: uniffiHandle)
-            } catch {
-                fatalError("Uniffi callback interface MozAdsContextIdProvider: handle missing in uniffiClone")
-            }
-        },
-        contextId: { (
-            uniffiHandle: UInt64,
-            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> String in
-                guard let uniffiObj = try? FfiConverterTypeMozAdsContextIdProvider.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.contextId(
-                )
-            }
-
-            
-            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        }
-    )]
-}
-
-private func uniffiCallbackInitMozAdsContextIdProvider() {
-    uniffi_ads_client_fn_init_callback_vtable_mozadscontextidprovider(UniffiCallbackInterfaceMozAdsContextIdProvider.vtable)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeMozAdsContextIdProvider: FfiConverter {
-    fileprivate static let handleMap = UniffiHandleMap<MozAdsContextIdProvider>()
-
-    typealias FfiType = UInt64
-    typealias SwiftType = MozAdsContextIdProvider
-
-    public static func lift(_ handle: UInt64) throws -> MozAdsContextIdProvider {
-        if ((handle & 1) == 0) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return MozAdsContextIdProviderImpl(unsafeFromHandle: handle)
-        } else {
-            // Swift-generated handle, get the object from the handle map
-            return try handleMap.remove(handle: handle)
-        }
-    }
-
-    public static func lower(_ value: MozAdsContextIdProvider) -> UInt64 {
-         if let rustImpl = value as? MozAdsContextIdProviderImpl {
-             // Rust-implemented object.  Clone the handle and return it
-            return rustImpl.uniffiCloneHandle()
-         } else {
-            // Swift object, generate a new vtable handle and return that.
-            return handleMap.insert(obj: value)
-         }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MozAdsContextIdProvider {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: MozAdsContextIdProvider, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeMozAdsContextIdProvider_lift(_ handle: UInt64) throws -> MozAdsContextIdProvider {
-    return try FfiConverterTypeMozAdsContextIdProvider.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeMozAdsContextIdProvider_lower(_ value: MozAdsContextIdProvider) -> UInt64 {
-    return FfiConverterTypeMozAdsContextIdProvider.lower(value)
-}
-
-
-
-
-
-
-public protocol MozAdsTelemetry: AnyObject, Sendable {
-    
-    func recordBuildCacheError(label: String, value: String) 
-    
-    func recordClientError(label: String, value: String) 
-    
-    func recordClientOperationTotal(label: String) 
-    
-    func recordDeserializationError(label: String, value: String) 
-    
-    func recordHttpCacheOutcome(label: String, value: String) 
-    
-}
-open class MozAdsTelemetryImpl: MozAdsTelemetry, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_ads_client_fn_clone_mozadstelemetry(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_ads_client_fn_free_mozadstelemetry(handle, $0) }
-    }
-
-    
-
-    
-open func recordBuildCacheError(label: String, value: String)  {try! rustCall() {
-    uniffi_ads_client_fn_method_mozadstelemetry_record_build_cache_error(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(label),
-        FfiConverterString.lower(value),$0
-    )
-}
-}
-    
-open func recordClientError(label: String, value: String)  {try! rustCall() {
-    uniffi_ads_client_fn_method_mozadstelemetry_record_client_error(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(label),
-        FfiConverterString.lower(value),$0
-    )
-}
-}
-    
-open func recordClientOperationTotal(label: String)  {try! rustCall() {
-    uniffi_ads_client_fn_method_mozadstelemetry_record_client_operation_total(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(label),$0
-    )
-}
-}
-    
-open func recordDeserializationError(label: String, value: String)  {try! rustCall() {
-    uniffi_ads_client_fn_method_mozadstelemetry_record_deserialization_error(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(label),
-        FfiConverterString.lower(value),$0
-    )
-}
-}
-    
-open func recordHttpCacheOutcome(label: String, value: String)  {try! rustCall() {
-    uniffi_ads_client_fn_method_mozadstelemetry_record_http_cache_outcome(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(label),
-        FfiConverterString.lower(value),$0
-    )
-}
-}
-    
-
-    
-}
-
-
-
-// Put the implementation in a struct so we don't pollute the top-level namespace
-fileprivate struct UniffiCallbackInterfaceMozAdsTelemetry {
-
-    // Create the VTable using a series of closures.
-    // Swift automatically converts these into C callback functions.
-    //
-    // This creates 1-element array, since this seems to be the only way to construct a const
-    // pointer that we can pass to the Rust code.
-    static let vtable: [UniffiVTableCallbackInterfaceMozAdsTelemetry] = [UniffiVTableCallbackInterfaceMozAdsTelemetry(
-        uniffiFree: { (uniffiHandle: UInt64) -> () in
-            do {
-                try FfiConverterTypeMozAdsTelemetry.handleMap.remove(handle: uniffiHandle)
-            } catch {
-                print("Uniffi callback interface MozAdsTelemetry: handle missing in uniffiFree")
-            }
-        },
-        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
-            do {
-                return try FfiConverterTypeMozAdsTelemetry.handleMap.clone(handle: uniffiHandle)
-            } catch {
-                fatalError("Uniffi callback interface MozAdsTelemetry: handle missing in uniffiClone")
-            }
-        },
-        recordBuildCacheError: { (
-            uniffiHandle: UInt64,
-            label: RustBuffer,
-            value: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.recordBuildCacheError(
-                     label: try FfiConverterString.lift(label),
-                     value: try FfiConverterString.lift(value)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        recordClientError: { (
-            uniffiHandle: UInt64,
-            label: RustBuffer,
-            value: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.recordClientError(
-                     label: try FfiConverterString.lift(label),
-                     value: try FfiConverterString.lift(value)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        recordClientOperationTotal: { (
-            uniffiHandle: UInt64,
-            label: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.recordClientOperationTotal(
-                     label: try FfiConverterString.lift(label)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        recordDeserializationError: { (
-            uniffiHandle: UInt64,
-            label: RustBuffer,
-            value: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.recordDeserializationError(
-                     label: try FfiConverterString.lift(label),
-                     value: try FfiConverterString.lift(value)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        recordHttpCacheOutcome: { (
-            uniffiHandle: UInt64,
-            label: RustBuffer,
-            value: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.recordHttpCacheOutcome(
-                     label: try FfiConverterString.lift(label),
-                     value: try FfiConverterString.lift(value)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        }
-    )]
-}
-
-private func uniffiCallbackInitMozAdsTelemetry() {
-    uniffi_ads_client_fn_init_callback_vtable_mozadstelemetry(UniffiCallbackInterfaceMozAdsTelemetry.vtable)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeMozAdsTelemetry: FfiConverter {
-    fileprivate static let handleMap = UniffiHandleMap<MozAdsTelemetry>()
-
-    typealias FfiType = UInt64
-    typealias SwiftType = MozAdsTelemetry
-
-    public static func lift(_ handle: UInt64) throws -> MozAdsTelemetry {
-        if ((handle & 1) == 0) {
-            // Rust-generated handle, construct a new class that uses the handle to implement the
-            // interface
-            return MozAdsTelemetryImpl(unsafeFromHandle: handle)
-        } else {
-            // Swift-generated handle, get the object from the handle map
-            return try handleMap.remove(handle: handle)
-        }
-    }
-
-    public static func lower(_ value: MozAdsTelemetry) -> UInt64 {
-         if let rustImpl = value as? MozAdsTelemetryImpl {
-             // Rust-implemented object.  Clone the handle and return it
-            return rustImpl.uniffiCloneHandle()
-         } else {
-            // Swift object, generate a new vtable handle and return that.
-            return handleMap.insert(obj: value)
-         }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MozAdsTelemetry {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: MozAdsTelemetry, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeMozAdsTelemetry_lift(_ handle: UInt64) throws -> MozAdsTelemetry {
-    return try FfiConverterTypeMozAdsTelemetry.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeMozAdsTelemetry_lower(_ value: MozAdsTelemetry) -> UInt64 {
-    return FfiConverterTypeMozAdsTelemetry.lower(value)
-}
-
-
-
-
+/**
+ * The on-disk HTTP cache. `default_cache_ttl_seconds` defaults to 300 and
+ * `max_size_mib` to 10.
+ */
 public struct MozAdsCacheConfig: Equatable, Hashable {
     public var dbPath: String
     public var defaultCacheTtlSeconds: UInt64?
@@ -1464,6 +1204,10 @@ public func FfiConverterTypeMozAdsCacheConfig_lower(_ value: MozAdsCacheConfig) 
 }
 
 
+/**
+ * How one request uses the cache. `ttl_seconds` overrides the client's
+ * default TTL; `0` does not cache the response.
+ */
 public struct MozAdsCachePolicy: Equatable, Hashable {
     public var mode: MozAdsCacheMode
     public var ttlSeconds: UInt64?
@@ -1518,6 +1262,9 @@ public func FfiConverterTypeMozAdsCachePolicy_lower(_ value: MozAdsCachePolicy) 
 }
 
 
+/**
+ * Options for a callback request (click, impression or report).
+ */
 public struct MozAdsCallbackOptions: Equatable, Hashable {
     public var ohttp: Bool
 
@@ -1568,6 +1315,10 @@ public func FfiConverterTypeMozAdsCallbackOptions_lower(_ value: MozAdsCallbackO
 }
 
 
+/**
+ * The callback URLs of an ad: pass them to `record_click`,
+ * `record_impression` and `report_ad`.
+ */
 public struct MozAdsCallbacks: Equatable, Hashable {
     public var click: AdsClientUrl
     public var impression: AdsClientUrl
@@ -1626,6 +1377,9 @@ public func FfiConverterTypeMozAdsCallbacks_lower(_ value: MozAdsCallbacks) -> R
 }
 
 
+/**
+ * IAB content categories, in one taxonomy version.
+ */
 public struct MozAdsContentCategory: Equatable, Hashable {
     public var categories: [String]
     public var taxonomy: MozAdsIabContentTaxonomy
@@ -1680,6 +1434,9 @@ public func FfiConverterTypeMozAdsContentCategory_lower(_ value: MozAdsContentCa
 }
 
 
+/**
+ * The IAB content classification of a placement, for targeting.
+ */
 public struct MozAdsIabContent: Equatable, Hashable {
     public var categoryIds: [String]
     public var taxonomy: MozAdsIabContentTaxonomy
@@ -1734,17 +1491,20 @@ public func FfiConverterTypeMozAdsIABContent_lower(_ value: MozAdsIabContent) ->
 }
 
 
+/**
+ * An image ad returned by MARS.
+ */
 public struct MozAdsImage: Equatable, Hashable {
     public var altText: String?
     public var blockKey: String
     public var callbacks: MozAdsCallbacks
     public var format: String
-    public var imageUrl: String
-    public var url: String
+    public var imageUrl: AdsClientUrl
+    public var url: AdsClientUrl
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(altText: String?, blockKey: String, callbacks: MozAdsCallbacks, format: String, imageUrl: String, url: String) {
+    public init(altText: String?, blockKey: String, callbacks: MozAdsCallbacks, format: String, imageUrl: AdsClientUrl, url: AdsClientUrl) {
         self.altText = altText
         self.blockKey = blockKey
         self.callbacks = callbacks
@@ -1773,8 +1533,8 @@ public struct FfiConverterTypeMozAdsImage: FfiConverterRustBuffer {
                 blockKey: FfiConverterString.read(from: &buf), 
                 callbacks: FfiConverterTypeMozAdsCallbacks.read(from: &buf), 
                 format: FfiConverterString.read(from: &buf), 
-                imageUrl: FfiConverterString.read(from: &buf), 
-                url: FfiConverterString.read(from: &buf)
+                imageUrl: FfiConverterTypeAdsClientUrl.read(from: &buf), 
+                url: FfiConverterTypeAdsClientUrl.read(from: &buf)
         )
     }
 
@@ -1783,8 +1543,8 @@ public struct FfiConverterTypeMozAdsImage: FfiConverterRustBuffer {
         FfiConverterString.write(value.blockKey, into: &buf)
         FfiConverterTypeMozAdsCallbacks.write(value.callbacks, into: &buf)
         FfiConverterString.write(value.format, into: &buf)
-        FfiConverterString.write(value.imageUrl, into: &buf)
-        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterTypeAdsClientUrl.write(value.imageUrl, into: &buf)
+        FfiConverterTypeAdsClientUrl.write(value.url, into: &buf)
     }
 }
 
@@ -1804,6 +1564,10 @@ public func FfiConverterTypeMozAdsImage_lower(_ value: MozAdsImage) -> RustBuffe
 }
 
 
+/**
+ * One placement to request a single ad for. `placement_id` must be unique
+ * within one request.
+ */
 public struct MozAdsPlacementRequest: Equatable, Hashable {
     public var iabContent: MozAdsIabContent?
     public var placementId: String
@@ -1858,6 +1622,10 @@ public func FfiConverterTypeMozAdsPlacementRequest_lower(_ value: MozAdsPlacemen
 }
 
 
+/**
+ * One placement to request `count` ads for. `placement_id` must be unique
+ * within one request.
+ */
 public struct MozAdsPlacementRequestWithCount: Equatable, Hashable {
     public var count: UInt32
     public var iabContent: MozAdsIabContent?
@@ -1916,15 +1684,26 @@ public func FfiConverterTypeMozAdsPlacementRequestWithCount_lower(_ value: MozAd
 }
 
 
+/**
+ * Options for one ad request. Every field has a default.
+ */
 public struct MozAdsRequestOptions: Equatable, Hashable {
+    public var blocks: [String]?
     public var cachePolicy: MozAdsCachePolicy?
-    public var ohttp: Bool
+    public var flags: [String: Bool]?
+    public var ohttp: Bool?
+    public var relevance: [String: Double]?
+    public var supportsRedirectAds: Bool?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(cachePolicy: MozAdsCachePolicy?, ohttp: Bool = false) {
+    public init(blocks: [String]? = nil, cachePolicy: MozAdsCachePolicy? = nil, flags: [String: Bool]? = nil, ohttp: Bool? = nil, relevance: [String: Double]? = nil, supportsRedirectAds: Bool? = nil) {
+        self.blocks = blocks
         self.cachePolicy = cachePolicy
+        self.flags = flags
         self.ohttp = ohttp
+        self.relevance = relevance
+        self.supportsRedirectAds = supportsRedirectAds
     }
 
     
@@ -1943,14 +1722,22 @@ public struct FfiConverterTypeMozAdsRequestOptions: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MozAdsRequestOptions {
         return
             try MozAdsRequestOptions(
+                blocks: FfiConverterOptionSequenceString.read(from: &buf), 
                 cachePolicy: FfiConverterOptionTypeMozAdsCachePolicy.read(from: &buf), 
-                ohttp: FfiConverterBool.read(from: &buf)
+                flags: FfiConverterOptionDictionaryStringBool.read(from: &buf), 
+                ohttp: FfiConverterOptionBool.read(from: &buf), 
+                relevance: FfiConverterOptionDictionaryStringDouble.read(from: &buf), 
+                supportsRedirectAds: FfiConverterOptionBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: MozAdsRequestOptions, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.blocks, into: &buf)
         FfiConverterOptionTypeMozAdsCachePolicy.write(value.cachePolicy, into: &buf)
-        FfiConverterBool.write(value.ohttp, into: &buf)
+        FfiConverterOptionDictionaryStringBool.write(value.flags, into: &buf)
+        FfiConverterOptionBool.write(value.ohttp, into: &buf)
+        FfiConverterOptionDictionaryStringDouble.write(value.relevance, into: &buf)
+        FfiConverterOptionBool.write(value.supportsRedirectAds, into: &buf)
     }
 }
 
@@ -1970,6 +1757,9 @@ public func FfiConverterTypeMozAdsRequestOptions_lower(_ value: MozAdsRequestOpt
 }
 
 
+/**
+ * A sponsored content (spoc) ad returned by MARS.
+ */
 public struct MozAdsSpoc: Equatable, Hashable {
     public var blockKey: String
     public var callbacks: MozAdsCallbacks
@@ -1977,16 +1767,16 @@ public struct MozAdsSpoc: Equatable, Hashable {
     public var domain: String
     public var excerpt: String
     public var format: String
-    public var imageUrl: String
+    public var imageUrl: AdsClientUrl
     public var ranking: MozAdsSpocRanking
     public var sponsor: String
     public var sponsoredByOverride: String?
     public var title: String
-    public var url: String
+    public var url: AdsClientUrl
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(blockKey: String, callbacks: MozAdsCallbacks, caps: MozAdsSpocFrequencyCaps, domain: String, excerpt: String, format: String, imageUrl: String, ranking: MozAdsSpocRanking, sponsor: String, sponsoredByOverride: String?, title: String, url: String) {
+    public init(blockKey: String, callbacks: MozAdsCallbacks, caps: MozAdsSpocFrequencyCaps, domain: String, excerpt: String, format: String, imageUrl: AdsClientUrl, ranking: MozAdsSpocRanking, sponsor: String, sponsoredByOverride: String?, title: String, url: AdsClientUrl) {
         self.blockKey = blockKey
         self.callbacks = callbacks
         self.caps = caps
@@ -2023,12 +1813,12 @@ public struct FfiConverterTypeMozAdsSpoc: FfiConverterRustBuffer {
                 domain: FfiConverterString.read(from: &buf), 
                 excerpt: FfiConverterString.read(from: &buf), 
                 format: FfiConverterString.read(from: &buf), 
-                imageUrl: FfiConverterString.read(from: &buf), 
+                imageUrl: FfiConverterTypeAdsClientUrl.read(from: &buf), 
                 ranking: FfiConverterTypeMozAdsSpocRanking.read(from: &buf), 
                 sponsor: FfiConverterString.read(from: &buf), 
                 sponsoredByOverride: FfiConverterOptionString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
-                url: FfiConverterString.read(from: &buf)
+                url: FfiConverterTypeAdsClientUrl.read(from: &buf)
         )
     }
 
@@ -2039,12 +1829,12 @@ public struct FfiConverterTypeMozAdsSpoc: FfiConverterRustBuffer {
         FfiConverterString.write(value.domain, into: &buf)
         FfiConverterString.write(value.excerpt, into: &buf)
         FfiConverterString.write(value.format, into: &buf)
-        FfiConverterString.write(value.imageUrl, into: &buf)
+        FfiConverterTypeAdsClientUrl.write(value.imageUrl, into: &buf)
         FfiConverterTypeMozAdsSpocRanking.write(value.ranking, into: &buf)
         FfiConverterString.write(value.sponsor, into: &buf)
         FfiConverterOptionString.write(value.sponsoredByOverride, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
-        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterTypeAdsClientUrl.write(value.url, into: &buf)
     }
 }
 
@@ -2064,6 +1854,9 @@ public func FfiConverterTypeMozAdsSpoc_lower(_ value: MozAdsSpoc) -> RustBuffer 
 }
 
 
+/**
+ * Frequency capping information for a spoc.
+ */
 public struct MozAdsSpocFrequencyCaps: Equatable, Hashable {
     public var capKey: String
     public var day: UInt32
@@ -2118,6 +1911,9 @@ public func FfiConverterTypeMozAdsSpocFrequencyCaps_lower(_ value: MozAdsSpocFre
 }
 
 
+/**
+ * Ranking and personalization information for a spoc.
+ */
 public struct MozAdsSpocRanking: Equatable, Hashable {
     public var itemScore: Double
     public var personalizationModels: [String: UInt32]
@@ -2176,17 +1972,73 @@ public func FfiConverterTypeMozAdsSpocRanking_lower(_ value: MozAdsSpocRanking) 
 }
 
 
+/**
+ * The SQLite database the stateful client keeps its ads in.
+ */
+public struct MozAdsStoreConfig: Equatable, Hashable {
+    public var dbPath: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(dbPath: String) {
+        self.dbPath = dbPath
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MozAdsStoreConfig: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMozAdsStoreConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MozAdsStoreConfig {
+        return
+            try MozAdsStoreConfig(
+                dbPath: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MozAdsStoreConfig, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.dbPath, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMozAdsStoreConfig_lift(_ buf: RustBuffer) throws -> MozAdsStoreConfig {
+    return try FfiConverterTypeMozAdsStoreConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMozAdsStoreConfig_lower(_ value: MozAdsStoreConfig) -> RustBuffer {
+    return FfiConverterTypeMozAdsStoreConfig.lower(value)
+}
+
+
+/**
+ * A tile ad returned by MARS.
+ */
 public struct MozAdsTile: Equatable, Hashable {
     public var blockKey: String
     public var callbacks: MozAdsCallbacks
     public var format: String
-    public var imageUrl: String
+    public var imageUrl: AdsClientUrl
     public var name: String
-    public var url: String
+    public var url: AdsClientUrl
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(blockKey: String, callbacks: MozAdsCallbacks, format: String, imageUrl: String, name: String, url: String) {
+    public init(blockKey: String, callbacks: MozAdsCallbacks, format: String, imageUrl: AdsClientUrl, name: String, url: AdsClientUrl) {
         self.blockKey = blockKey
         self.callbacks = callbacks
         self.format = format
@@ -2214,9 +2066,9 @@ public struct FfiConverterTypeMozAdsTile: FfiConverterRustBuffer {
                 blockKey: FfiConverterString.read(from: &buf), 
                 callbacks: FfiConverterTypeMozAdsCallbacks.read(from: &buf), 
                 format: FfiConverterString.read(from: &buf), 
-                imageUrl: FfiConverterString.read(from: &buf), 
+                imageUrl: FfiConverterTypeAdsClientUrl.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
-                url: FfiConverterString.read(from: &buf)
+                url: FfiConverterTypeAdsClientUrl.read(from: &buf)
         )
     }
 
@@ -2224,9 +2076,9 @@ public struct FfiConverterTypeMozAdsTile: FfiConverterRustBuffer {
         FfiConverterString.write(value.blockKey, into: &buf)
         FfiConverterTypeMozAdsCallbacks.write(value.callbacks, into: &buf)
         FfiConverterString.write(value.format, into: &buf)
-        FfiConverterString.write(value.imageUrl, into: &buf)
+        FfiConverterTypeAdsClientUrl.write(value.imageUrl, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
-        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterTypeAdsClientUrl.write(value.url, into: &buf)
     }
 }
 
@@ -2245,8 +2097,10 @@ public func FfiConverterTypeMozAdsTile_lower(_ value: MozAdsTile) -> RustBuffer 
     return FfiConverterTypeMozAdsTile.lower(value)
 }
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+/**
+ * Whether a request reads the cache before the network.
+ */
 
 public enum MozAdsCacheMode: Equatable, Hashable {
     
@@ -2313,7 +2167,11 @@ public func FfiConverterTypeMozAdsCacheMode_lower(_ value: MozAdsCacheMode) -> R
 
 
 
-public enum MozAdsClientApiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+/**
+ * The error every ads client method can throw.
+ */
+public 
+enum MozAdsClientApiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
     
@@ -2386,13 +2244,20 @@ public func FfiConverterTypeMozAdsClientApiError_lower(_ value: MozAdsClientApiE
     return FfiConverterTypeMozAdsClientApiError.lower(value)
 }
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+/**
+ * The MARS environment the client sends requests to. Defaults to `Prod`.
+ *
+ * Variants are deliberately unsorted: UniFFI encodes them by index, and
+ * this mirrors `Environment`.
+ */
 
 public enum MozAdsEnvironment: Equatable, Hashable {
     
     case prod
     case staging
+    case custom(AdsClientUrl
+    )
 
 
 
@@ -2418,6 +2283,9 @@ public struct FfiConverterTypeMozAdsEnvironment: FfiConverterRustBuffer {
         
         case 2: return .staging
         
+        case 3: return .custom(try FfiConverterTypeAdsClientUrl.read(from: &buf)
+        )
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -2433,6 +2301,11 @@ public struct FfiConverterTypeMozAdsEnvironment: FfiConverterRustBuffer {
         case .staging:
             writeInt(&buf, Int32(2))
         
+        
+        case let .custom(v1):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeAdsClientUrl.write(v1, into: &buf)
+            
         }
     }
 }
@@ -2453,8 +2326,10 @@ public func FfiConverterTypeMozAdsEnvironment_lower(_ value: MozAdsEnvironment) 
 }
 
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+/**
+ * The version of the IAB Content Taxonomy that category ids refer to.
+ */
 
 public enum MozAdsIabContentTaxonomy: Equatable, Hashable {
     
@@ -2541,14 +2416,96 @@ public func FfiConverterTypeMozAdsIABContentTaxonomy_lower(_ value: MozAdsIabCon
 }
 
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+/**
+ * An ad from a placement that can return either an image or a spoc.
+ */
+
+public enum MozAdsImageOrSpoc: Equatable, Hashable {
+    
+    case image(MozAdsImage
+    )
+    case spoc(MozAdsSpoc
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MozAdsImageOrSpoc: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMozAdsImageOrSpoc: FfiConverterRustBuffer {
+    typealias SwiftType = MozAdsImageOrSpoc
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MozAdsImageOrSpoc {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .image(try FfiConverterTypeMozAdsImage.read(from: &buf)
+        )
+        
+        case 2: return .spoc(try FfiConverterTypeMozAdsSpoc.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MozAdsImageOrSpoc, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .image(v1):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeMozAdsImage.write(v1, into: &buf)
+            
+        
+        case let .spoc(v1):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeMozAdsSpoc.write(v1, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMozAdsImageOrSpoc_lift(_ buf: RustBuffer) throws -> MozAdsImageOrSpoc {
+    return try FfiConverterTypeMozAdsImageOrSpoc.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMozAdsImageOrSpoc_lower(_ value: MozAdsImageOrSpoc) -> RustBuffer {
+    return FfiConverterTypeMozAdsImageOrSpoc.lower(value)
+}
+
+
+
+/**
+ * Why the user reported an ad.
+ */
 
 public enum MozAdsReportReason: Equatable, Hashable {
     
     case inappropriate
     case notInterested
     case seenTooManyTimes
+    case scam
+    case misleading
+    case offensive
+    case other(String
+    )
 
 
 
@@ -2576,6 +2533,15 @@ public struct FfiConverterTypeMozAdsReportReason: FfiConverterRustBuffer {
         
         case 3: return .seenTooManyTimes
         
+        case 4: return .scam
+        
+        case 5: return .misleading
+        
+        case 6: return .offensive
+        
+        case 7: return .other(try FfiConverterString.read(from: &buf)
+        )
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -2595,6 +2561,23 @@ public struct FfiConverterTypeMozAdsReportReason: FfiConverterRustBuffer {
         case .seenTooManyTimes:
             writeInt(&buf, Int32(3))
         
+        
+        case .scam:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .misleading:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .offensive:
+            writeInt(&buf, Int32(6))
+        
+        
+        case let .other(v1):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(v1, into: &buf)
+            
         }
     }
 }
@@ -2615,6 +2598,272 @@ public func FfiConverterTypeMozAdsReportReason_lower(_ value: MozAdsReportReason
 }
 
 
+
+
+
+/**
+ * Receives the ads client's metrics, for the app to record in Glean.
+ */
+public protocol MozAdsTelemetry: AnyObject, Sendable {
+    
+    /**
+     * The HTTP cache could not be built (`ads_client.build_cache_error`).
+     */
+    func recordBuildCacheError(label: String, value: String) 
+    
+    /**
+     * A client operation failed (`ads_client.client_error`).
+     */
+    func recordClientError(label: String, value: String) 
+    
+    /**
+     * A client operation was attempted (`ads_client.client_operation_total`).
+     */
+    func recordClientOperationTotal(label: String) 
+    
+    /**
+     * An ad in a MARS response could not be parsed and was skipped
+     * (`ads_client.deserialization_error`).
+     */
+    func recordDeserializationError(label: String, value: String) 
+    
+    /**
+     * The outcome of a read from the HTTP cache (`ads_client.http_cache_outcome`).
+     */
+    func recordHttpCacheOutcome(label: String, value: String) 
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceMozAdsTelemetry {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceMozAdsTelemetry = UniffiVTableCallbackInterfaceMozAdsTelemetry(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceMozAdsTelemetry.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface MozAdsTelemetry: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceMozAdsTelemetry.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface MozAdsTelemetry: handle missing in uniffiClone")
+            }
+        },
+        recordBuildCacheError: { (
+            uniffiHandle: UInt64,
+            label: RustBuffer,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.recordBuildCacheError(
+                     label: try FfiConverterString.lift(label),
+                     value: try FfiConverterString.lift(value)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        recordClientError: { (
+            uniffiHandle: UInt64,
+            label: RustBuffer,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.recordClientError(
+                     label: try FfiConverterString.lift(label),
+                     value: try FfiConverterString.lift(value)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        recordClientOperationTotal: { (
+            uniffiHandle: UInt64,
+            label: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.recordClientOperationTotal(
+                     label: try FfiConverterString.lift(label)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        recordDeserializationError: { (
+            uniffiHandle: UInt64,
+            label: RustBuffer,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.recordDeserializationError(
+                     label: try FfiConverterString.lift(label),
+                     value: try FfiConverterString.lift(value)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        recordHttpCacheOutcome: { (
+            uniffiHandle: UInt64,
+            label: RustBuffer,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceMozAdsTelemetry.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.recordHttpCacheOutcome(
+                     label: try FfiConverterString.lift(label),
+                     value: try FfiConverterString.lift(value)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceMozAdsTelemetry> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceMozAdsTelemetry>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitMozAdsTelemetry() {
+    uniffi_ads_client_fn_init_callback_vtable_mozadstelemetry(UniffiCallbackInterfaceMozAdsTelemetry.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceMozAdsTelemetry {
+    fileprivate static let handleMap = UniffiHandleMap<MozAdsTelemetry>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceMozAdsTelemetry : FfiConverter {
+    typealias SwiftType = MozAdsTelemetry
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceMozAdsTelemetry_lift(_ handle: UInt64) throws -> MozAdsTelemetry {
+    return try FfiConverterCallbackInterfaceMozAdsTelemetry.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceMozAdsTelemetry_lower(_ v: MozAdsTelemetry) -> UInt64 {
+    return FfiConverterCallbackInterfaceMozAdsTelemetry.lower(v)
+}
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -2634,6 +2883,30 @@ fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterUInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
+    typealias SwiftType = Bool?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterBool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterBool.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -2754,6 +3027,78 @@ fileprivate struct FfiConverterOptionTypeMozAdsRequestOptions: FfiConverterRustB
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeMozAdsRequestOptions.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionDictionaryStringDouble: FfiConverterRustBuffer {
+    typealias SwiftType = [String: Double]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterDictionaryStringDouble.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterDictionaryStringDouble.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionDictionaryStringBool: FfiConverterRustBuffer {
+    typealias SwiftType = [String: Bool]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterDictionaryStringBool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterDictionaryStringBool.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -2886,6 +3231,31 @@ fileprivate struct FfiConverterSequenceTypeMozAdsSpoc: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeMozAdsImageOrSpoc: FfiConverterRustBuffer {
+    typealias SwiftType = [MozAdsImageOrSpoc]
+
+    public static func write(_ value: [MozAdsImageOrSpoc], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMozAdsImageOrSpoc.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MozAdsImageOrSpoc] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MozAdsImageOrSpoc]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMozAdsImageOrSpoc.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDictionaryStringUInt32: FfiConverterRustBuffer {
     public static func write(_ value: [String: UInt32], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -2903,6 +3273,58 @@ fileprivate struct FfiConverterDictionaryStringUInt32: FfiConverterRustBuffer {
         for _ in 0..<len {
             let key = try FfiConverterString.read(from: &buf)
             let value = try FfiConverterUInt32.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringDouble: FfiConverterRustBuffer {
+    public static func write(_ value: [String: Double], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterDouble.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: Double] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: Double]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterDouble.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringBool: FfiConverterRustBuffer {
+    public static func write(_ value: [String: Bool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterBool.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: Bool] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: Bool]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterBool.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -2987,11 +3409,33 @@ fileprivate struct FfiConverterDictionaryStringSequenceTypeMozAdsSpoc: FfiConver
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringSequenceTypeMozAdsImageOrSpoc: FfiConverterRustBuffer {
+    public static func write(_ value: [String: [MozAdsImageOrSpoc]], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterSequenceTypeMozAdsImageOrSpoc.write(value, into: &buf)
+        }
+    }
 
-/**
- * Typealias from the type name used in the UDL file to the builtin type.  This
- * is needed because the UDL type name is used in function/method signatures.
- */
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: [MozAdsImageOrSpoc]] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: [MozAdsImageOrSpoc]]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterSequenceTypeMozAdsImageOrSpoc.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+
 public typealias AdsClientUrl = String
 
 #if swift(>=5.8)
@@ -3046,65 +3490,73 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclient_clear_cache() != 10112) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_clear_cache() != 55903) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclient_record_click() != 59910) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_record_click() != 60350) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclient_record_impression() != 57294) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_record_impression() != 7925) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclient_report_ad() != 56767) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_report_ad() != 26035) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclient_request_image_ads() != 20861) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_request_image_ads() != 15065) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclient_request_spoc_ads() != 2130) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_request_spoc_ads() != 47117) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclient_request_tile_ads() != 10) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_request_spoc_or_image_ads() != 40144) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_build() != 36609) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_request_tile_ads() != 64774) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_cache_config() != 25689) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_set_request_options() != 45573) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_context_id_provider() != 44833) {
+    if (uniffi_ads_client_checksum_method_mozadsclient_shutdown() != 44373) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_environment() != 6560) {
+    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_build() != 21245) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_telemetry() != 36488) {
+    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_cache_config() != 35022) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadscontextidprovider_context_id() != 21422) {
+    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_environment() != 57301) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_build_cache_error() != 30737) {
+    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_request_options() != 28149) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_client_error() != 30024) {
+    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_telemetry() != 29539) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_client_operation_total() != 65403) {
+    if (uniffi_ads_client_checksum_method_mozadsclientbuilder_user_agent() != 51123) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_deserialization_error() != 30695) {
+    if (uniffi_ads_client_checksum_constructor_mozadsclientbuilder_new() != 22737) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_http_cache_outcome() != 15209) {
+    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_build_cache_error() != 25943) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_ads_client_checksum_constructor_mozadsclientbuilder_new() != 31408) {
+    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_client_error() != 61352) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_client_operation_total() != 59338) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_deserialization_error() != 64876) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_ads_client_checksum_method_mozadstelemetry_record_http_cache_outcome() != 42241) {
         return InitializationResult.apiChecksumMismatch
     }
 
-    uniffiCallbackInitMozAdsContextIdProvider()
     uniffiCallbackInitMozAdsTelemetry()
     return InitializationResult.ok
 }()

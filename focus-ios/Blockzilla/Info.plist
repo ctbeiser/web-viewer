@@ -72,17 +72,6 @@
 	<string>developer</string>
 	<key>NimbusAppName</key>
 	<string>focus_ios</string>
-	<key>UIApplicationShortcutItems</key>
-	<array>
-		<dict>
-			<key>UIApplicationShortcutItemIconFile</key>
-			<string>erase_quick_action</string>
-			<key>UIApplicationShortcutItemTitle</key>
-			<string>UIApplicationShortcutItemTitle.EraseAndOpen</string>
-			<key>UIApplicationShortcutItemType</key>
-			<string>$(PRODUCT_BUNDLE_IDENTIFIER).EraseAndOpen</string>
-		</dict>
-	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -100,6 +89,17 @@
 			</array>
 		</dict>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconFile</key>
+			<string>erase_quick_action</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>UIApplicationShortcutItemTitle.EraseAndOpen</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).EraseAndOpen</string>
+		</dict>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>

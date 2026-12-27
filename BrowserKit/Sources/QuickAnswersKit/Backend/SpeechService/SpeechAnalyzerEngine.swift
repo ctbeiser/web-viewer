@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-// TODO: FXIOS-14934 - remove preconcurrency
 import AVFoundation
 import Speech
 import Common
@@ -38,6 +37,11 @@ final class SpeechAnalyzerEngine: TranscriptionEngine {
         self.locale = locale
     }
 
+    /// Wether the transcriber module is available on this device.
+    static func isTranscriberModuleAvailable() -> Bool {
+        return SpeechTranscriber.isAvailable
+    }
+
     func prepare() async throws {
         try await authorizer.requestMicrophonePermission()
         try audioManager.configureAudioSession()
@@ -61,7 +65,7 @@ final class SpeechAnalyzerEngine: TranscriptionEngine {
         let transcriber = SpeechTranscriber(
             locale: resolvedLocale,
             transcriptionOptions: [],
-            reportingOptions: [.volatileResults],
+            reportingOptions: [.volatileResults, .fastResults],
             attributeOptions: [.transcriptionConfidence]
         )
         self.transcriber = transcriber
@@ -116,7 +120,7 @@ final class SpeechAnalyzerEngine: TranscriptionEngine {
     }
 
     func stop() async throws {
-        audioManager.stopEngine()
+        try audioManager.stopEngine()
 
         inputContinuation?.finish()
         inputContinuation = nil

@@ -7,7 +7,7 @@ import MappaMundi
 import XCTest
 import Shared
 
-let page1 = "http://localhost:\(serverPort)/test-fixture/find-in-page-test.html"
+let page1 = "http://localhost:\(serverPort)/test-fixture/\(TestPages.findInPage)"
 let page2 = "http://localhost:\(serverPort)/test-fixture/test-example.html"
 let serverPort = ProcessInfo.processInfo.environment["WEBSERVER_PORT"] ?? "\(Int.random(in: 1025..<65000))"
 @MainActor
@@ -22,7 +22,25 @@ func path(forTestPage page: String) -> String {
 // Extended timeout values for mozWaitForElementToExist and mozWaitForElementToNotExist
 let TIMEOUT: TimeInterval = 10
 let TIMEOUT_LONG: TimeInterval = 20
+let PDF_TIMEOUT: TimeInterval = 60
+// TabDataStore throttles background saves by 2 seconds, plus one second of margin
+let tabPersistenceThrottleWait: UInt32 = 3
+// Start at Home set to "Homepage" triggers after 5 seconds of inactivity, plus two of margin
+let startAtHomeInactivityWait: TimeInterval = 7
+// Translation is network-bound and can take up to ~1 min to complete
+let TRANSLATION_TIMEOUT: TimeInterval = 90
+// Probe for optional UI that shows up immediately or not at all
+let TIMEOUT_PICKER_PROBE: TimeInterval = 3
 let MAX_SWIPE = 5
+let IngestSuggestionsCell = "Ingest new suggestions now"
+// Nimbus applies fetched recipes on the launch after the fetch, so two attempts is the floor.
+let SuggestRolloutLaunchAttempts = 5
+let SuggestRolloutProbeTimeout: TimeInterval = 5
+// Sponsored suggestions are live Remote Settings data (quicksuggest-amp, US phone), so an advertiser
+// can drop out at any time. Pick a keyword whose only match is sponsored, with no Wikipedia entry.
+let SponsoredSuggestKeyword = "chewy"
+let SponsoredSuggestPartialKeyword = "chew"
+let SponsoredSuggestTitlePrefix = "Chewy"
 
 @MainActor
 class BaseTestCase: XCTestCase {
@@ -45,17 +63,26 @@ class BaseTestCase: XCTestCase {
                            LaunchArguments.DeviceName,
                            "\(LaunchArguments.ServerPort)\(serverPort)",
                            LaunchArguments.SkipContextualHints,
-                           LaunchArguments.DisableAnimations,
-                           LaunchArguments.SkipSplashScreenExperiment
+                           LaunchArguments.DisableAnimations
         ]
 
-    func restartInBackground() {
+    /// - Parameter inactiveFor: how long to stay backgrounded before foregrounding again, for tests
+    /// that need a minimum amount of inactivity to elapse.
+    func restartInBackground(inactiveFor seconds: TimeInterval = 0) {
         // Send app to background, and re-enter
-        XCUIDevice.shared.press(.home)
+        if iPhoneDuo() {
+            iOS_Settings.activate()
+            XCTAssertTrue(iOS_Settings.wait(for: .runningForeground, timeout: TIMEOUT))
+            iOS_Settings.terminate()
+        } else {
+            XCUIDevice.shared.press(.home)
+            mozWaitForElementToExist(springboard.icons["XCUITests-Runner"])
+        }
         // Let's be sure the app is backgrounded
         _ = app.wait(for: XCUIApplication.State.runningBackgroundSuspended, timeout: TIMEOUT)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         mozWaitForElementToExist(springboard.icons["XCUITests-Runner"])
+        idle(for: seconds)
         app.activate()
         // Wait until the app is fully opened (running in foreground) before continuing
         let predicate = NSPredicate(format: "state == %d", XCUIApplication.State.runningForeground.rawValue)
@@ -66,14 +93,82 @@ class BaseTestCase: XCTestCase {
         }
     }
 
-    func closeFromAppSwitcherAndRelaunch() {
+    /// - Parameter inactiveFor: how long to stay closed before relaunching, for tests that need a
+    /// minimum amount of inactivity to elapse.
+    func closeFromAppSwitcherAndRelaunch(inactiveFor seconds: TimeInterval = 0) {
         let swipeStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
         let swipeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001))
         _ = app.wait(for: .runningForeground, timeout: TIMEOUT)
         swipeStart.press(forDuration: 0.1, thenDragTo: swipeEnd)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         mozWaitForElementToExist(springboard.icons["XCUITests-Runner"])
+        idle(for: seconds)
         app.activate()
+    }
+
+    /// Idles without blocking the runner: a `sleep()` while the app is not in the foreground gets
+    /// the test process killed.
+    func idle(for seconds: TimeInterval) {
+        guard seconds > 0 else { return }
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// Kills the app and relaunches it keeping the profile, so tabs and preferences set during the
+    /// test survive the restart.
+    /// - Parameter inactiveFor: how long to stay closed before relaunching, for tests that need a
+    /// minimum amount of inactivity to elapse.
+    func forceCloseAndRelaunchApp(inactiveFor seconds: TimeInterval = 0) {
+        // Backgrounding is what saves the tabs, and the app must outlive that throttled write.
+        // It is foregrounded again first, as waiting at the home screen gets the runner killed.
+        restartInBackground()
+        sleep(tabPersistenceThrottleWait)
+        app.terminate()
+        _ = app.wait(for: .notRunning, timeout: TIMEOUT)
+        idle(for: seconds)
+        // Session restore is opted into, as UI tests otherwise always start from a clean tab state
+        let keptArguments = app.launchArguments.filter {
+            $0 != LaunchArguments.ClearProfile && $0 != LaunchArguments.EnableSessionRestore
+        }
+        app.launchArguments = keptArguments + [LaunchArguments.EnableSessionRestore]
+        app.launch()
+        mozWaitForElementToExist(app.windows.otherElements.firstMatch)
+        // The navigator state does not survive a relaunch
+        setUpScreenGraph()
+    }
+
+    /// The Nimbus database lives inside the test profile, so clearing it would discard the fetched rollout.
+    func relaunchKeepingProfile() {
+        app.terminate()
+        _ = app.wait(for: .notRunning, timeout: TIMEOUT)
+        app.launchArguments = app.launchArguments.filter { $0 != LaunchArguments.ClearProfile }
+        app.launch()
+        waitForTabsButtonHittable()
+        navigator.nowAt(NewTabScreen)
+    }
+
+    /// Enrolls the running app in the live Firefox Suggest rollout, leaving it on the home screen. On
+    /// release builds the feature is enabled by a Nimbus rollout rather than a channel default, and
+    /// Nimbus only applies fetched recipes on the launch that follows the fetch, hence the relaunches.
+    /// - Parameter ingestingSuggestions: also downloads suggestions, which only tests that assert on
+    /// suggestion results need.
+    func enrollInFirefoxSuggestRollout(ingestingSuggestions: Bool = true) {
+        for _ in 1...SuggestRolloutLaunchAttempts {
+            relaunchKeepingProfile()
+            navigator.goto(SettingsScreen)
+            navigator.performAction(Action.OpenSecretSettings)
+            navigator.goto(FirefoxSuggestSettings)
+            // The ingest row only exists while the feature is enabled, so it doubles as the enrollment probe.
+            guard mozWaitForElementToExist(app.cells[IngestSuggestionsCell],
+                                           timeout: SuggestRolloutProbeTimeout,
+                                           failOnTimeout: false) else { continue }
+            if ingestingSuggestions {
+                navigator.performAction(Action.IngestNewSuggestionsNow)
+            }
+            navigator.goto(HomePanelsScreen)
+            return
+        }
+
+        XCTFail("Firefox Suggest was not enabled after \(SuggestRolloutLaunchAttempts) launches")
     }
 
     func removeApp() {
@@ -89,8 +184,16 @@ class BaseTestCase: XCTestCase {
         }
         if icon.exists {
             if #available(iOS 26, *), iPad() {
-                iPadIcon.press(forDuration: 1.0)
-                springboard.buttons["Options"].tapWithRetry()
+                // iPad can match >1 icon and may lack the "Options" step. Press whichever icon
+                // opens the menu (fallback to primary) and tap "Options" only if present.
+                let removeAppButton = springboard.buttons["Remove App"]
+                for candidate in [iPadIcon, icon] where candidate.exists {
+                    candidate.press(forDuration: 1.0)
+                    springboard.buttons["Options"].tapIfExists()
+                    if removeAppButton.mozWaitForElementToExist(timeout: TIMEOUT, failOnTimeout: false) {
+                        break
+                    }
+                }
             } else {
                 icon.press(forDuration: 1.0)
             }
@@ -113,15 +216,30 @@ class BaseTestCase: XCTestCase {
     func setUpExperimentVariables() {}
 
     func setUpApp() {
-        setUpLaunchArguments()
-        if ProcessInfo.processInfo.environment["EXPERIMENT_NAME"] != nil {
-            app.activate()
-        }
+        setUpAppWithoutLaunching()
         app.launch()
         mozWaitForElementToExist(app.windows.otherElements.firstMatch)
     }
 
+    /// `setUpApp()` without the launch, for test classes that launch the app themselves through a deeplink
+    /// (`launchIntoSettings`, `launchOpening`, `launchIntoReadingList`).
+    func setUpAppWithoutLaunching() {
+        setUpLaunchArguments()
+        if isExperimentRun {
+            app.activate()
+        }
+    }
+
+    private var isExperimentRun: Bool {
+        ProcessInfo.processInfo.environment["EXPERIMENT_NAME"] != nil
+    }
+
     func setUpLaunchArguments() {
+        // iOS 17 XCTest crashes the app once it is quarantined for high logging volume
+        // https://mozilla-hub.atlassian.net/browse/MTE-6254
+        if #unavailable(iOS 18) {
+            app.launchEnvironment["OS_ACTIVITY_MODE"] = "disable"
+        }
         if !launchArguments.contains("FIREFOX_PERFORMANCE_TEST") {
             app.launchArguments = [LaunchArguments.Test] + launchArguments
         } else {
@@ -129,11 +247,68 @@ class BaseTestCase: XCTestCase {
         }
     }
 
+    /// Annotates every failure recorded in the current test, e.g. with a known bug link.
+    nonisolated(unsafe) private var knownFailureNote: String?
+
     override func setUp() async throws {
         try await super.setUp()
+        knownFailureNote = nil
         continueAfterFailure = false
+        try recordHostLoadAndFailIfOverloaded()
         setUpApp()
         setUpScreenGraph()
+    }
+
+    /// Records the host load as an activity. With `XCUI_MAX_HOST_LOAD` set in the runner's environment
+    /// (pass it to xcodebuild as `TEST_RUNNER_XCUI_MAX_HOST_LOAD`, or add it to the test plan), a test
+    /// on a host above that 1-minute average fails before launching the app instead of running into
+    /// starvation failures. It fails rather than skips so an overloaded run cannot be reported green.
+    func recordHostLoadAndFailIfOverloaded() throws {
+        let summary = hostLoadSummary()
+        XCTContext.runActivity(named: "Host at setUp: \(summary)") { _ in }
+        if let limit = ProcessInfo.processInfo.environment["XCUI_MAX_HOST_LOAD"].flatMap(Double.init),
+           let load = hostLoadAverages()?.oneMinute, load > limit {
+            throw HostOverloaded(load: load, limit: limit)
+        }
+    }
+
+    /// Thrown from `setUp` so the test is reported as failed, with this text, without running its body.
+    struct HostOverloaded: Error, CustomStringConvertible {
+        let load: Double
+        let limit: Double
+        var description: String {
+            let figures = String(format: "1-minute load average %.1f exceeds XCUI_MAX_HOST_LOAD=%.1f", load, limit)
+            return "Host overloaded: \(figures); the test did not run. "
+                + "Every test in this run fails this way until the load drops."
+        }
+    }
+
+    /// Skips the current test when a third-party page it depends on is unreachable or answers with a
+    /// server error (5xx), so an outage of a site outside our control does not fail the run.
+    func skipIfSiteIsDown(_ urlString: String) async throws {
+        guard let url = URL(string: urlString) else { return }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "HEAD"
+        let statusCode = try? await (URLSession.shared.data(for: request).1 as? HTTPURLResponse)?.statusCode
+        guard let statusCode, statusCode < 500 else {
+            throw XCTSkip("\(urlString) is down (\(statusCode.map { "HTTP \($0)" } ?? "unreachable"))")
+        }
+    }
+
+    /// Marks the current test as a known failure on the given iOS major versions without hiding it:
+    /// the test still fails, but each failure message names the iOS version and links `issue`.
+    func markKnownFailure(onIOS versions: [Int], issue: String) {
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        guard versions.contains(major) else { return }
+        knownFailureNote = "Known failure on iOS \(major): \(issue)"
+    }
+
+    override nonisolated func record(_ issue: XCTIssue) {
+        var issue = issue
+        if let note = knownFailureNote {
+            issue.compactDescription += " - \(note)"
+        }
+        super.record(issue)
     }
 
     override func tearDown() async throws {
@@ -171,96 +346,46 @@ class BaseTestCase: XCTestCase {
         }
     }
 
-    func waitForExistence(
+    /// Polls for the element to exist. Returns `true` once it exists, or `false` on timeout.
+    /// When `failOnTimeout` is `true` (default) a timeout records a test failure; pass `false`
+    /// to use the result in a conditional without failing the test.
+    @discardableResult
+    func mozWaitForElementToExist(
         _ element: XCUIElement,
-        timeout: TimeInterval = TIMEOUT,
-        file: String = #filePath,
-        line: UInt = #line
-    ) {
-        waitFor(element, with: "exists == true", timeout: timeout, file: file, line: line)
+        timeout: TimeInterval? = TIMEOUT,
+        failOnTimeout: Bool = true
+    ) -> Bool {
+        return element.mozWaitForElementToExist(timeout: timeout, failOnTimeout: failOnTimeout)
     }
 
-    // is up to 25x more performant than the above waitForExistence method
-    func mozWaitForElementToExist(_ element: XCUIElement, timeout: TimeInterval? = TIMEOUT) {
-        let startTime = Date()
-        guard element.exists else {
-            while !element.exists {
-                if let timeout = timeout, Date().timeIntervalSince(startTime) > timeout {
-                    XCTFail("Timed out waiting for element \(element) to exist in \(timeout) seconds")
-                    break
-                }
-                usleep(10000)
-            }
-            return
-        }
-    }
-
-    func waitForNoExistence(
+    /// Polls for the element to stop existing. Returns `true` once it no longer exists, or `false`
+    /// on timeout. When `failOnTimeout` is `true` (default) a timeout records a test failure; pass
+    /// `false` to use the result in a conditional without failing the test.
+    @discardableResult
+    func mozWaitForElementToNotExist(
         _ element: XCUIElement,
-        timeoutValue: TimeInterval = TIMEOUT,
-        file: String = #filePath,
-        line: UInt = #line
-    ) {
-        waitFor(element, with: "exists != true", timeout: timeoutValue, file: file, line: line)
-    }
-
-    // is up to 25x more performant than the above waitForNoExistence method
-    func mozWaitForElementToNotExist(_ element: XCUIElement, timeout: TimeInterval? = TIMEOUT) {
-        let startTime = Date()
-
-        while element.exists {
-            if let timeout = timeout, Date().timeIntervalSince(startTime) > timeout {
-                XCTFail("Timed out waiting for element \(element) to not exist")
-                break
-            }
-            usleep(10000)
-        }
-    }
-
-    func waitForValueContains(_ element: XCUIElement, value: String, file: String = #filePath, line: UInt = #line) {
-        waitFor(element, with: "value CONTAINS '\(value)'", file: file, line: line)
+        timeout: TimeInterval? = TIMEOUT,
+        failOnTimeout: Bool = true
+    ) -> Bool {
+        return element.mozWaitForElementToNotExist(timeout: timeout, failOnTimeout: failOnTimeout)
     }
 
     func mozWaitForValueContains(_ element: XCUIElement, value: String, timeout: TimeInterval? = TIMEOUT) {
-        let startTime = Date()
-
-        while true {
-            if let elementValue = element.value as? String, elementValue.contains(value) {
-                break
-            } else if let timeout = timeout, Date().timeIntervalSince(startTime) > timeout {
-                XCTFail("Timed out waiting for element \(element) to contain value \(value)")
-                break
+        let outcome = pollUntil(timeout: timeout) {
+            (element.value as? String)?.contains(value) ?? false
+        }
+        if !outcome.satisfied {
+            let sessionAnswering = outcome.stats.slowestPoll < pollTimeThatMeansTheSessionIsNotAnswering
+            let lastValue: String
+            if !sessionAnswering {
+                lastValue = "not read"
+            } else if element.exists {
+                lastValue = element.value as? String ?? "nil"
+            } else {
+                lastValue = "element absent"
             }
-            usleep(10000) // waits for 0.01 seconds
-        }
-    }
-
-    private func waitFor(
-        _ element: XCUIElement,
-        with predicateString: String,
-        description: String? = nil,
-        timeout: TimeInterval = TIMEOUT,
-        file: String,
-        line: UInt
-    ) {
-        let predicate = NSPredicate(format: predicateString)
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
-        if result != .completed {
-            let message = description ?? "Expect predicate \(predicateString) for \(element.description)"
-            var issue = XCTIssue(type: .assertionFailure, compactDescription: message)
-            let location = XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
-            issue.sourceCodeContext = XCTSourceCodeContext(location: location)
-            self.record(issue)
-        }
-    }
-
-    func bookmarkPages() {
-        let listWebsitesToBookmark = [page1, page2]
-        for site in listWebsitesToBookmark {
-            navigator.openURL(site)
-            waitUntilPageLoad()
-            bookmark()
+            XCTFail("Timed out waiting for element \(element) to contain value \(value) "
+                    + "(last value: \(lastValue); \(timeoutDiagnostics(outcome.stats, in: app)))")
         }
     }
 
@@ -305,45 +430,9 @@ class BaseTestCase: XCTestCase {
         toolbarScreen.tapSettingsMenuButton()
         mainMenu.tapBookmarks()
         app.buttons["Edit"].waitAndTap()
-        if #available(iOS 17, *) {
-            app.buttons["Remove " + url].waitAndTap()
-        } else {
-            app.buttons["Delete " + url].waitAndTap()
-        }
+        app.buttons["Remove " + url].waitAndTap()
         app.buttons["Delete"].waitAndTap()
         app.buttons["Done"].waitAndTap()
-    }
-
-    func checkBookmarks() {
-        waitForTabsButton()
-        let numberOfRecentlyVisitedBookmarks = app.scrollViews
-            .cells[AccessibilityIdentifiers.FirefoxHomepage.Bookmarks.itemCell]
-            .otherElements
-            .otherElements
-            .otherElements
-            .otherElements
-            .count
-        let numberOfExpectedRecentlyVisitedBookmarks = 2
-        mozWaitForElementToExist(app.scrollViews
-            .cells[AccessibilityIdentifiers.FirefoxHomepage.Bookmarks.itemCell].firstMatch)
-        XCTAssertEqual(numberOfRecentlyVisitedBookmarks, numberOfExpectedRecentlyVisitedBookmarks)
-    }
-
-    func checkBookmarksUpdated() {
-        waitForTabsButton()
-        let bookmarksCell = app.scrollViews
-            .cells[AccessibilityIdentifiers.FirefoxHomepage.Bookmarks.itemCell]
-        scrollToElement(bookmarksCell)
-        let numberOfRecentlyVisitedBookmarks = bookmarksCell
-            .otherElements
-            .otherElements
-            .otherElements
-            .otherElements
-            .count
-        let numberOfExpectedRecentlyVisitedBookmarks = 1
-        mozWaitForElementToExist(app.scrollViews
-            .cells[AccessibilityIdentifiers.FirefoxHomepage.Bookmarks.itemCell].firstMatch)
-        XCTAssertEqual(numberOfRecentlyVisitedBookmarks, numberOfExpectedRecentlyVisitedBookmarks)
     }
 
     // TODO: Fine better way to update screen graph when necessary
@@ -359,12 +448,12 @@ class BaseTestCase: XCTestCase {
 
     func addContentToReaderView(isHomePageOn: Bool = true) {
         updateScreenGraph()
-        userState.url = path(forTestPage: "test-mozilla-book.html")
+        userState.url = path(forTestPage: TestPages.mozillaBook)
         if isHomePageOn {
             navigator.nowAt(HomePanelsScreen)
             navigator.goto(URLBarOpen)
         }
-        navigator.openURL(path(forTestPage: "test-mozilla-book.html"))
+        navigator.openURL(path(forTestPage: TestPages.mozillaBook))
         mozWaitForElementToExist(app.buttons["Reader View"])
 
         app.buttons["Reader View"].waitAndTap()
@@ -372,37 +461,16 @@ class BaseTestCase: XCTestCase {
         app.buttons["Add to Reading List"].waitAndTap()
     }
 
-    func removeContentFromReaderView() {
-        app.segmentedControls["librarySegmentControl"].buttons.element(boundBy: 3).waitAndTap()
-        let savedToReadingList = app.tables["ReadingTable"].cells.staticTexts["The Book of Mozilla"]
-        mozWaitForElementToExist(savedToReadingList)
-
-        // Remove the item from reading list
-        savedToReadingList.swipeLeft()
-        mozWaitForElementToExist(app.buttons["Remove"])
-        app.buttons["Remove"].waitAndTap()
-    }
-
-     func selectOptionFromContextMenu(option: String) {
-       app.tables["Context Menu"].cells.buttons[option].waitAndTap()
-        mozWaitForElementToNotExist(app.tables["Context Menu"])
-    }
-
-    func loadWebPage(_ url: String, waitForLoadToFinish: Bool = true, file: String = #filePath, line: UInt = #line) {
+    func loadWebPage(_ url: String, waitForLoadToFinish: Bool = true) {
         let app = XCUIApplication()
         UIPasteboard.general.string = url
         app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField].press(forDuration: 2.0)
-        app.tables["Context Menu"].cells[AccessibilityIdentifiers.Photon.pasteAndGoAction].firstMatch.waitAndTap()
+        app.cells.buttons[AccessibilityIdentifiers.Photon.pasteAndGoAction].firstMatch.waitAndTap()
 
         if waitForLoadToFinish {
             let finishLoadingTimeout: TimeInterval = 30
             let progressIndicator = app.progressIndicators.element(boundBy: 0)
-            waitFor(progressIndicator,
-                    with: "exists != true",
-                    description: "Problem loading \(url)",
-                    timeout: finishLoadingTimeout,
-                    file: file,
-                    line: line)
+            mozWaitForElementToNotExist(progressIndicator, timeout: finishLoadingTimeout)
         }
     }
 
@@ -413,17 +481,146 @@ class BaseTestCase: XCTestCase {
         return false
     }
 
-    func waitUntilPageLoad() {
+    func iPhoneDuo() -> Bool {
+        return isIPhoneDuo()
+    }
+
+    /// - Parameter timeout: how long the loading indicator may stay up. Raise it for slow resources.
+    func waitUntilPageLoad(timeout: TimeInterval = 10) {
         let app = XCUIApplication()
         let progressIndicator = app.progressIndicators.element(boundBy: 0)
-        if progressIndicator.waitForExistence(timeout: 5) {
+        if progressIndicator.mozWaitForElementToExist(timeout: 5, failOnTimeout: false) {
             // Wait for the loading indicator to disappear
-            _ = progressIndicator.waitForNonExistence(timeout: 10)
+            mozWaitForElementToNotExist(progressIndicator, timeout: timeout, failOnTimeout: false)
         }
+    }
+
+    func waitUntilDownloadStarts() {
+        let app = XCUIApplication()
+        let progressIndicator = app.progressIndicators.element(boundBy: 0)
+        mozWaitForElementToExist(progressIndicator)
     }
 
     func waitForTabsButton() {
         mozWaitForElementToExist(app.buttons[AccessibilityIdentifiers.Toolbar.tabsButton])
+    }
+
+    /// Launches the app straight into a Settings screen by using a deeplink as the launch, which skips
+    /// the menu taps. A deeplink sent to an already running app costs more than the taps it replaces,
+    /// so this only pays off as the launch. Falls back to `app.launch()` and the menu on devices.
+    /// With `.general` the navigator ends at `SettingsScreen` and can route anywhere from there.
+    /// With `.theme` it ends at `DisplaySettings` with no route out: go back with
+    /// `SettingScreen.tapBackToSettings()`, then call `settingsRootReachedByDeeplink()`.
+    func launchIntoSettings(_ section: SettingsDeeplink = .general) {
+        guard launchesWithDeeplink else {
+            app.launch()
+            waitForTabsButton()
+            navigator.nowAt(NewTabScreen)
+            navigator.goto(section.screen)
+            return
+        }
+        launchWithDeeplink(.settings(section))
+        let settingScreen = SettingScreen(app: app)
+        switch section {
+        case .general:
+            settingScreen.waitForSettingsRoot(timeout: TIMEOUT_LONG)
+            settingsRootReachedByDeeplink()
+        case .theme:
+            settingScreen.waitForThemeOptions(timeout: TIMEOUT_LONG)
+            navigator.nowAt(DisplaySettings)
+        }
+    }
+
+    /// Tells the navigator that the Settings root on screen was opened by a deeplink, so that it
+    /// enters `SettingsScreen` with a back edge to the browser instead of being forced there with `nowAt`.
+    func settingsRootReachedByDeeplink() {
+        navigator.nowAt(SettingsDeeplinkEntry)
+        navigator.goto(SettingsScreen)
+    }
+
+    /// Launches the app with `url` already loaded through an `open-url` deeplink, instead of launching
+    /// and typing it. The URL opens in a new tab next to the start page, so there is one more regular
+    /// tab than when typing it. On devices it opens a new tab and types the URL, keeping that count.
+    func launchOpening(_ url: String, isPrivate: Bool = false) {
+        guard launchesWithDeeplink else {
+            app.launch()
+            waitForTabsButton()
+            navigator.nowAt(NewTabScreen)
+            if isPrivate {
+                navigator.toggleOn(userState.isPrivate, withAction: Action.ToggleExperimentPrivateMode)
+            }
+            navigator.performAction(Action.OpenNewTabFromTabTray)
+            navigator.openURL(url)
+            waitUntilPageLoad()
+            navigator.nowAt(BrowserTab)
+            return
+        }
+        launchWithDeeplink(.openURL(url, isPrivate: isPrivate))
+        waitUntilPageLoad()
+        userState.isPrivate = isPrivate
+        let browserScreen = BrowserScreen(app: app)
+        let host = expectedAddressBarHost(for: url)
+        // A fresh profile's content blocker reload can cancel the first navigation (#35933), so retry once.
+        // The retry types into the same tab, so tab counts stay what the deeplink left.
+        if !browserScreen.addressBarContains(host) {
+            navigator.nowAt(NewTabScreen)
+            navigator.openURL(url)
+            waitUntilPageLoad()
+        }
+        browserScreen.assertAddressBarContains(value: host)
+        navigator.nowAt(BrowserTab)
+    }
+
+    /// The host the address bar shows for `url`, which leaves out the scheme, the path and a leading "www.".
+    private func expectedAddressBarHost(for url: String) -> String {
+        let host = URL(string: withHTTPScheme(url))?.host ?? url
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// Launches the app straight into the Reading List panel through a deeplink, which skips the menu taps,
+    /// and waits for the empty panel that a cleared profile shows.
+    func launchIntoReadingList() {
+        guard launchesWithDeeplink else {
+            app.launch()
+            waitForTabsButton()
+            navigator.nowAt(NewTabScreen)
+            navigator.goto(LibraryPanel_ReadingList)
+            return
+        }
+        launchWithDeeplink(.homepanel(.readingList))
+        ReadingListScreen(app: app).waitForReadingListsPanel()
+        navigator.nowAt(LibraryPanel_ReadingList)
+    }
+
+    /// Deeplink launches are a simulator-only shortcut. On a real device iOS asks to confirm opening the app,
+    /// and the tests follow the taps a user would make, so the helpers above fall back to them there.
+    private var launchesWithDeeplink: Bool {
+        #if targetEnvironment(simulator)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// `deeplink` with the internal scheme of the build under test.
+    func deeplinkURL(_ deeplink: Deeplink) -> URL {
+        deeplink.url(scheme: currentScheme.internalURLScheme)
+    }
+
+    private func launchWithDeeplink(_ deeplink: Deeplink) {
+        // An app already launched by setUp would be relaunched by `app.open`, silently losing the time saving.
+        // The experiment plan activates the app on purpose before relaunching it, as `setUpApp()` does.
+        let runningStates: [XCUIApplication.State] = [.runningForeground, .runningBackground,
+                                                      .runningBackgroundSuspended]
+        if !isExperimentRun && runningStates.contains(app.state) {
+            XCTFail("The app is already running, so this deeplink launch relaunches it. " +
+                    "Make setUp skip its launch for this test with setUpAppWithoutLaunching().")
+        }
+        app.open(deeplinkURL(deeplink))
+    }
+
+    func waitForTabsButtonHittable(timeout: Double = TIMEOUT) {
+        mozWaitElementHittable(element: app.buttons[AccessibilityIdentifiers.Toolbar.tabsButton], timeout: timeout)
     }
 
     func unlockLoginsView() {
@@ -433,9 +630,24 @@ class BaseTestCase: XCTestCase {
         }
 
         let passcodeInput = springboard.otherElements.secureTextFields.firstMatch
-        mozWaitForElementToExist(passcodeInput)
-        passcodeInput.tapAndTypeText("foo\n")
-        mozWaitForElementToNotExist(passcodeInput)
+
+        // On CI the springboard device-passcode overlay is intermittently not presented — the
+        // authentication grace period may still be active (no prompt shown) — and when it is
+        // presented the first keystrokes are occasionally dropped, leaving the screen locked. Type
+        // the passcode and retry until the prompt is dismissed (the "unlocked" signal for every
+        // screen this guards); callers assert their own destination afterwards. First detection
+        // uses the long timeout because the prompt can be slow to present on CI.
+        guard mozWaitForElementToExist(passcodeInput, timeout: TIMEOUT_LONG, failOnTimeout: false) else {
+            return
+        }
+        var attempts = 3
+        repeat {
+            passcodeInput.tapAndTypeTextWhenFocused("foo\n")
+            if mozWaitForElementToNotExist(passcodeInput, timeout: TIMEOUT, failOnTimeout: false) {
+                return
+            }
+            attempts -= 1
+        } while passcodeInput.exists && attempts > 0
     }
 
     func scrollToElement(
@@ -497,7 +709,7 @@ class BaseTestCase: XCTestCase {
         app.buttons["Close"].tapIfExists()
         navigator.goto(SettingsScreen)
         navigator.goto(DisplaySettings)
-        if !app.navigationBars["Appearance"].waitForExistence(timeout: TIMEOUT) {
+        if !app.navigationBars["Appearance"].mozWaitForElementToExist(timeout: TIMEOUT, failOnTimeout: false) {
             navigator.goto(DisplaySettings)
         }
         mozWaitForElementToExist(app.navigationBars["Appearance"])
@@ -515,31 +727,49 @@ class BaseTestCase: XCTestCase {
         app.buttons[AccessibilityIdentifiers.Toolbar.addNewTabButton].waitAndTap()
         app.buttons["Cancel"].tapWithRetry()
         let urlBar = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
-        let pasteAction = app.tables.buttons[AccessibilityIdentifiers.Photon.pasteAction]
-        urlBar.waitAndTap()
-        urlBar.pressWithRetry(duration: 2.0, element: pasteAction)
-        mozWaitForElementToExist(app.tables["Context Menu"])
-        pasteAction.waitAndTap()
-        springboard.buttons["Allow Paste"].tapIfExists(timeout: 1.5)
+        // Focusing the bar puts it in editing mode, where Firefox's long press menu is disabled and
+        // iOS offers its own edit menu instead. A longer press starts a drag lift.
+        let editMenuPaste = app.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "label == %@ AND (elementType == %d OR elementType == %d)",
+                "Paste",
+                XCUIElement.ElementType.button.rawValue,
+                XCUIElement.ElementType.menuItem.rawValue
+            )
+        ).firstMatch
+        urlBar.pressWithRetry(duration: 0.8, element: editMenuPaste)
+        editMenuPaste.waitAndTap()
         mozWaitForElementToExist(urlBar)
-        mozWaitForValueContains(urlBar, value: url)
+        waitForPastedValue(in: urlBar, contains: url)
+    }
+
+    /// Waits for `element` to contain `url` after a paste, dismissing the "Allow Paste"
+    /// prompt whenever it shows, since a single check can miss its variable CI delay.
+    func waitForPastedValue(in element: XCUIElement, contains url: String, timeout: TimeInterval = TIMEOUT_LONG) {
+        let allowPaste = springboard.buttons["Allow Paste"]
+        let startTime = Date()
+        while true {
+            if allowPaste.exists { allowPaste.tap() }
+            if let value = element.value as? String, value.contains(url) { return }
+            if Date().timeIntervalSince(startTime) > timeout {
+                XCTFail("Timed out waiting for element \(element) to contain value \(url)")
+                return
+            }
+            usleep(10000)
+        }
     }
 
     func waitForElementsToExist(_ elements: [XCUIElement], timeout: TimeInterval = TIMEOUT, message: String? = nil) {
-        var elementsDict = [XCUIElement: String]()
+        let startTime = Date()
         for element in elements {
-            elementsDict[element] = "exists == true"
+            while !element.exists {
+                if Date().timeIntervalSince(startTime) > timeout {
+                    XCTFail(message ?? "Timed out waiting for elements to exist: \(elements)")
+                    return
+                }
+                usleep(10000)
+            }
         }
-        let expectations = elementsDict.map({
-                XCTNSPredicateExpectation(
-                    predicate: NSPredicate(
-                        format: $0.value
-                    ),
-                    object: $0.key
-                )
-            })
-        let result = XCTWaiter.wait(for: expectations, timeout: timeout)
-        if result == .timedOut { XCTFail(message ?? expectations.description) }
     }
 
     func dragAndDrop(dragElement: XCUIElement, dropOnElement: XCUIElement) {
@@ -638,200 +868,6 @@ extension BaseTestCase {
     }
 }
 
-extension XCUIElement {
-    func tap(force: Bool) {
-        // There appears to be a bug with tapping elements sometimes, despite them being on-screen
-        // and tappable, due to hittable being false.
-        // See: http://stackoverflow.com/a/33534187/1248491
-        if isHittable {
-            tap()
-        } else if force {
-            coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-    }
-
-    func tapIfExists(timeout: TimeInterval = 5.0) {
-        let existsPredicate = NSPredicate(format: "exists == true")
-        let expectation = XCTNSPredicateExpectation(predicate: existsPredicate, object: self)
-        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
-        if result == .completed {
-            self.tap()
-        }
-    }
-
-    /// Tap at @offsetPoint point in @self element view. This might not work for simulators lower than iPhone 14 Plus.
-    func tapAtPoint(_ offsetPoint: CGPoint) {
-        self.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            .withOffset(CGVector(dx: offsetPoint.x, dy: offsetPoint.y))
-            .tap()
-    }
-
-    /// Press at @offsetPoint point in @self element view
-    func pressAtPoint(_ offsetPoint: CGPoint, forDuration duration: TimeInterval) {
-        self.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            .withOffset(CGVector(dx: offsetPoint.x, dy: offsetPoint.y))
-            .press(forDuration: duration)
-    }
-
-    /// Tap on app screen at the central of the current element
-    func tapOnApp() {
-        coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    }
-
-    /// Check the position of one XCUIElement is on the left side of another XCUIElement
-    func isLeftOf(rightElement: XCUIElement) -> Bool {
-        return self.frame.origin.x < rightElement.frame.origin.x
-    }
-
-    /// Check the position of one XCUIElement is on the right side of another XCUIElement
-    func isRightOf(rightElement: XCUIElement) -> Bool {
-        return self.frame.origin.x > rightElement.frame.origin.x
-    }
-
-    /// Check the position of two XCUIElement objects on vertical line
-    /// - parameter element: XCUIElement
-    /// - distance: the max distance accepted between them
-    /// - return Bool: if the current object is above the given object
-    func isAbove(element: XCUIElement, maxDistanceBetween: CGFloat = 700) -> Bool {
-        let isAbove = self.frame.origin.y < element.frame.origin.y
-        let actualDistance = abs(self.frame.origin.y - element.frame.origin.y)
-        return isAbove && (actualDistance < maxDistanceBetween)
-    }
-
-    /// Check the position of two XCUIElement objects on vertical line
-    /// - parameter element: XCUIElement
-    /// - distance: the max distance accepted between them
-    /// - return Bool: if the current object is below the given object
-    func isBelow(element: XCUIElement, maxDistanceBetween: CGFloat = 700) -> Bool {
-        let isBelow = self.frame.origin.y > element.frame.origin.y
-        let actualDistance = abs(self.frame.origin.y - element.frame.origin.y)
-        return isBelow && (actualDistance < maxDistanceBetween)
-    }
-
-    fileprivate func getVisibleScreenFrame(app: XCUIElement = XCUIApplication()) -> CGRect {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        return springboard.frame
-    }
-
-    func isValidRectangle(_ rectangle: CGRect) -> Bool {
-        if !rectangle.isNull && rectangle != CGRect(x: 0, y: 0, width: 0, height: 0) {
-            // the intersection area should be >= 0
-            return rectangle.width * rectangle.height >= 0
-        }
-        return false
-    }
-
-    /// Returns true if @rectangleToBeIncluded area is partially included in @rectangleArea area.
-    func isPartiallyIncluded(rectangleArea: CGRect, rectangleToBeIncluded: CGRect) -> Bool {
-        let intersection = rectangleArea.intersection(rectangleToBeIncluded)
-        return isValidRectangle(intersection)
-    }
-
-    /// Check if the current UI element is fully or partially visible.
-    func isVisible(app: XCUIApplication = XCUIApplication()) -> Bool {
-        let visibleScreenFrame = getVisibleScreenFrame(app: app)
-        return self.exists && isPartiallyIncluded(rectangleArea: visibleScreenFrame, rectangleToBeIncluded: self.frame)
-    }
-    /// Waits for the UI element and then taps if it exists.
-    func waitAndTap(timeout: TimeInterval? = TIMEOUT) {
-        self.mozWaitForElementToExist(timeout: timeout)
-        self.tap()
-    }
-    /// Waits for the UI element and then taps and types the provided text if it exists.
-    func tapAndTypeText(_ text: String, timeout: TimeInterval? = TIMEOUT) {
-        self.mozWaitForElementToExist(timeout: timeout)
-        self.tap()
-        self.typeText(text)
-    }
-
-    func tapWithRetry() {
-        waitAndTap()
-        var nrOfTaps = 5
-        while self.isHittable && nrOfTaps > 0 {
-            tap(force: true)
-            nrOfTaps -= 1
-        }
-        if self.isHittable {
-            XCTFail("\(self) was not tapped")
-        }
-    }
-
-    func pressWithRetry(duration: TimeInterval, timeout: TimeInterval = TIMEOUT, element: XCUIElement) {
-        self.mozWaitForElementToExist(timeout: timeout)
-        self.press(forDuration: duration)
-        if element.waitForExistence(timeout: 1.0) {
-            return
-        }
-        var attempts = 5
-        while !element.exists && attempts > 0 {
-            self.press(forDuration: duration)
-            if element.waitForExistence(timeout: 1.0) {
-                return
-            }
-            attempts -= 1
-        }
-
-        if !element.exists {
-            XCTFail("\(element) is not visible after \(attempts) attempts")
-        }
-    }
-
-    func typeTextWithDelay(_ text: String, delay: TimeInterval) {
-        for character in text {
-            self.typeText(String(character))
-            Thread.sleep(forTimeInterval: delay)
-        }
-    }
-
-    // Swipe up a little less than half the element
-    func partialSwipeUp(distance: CGFloat = 0.5) {
-        let elementBounds = self.frame
-        let centerX = elementBounds.width/2
-        let centerY = elementBounds.height/2
-        // Start coordinate about from the center of the element, end coordinate at the top
-        let startCoordinate = coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            .withOffset(CGVector(dx: centerX, dy: centerY))
-        let endCoordinate = coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            .withOffset(CGVector(dx: centerX, dy: centerY - (elementBounds.size.height/2) * distance))
-        startCoordinate.press(forDuration: 0, thenDragTo: endCoordinate)
-    }
-
-    // Swipe down a little less than half the element
-    func partialSwipeDown(distance: CGFloat = 0.5) {
-        let elementBounds = self.frame
-        let centerX = elementBounds.width/2
-        let centerY = elementBounds.height/2
-        // Start coordinate about from the center of the element, end coordinate at the bottom
-        // Done rather than top to middle to avoid pulling down the notification bar
-        let startCoordinate = coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            .withOffset(CGVector(dx: centerX, dy: centerY))
-        let endCoordinate = coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            .withOffset(CGVector(dx: centerX, dy: centerY + (elementBounds.size.height/2) * distance))
-        startCoordinate.press(forDuration: 0, thenDragTo: endCoordinate)
-    }
-
-    func mozWaitForElementToExist(timeout: TimeInterval? = TIMEOUT) {
-        let startTime = Date()
-        guard exists else {
-            while !exists {
-                if let timeout = timeout, Date().timeIntervalSince(startTime) > timeout {
-                    XCTFail("Timed out waiting for element \(self) to exist in \(timeout) seconds")
-                    break
-                }
-                usleep(10000)
-            }
-            return
-        }
-    }
-
-    func mozWaitElementHittable(timeout: Double) {
-        let predicate = NSPredicate(format: "exists == true && hittable == true")
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: self)
-        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
-        XCTAssertEqual(result, .completed, "Element did not become hittable in time.")
-    }
-}
-
 extension XCUIElementQuery {
     func containingText(_ text: String) -> XCUIElementQuery {
         return matching(
@@ -873,8 +909,80 @@ extension BaseTestCase {
     }
 }
 
+/// Every deeplink the UI tests send to the app, as `<scheme>://<host>?<query>`. The hosts and paths mirror
+/// the app's `DeeplinkInput`, which the UI test target can't import.
+enum Deeplink {
+    /// `deep-link?url=/settings/<section>`
+    case settings(SettingsDeeplink)
+    /// `deep-link?url=/homepanel/<section>`
+    case homepanel(HomepanelDeeplink)
+    /// `open-url?private=<isPrivate>&url=<target>`. The app appends every query item that follows `url` to the
+    /// URL itself, so the target is fully percent-encoded and `private` goes first. `isPrivate: nil` leaves
+    /// `private` out, so the app reuses the last browsing mode.
+    case openURL(String, isPrivate: Bool?)
+    /// `glean?sendPing=<name>`: Glean debug option that submits the ping right away instead of waiting for
+    /// its regular schedule, e.g. the `events` ping that otherwise waits for 500 events or for backgrounding.
+    case gleanSendPing(GleanPingName)
+
+    func url(scheme: String) -> URL {
+        URL(string: "\(scheme)://\(hostAndQuery)")!
+    }
+
+    private var hostAndQuery: String {
+        switch self {
+        case .settings(let section):
+            return "deep-link?url=/settings/\(section.rawValue)"
+        case .homepanel(let section):
+            return "deep-link?url=/homepanel/\(section.rawValue)"
+        case .openURL(let target, let isPrivate):
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "&=?+#")
+            let webURL = withHTTPScheme(target)
+            let encodedTarget = webURL.addingPercentEncoding(withAllowedCharacters: allowed) ?? webURL
+            let privateItem = isPrivate.map { "private=\($0)&" } ?? ""
+            return "open-url?\(privateItem)url=\(encodedTarget)"
+        case .gleanSendPing(let ping):
+            return "glean?sendPing=\(ping.rawValue)"
+        }
+    }
+}
+
+/// Settings sections reachable through `deep-link?url=/settings/<rawValue>`. The app lowercases the path, so
+/// sections with a camelCase raw value in the app (`contentBlocker`, `creditCard`, `topSites`, `rateApp`)
+/// never match and must not be added here.
+enum SettingsDeeplink: String {
+    case general
+    case theme
+
+    var screen: String {
+        switch self {
+        case .general: return SettingsScreen
+        case .theme: return DisplaySettings
+        }
+    }
+}
+
+/// Library panels reachable through `deep-link?url=/homepanel/<rawValue>`.
+enum HomepanelDeeplink: String {
+    case readingList = "reading-list"
+}
+
+/// `url` with `http://` in front when it has no scheme, as typed test page addresses often don't.
+private func withHTTPScheme(_ url: String) -> String {
+    url.contains("://") ? url : "http://\(url)"
+}
+
 enum AppScheme {
     case fennec
     case firefox
     case firefoxBeta
+
+    /// Mirrors MOZ_INTERNAL_URL_SCHEME in each build's xcconfig.
+    var internalURLScheme: String {
+        switch self {
+        case .fennec: return "fennec"
+        case .firefox: return "firefox-internal"
+        case .firefoxBeta: return "firefox-beta"
+        }
+    }
 }

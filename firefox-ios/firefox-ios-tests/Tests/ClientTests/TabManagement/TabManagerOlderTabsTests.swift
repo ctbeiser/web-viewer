@@ -27,7 +27,26 @@ final class TabManagerOlderTabsTests: TabManagerTestsBase {
 
         tabManager.removeNormalTabsOlderThan(period: .oneWeek, currentDate: testDate)
 
-        XCTAssertEqual(tabManager.normalTabs.count, 0)
+        XCTAssertEqual(tabManager.normalTabs.count, 1)
+        XCTAssertTrue(tabManager.selectedTab?.isURLStartingPage == true)
+        XCTAssertFalse(tabs.contains { $0 === tabManager.selectedTab })
+    }
+
+    @MainActor
+    func testRemoveNormalTabsOlderThan_whenFreshTabClosed_thenAllOldTabsRemoved() {
+        let oldTabs = generateTabs(ofType: .normalOlder2Weeks, count: 5)
+        let tabManager = createSubject(tabs: oldTabs)
+
+        let freshTab = tabManager.addTab()
+        tabManager.selectTab(freshTab)
+
+        tabManager.removeTab(freshTab.tabUUID)
+
+        tabManager.removeNormalTabsOlderThan(period: .oneWeek, currentDate: testDate)
+
+        XCTAssertEqual(tabManager.normalTabs.count, 1)
+        XCTAssertTrue(tabManager.selectedTab?.isURLStartingPage == true)
+        XCTAssertFalse(oldTabs.contains { $0 === tabManager.selectedTab })
     }
 
     @MainActor
@@ -49,7 +68,9 @@ final class TabManagerOlderTabsTests: TabManagerTestsBase {
 
         tabManager.removeNormalTabsOlderThan(period: .oneDay, currentDate: testDate)
 
-        XCTAssertEqual(tabManager.normalTabs.count, 0)
+        XCTAssertEqual(tabManager.normalTabs.count, 1)
+        XCTAssertTrue(tabManager.selectedTab?.isURLStartingPage == true)
+        XCTAssertFalse(tabs.contains { $0 === tabManager.selectedTab })
     }
 
     @MainActor
@@ -82,7 +103,9 @@ final class TabManagerOlderTabsTests: TabManagerTestsBase {
 
         tabManager.removeNormalTabsOlderThan(period: .oneDay, currentDate: testDate)
 
-        XCTAssertEqual(tabManager.normalTabs.count, 0)
+        XCTAssertEqual(tabManager.normalTabs.count, 1)
+        XCTAssertTrue(tabManager.selectedTab?.isURLStartingPage == true)
+        XCTAssertFalse(tabs.contains { $0 === tabManager.selectedTab })
     }
 
     @MainActor
@@ -93,7 +116,9 @@ final class TabManagerOlderTabsTests: TabManagerTestsBase {
 
         tabManager.removeNormalTabsOlderThan(period: .oneWeek, currentDate: testDate)
 
-        XCTAssertEqual(tabManager.normalTabs.count, 0)
+        XCTAssertEqual(tabManager.normalTabs.count, 1)
+        XCTAssertTrue(tabManager.selectedTab?.isURLStartingPage == true)
+        XCTAssertFalse(tabs.contains { $0 === tabManager.selectedTab })
     }
 
     @MainActor

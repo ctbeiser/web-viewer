@@ -30,8 +30,8 @@ class SceneCoordinator: BaseCoordinator,
         // The logic is handled by `reserveNextAvailableWindowUUID`, but this is the point at which a window's UUID
         // is set; this same UUID will be injected throughout several of the window's related components
         // such as its TabManager instance, which also has the window UUID property as a convenience.
-        let isIpad = (UIDevice.current.userInterfaceIdiom == .pad)
-        let reserved = windowManager.reserveNextAvailableWindowUUID(isIpad: isIpad)
+        let supportsMultipleWindows = UIApplication.shared.supportsMultipleScenes
+        let reserved = windowManager.reserveNextAvailableWindowUUID(supportsMultipleWindows: supportsMultipleWindows)
         self.reservedWindowUUID = reserved
         self.window = sceneSetupHelper.configureWindowFor(scene,
                                                           windowUUID: reserved.uuid,
@@ -54,16 +54,16 @@ class SceneCoordinator: BaseCoordinator,
         router.setRootViewController(sceneContainer, hideBar: true)
 
         let launchScreenVC: UIViewController
-        if introManager.isModernOnboardingEnabled && introManager.shouldShowIntroScreen {
-            // Show modern launch screen only for first-time users when modern onboarding is enabled
+        if introManager.shouldShowIntroScreen {
+            // Show the launch screen for first-time users
             let onboardingKitVariant = introManager.onboardingKitVariant
-            launchScreenVC = ModernLaunchScreenViewController(
+            launchScreenVC = OnboardingLaunchScreenViewController(
                 windowUUID: windowUUID,
                 coordinator: self,
                 variant: onboardingKitVariant
             )
         } else {
-            // Use legacy launch screen for returning users or when modern onboarding is disabled
+            // Use the standard launch screen for returning users
             launchScreenVC = LaunchScreenViewController(windowUUID: windowUUID, coordinator: self)
         }
         launchScreenViewController = launchScreenVC
@@ -90,14 +90,12 @@ class SceneCoordinator: BaseCoordinator,
 
     private func canShowIntroOnboarding() -> Bool {
         let launchType = LaunchType.intro(manager: introManager)
-        let isIphone = UIDevice.current.userInterfaceIdiom == .phone
-        return launchType.canLaunch(fromType: .SceneCoordinator, isIphone: isIphone)
+        return launchType.canLaunch(fromType: .SceneCoordinator)
     }
 
     private func showIntroOnboardingIfNeeded() {
         let launchType = LaunchType.intro(manager: introManager)
-        let isIphone = UIDevice.current.userInterfaceIdiom == .phone
-        if launchType.canLaunch(fromType: .SceneCoordinator, isIphone: isIphone) {
+        if launchType.canLaunch(fromType: .SceneCoordinator) {
             startLaunch(with: launchType)
         }
     }
@@ -105,8 +103,7 @@ class SceneCoordinator: BaseCoordinator,
     // MARK: - LaunchFinishedLoadingDelegate
 
     func launchWith(launchType: LaunchType) {
-        let isIphone = UIDevice.current.userInterfaceIdiom == .phone
-        guard launchType.canLaunch(fromType: .SceneCoordinator, isIphone: isIphone) else {
+        guard launchType.canLaunch(fromType: .SceneCoordinator) else {
             startBrowser(with: launchType)
             return
         }
@@ -149,6 +146,7 @@ class SceneCoordinator: BaseCoordinator,
 
         let windowInfo = AppWindowInfo(tabManager: tabManager, sceneCoordinator: self)
         windowManager.newBrowserWindowConfigured(windowInfo, uuid: windowUUID)
+        MergeWindowsQuickActionController().update()
 
         add(child: browserCoordinator)
         browserCoordinator.start(with: launchType)
@@ -164,7 +162,7 @@ class SceneCoordinator: BaseCoordinator,
         remove(child: coordinator)
         // TODO: FXIOS-13434 Refactor the `LaunchScreenViewModel` to enhance the presentation logic
         // This workaround is needed since .overFullScreen presentation doesn't call UIViewController lifecycle methods.
-        guard let launchScreenViewController = launchScreenViewController as? ModernLaunchScreenViewController else {
+        guard let launchScreenViewController = launchScreenViewController as? OnboardingLaunchScreenViewController else {
             return
         }
         launchScreenViewController.loadNextLaunchType()

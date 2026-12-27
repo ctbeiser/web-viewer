@@ -17,7 +17,7 @@ class GleanPlumbContextProvider {
         case signedInFxaAccount = "is_fxa_signed_in"
     }
 
-    struct Constant {
+    enum Constant {
         static let activityReferencePeriod = UInt64(60 * 60 * 48 * 1000) // 48 hours in milliseconds
         static let inactivityPeriod = UInt64(60 * 60 * 24 * 1000) // 24 hours in milliseconds
     }
@@ -69,8 +69,7 @@ class GleanPlumbContextProvider {
     }
 
     private var allowedTipsNotifications: Bool {
-        let userPreference = userDefaults.bool(forKey: PrefsKeys.Notifications.TipsAndFeaturesNotifications)
-        return userPreference
+        return userDefaults.bool(forKey: PrefsKeys.Notifications.TipsAndFeaturesNotifications)
     }
 
     /// JEXLs are more accurately evaluated when given certain details about the app on device.

@@ -25,7 +25,7 @@
 
 set -euo pipefail
 
-GLEAN_PARSER_VERSION=18.0
+GLEAN_PARSER_VERSION=22.0
 
 # CMDNAME is used in the usage text below.
 # shellcheck disable=SC2034
@@ -224,7 +224,7 @@ fi
 
 VENVDIR="${SOURCE_ROOT}/.venv"
 
-[ -x "${VENVDIR}/bin/python" ] || python3 -m venv "${VENVDIR}"
+[ -x "${VENVDIR}/bin/python" ] || python3 -m venv --clear "${VENVDIR}"
 ensure_python_package "glean_parser" "$GLEAN_PARSER_VERSION" "glean_parser~=$GLEAN_PARSER_VERSION"
 
 # Run the glinter

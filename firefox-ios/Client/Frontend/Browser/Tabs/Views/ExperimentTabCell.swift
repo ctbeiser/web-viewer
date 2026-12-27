@@ -10,7 +10,7 @@ import SiteImageView
 
 /// Tab cell used in the tab tray under the .tabTrayUIExperiments Nimbus experiment
 final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCell {
-    struct UX {
+    enum UX {
         static let selectedBorderWidth: CGFloat = 3.0
         static let unselectedBorderWidth: CGFloat = 1
         static let zeroBorderWidth: CGFloat = 0
@@ -48,23 +48,16 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
         view.clipsToBounds = false
     }
 
-    private lazy var screenshotViewPhone: UIImageView = .build { view in
-        view.contentMode = .scaleAspectFill
-        view.layer.cornerRadius = UX.cornerRadius
-        view.clipsToBounds = true
-        view.isAccessibilityElement = false
-        view.accessibilityElementsHidden = true
-    }
-
-    private lazy var screenshotViewPad: TabCellCustomImage = .build { view in
+    private lazy var screenshotView: TabCellCustomImage = .build { view in
         view.layer.cornerRadius = UX.cornerRadius
         view.isAccessibilityElement = false
         view.accessibilityElementsHidden = true
     }
 
-    private var screenshotView: UIImageView {
-        let isPad = UIDevice.current.userInterfaceIdiom == .pad
-        return isPad ? screenshotViewPad : screenshotViewPhone
+    /// Syncs the screenshot between the tab preview and the tab cell when opening the tab tray
+    func syncScreenshotForAnimation(_ image: UIImage?) {
+        guard let image, screenshotView.image != nil else { return }
+        screenshotView.image = image
     }
 
     /// Invisible button without corner radius to ensure the button has the required hitbox size
@@ -84,6 +77,9 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
     }
 
     private var borderLayer = CAShapeLayer()
+    /// Created the first time the tray selects tabs, which only happens with Tab Groups.
+    private var selectionIndicator: TabSelectionIndicatorView?
+    private var selectionRingColor: UIColor?
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -103,13 +99,11 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
         redrawExternalBorder()
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
         // Defers redraw via Task so the border updates after the rotation animation completes.
         guard isSelectedTab,
-              previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass
-              || previousTraitCollection?.verticalSizeClass != traitCollection.verticalSizeClass
+              previousTraitCollection.horizontalSizeClass != traitCollection.horizontalSizeClass
+              || previousTraitCollection.verticalSizeClass != traitCollection.verticalSizeClass
         else { return }
 
         Task {
@@ -124,6 +118,10 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        let traits: [UITrait] = [UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         animator = SwipeAnimator(animatingView: self)
         closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
 
@@ -193,7 +191,7 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
 
     func applyTheme(theme: Theme) {
         backgroundHolder.backgroundColor = theme.colors.layer1
-        closeButtonImageOverlay.tintColor = theme.colors.textOnDark
+        closeButtonImageOverlay.tintColor = theme.isNova ? theme.colors.iconOnColor : theme.colors.textOnDark
         screenshotView.backgroundColor = theme.colors.layer1
         smallFaviconView.tintColor = theme.colors.textPrimary
         setupShadow(theme: theme)
@@ -242,6 +240,10 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
         } else if let tabScreenshot = tabModel.screenshot {
             // Use Tab screenshot when available
             screenshotView.image = tabScreenshot
+        } else if tabModel.hasScreenshotOnDisk {
+            // A screenshot exists on disk and is being loaded asynchronously. Keep the cell blank
+            // until it arrives to avoid a brief favicon-to-screenshot flash after tab restoration.
+            screenshotView.image = nil
         } else {
             // Favicon or letter image when tab screenshot isn't available
             smallFaviconView.isHidden = false
@@ -292,6 +294,19 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
         view.layer.addSublayer(borderLayer)
     }
 
+    private func gradientBorderImage(size: CGSize, colors: [CGColor]) -> UIImage {
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { context in
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                            colors: colors as CFArray,
+                                            locations: nil) else { return }
+            context.cgContext.drawLinearGradient(gradient,
+                                                 start: .zero,
+                                                 end: CGPoint(x: size.width, y: size.height),
+                                                 options: [])
+        }
+    }
+
     private func redrawExternalBorder() {
         let width = borderLayer.lineWidth
         let borderRect = backgroundHolder.bounds.insetBy(dx: -width / 3, dy: -width / 3)
@@ -309,11 +324,19 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
     }
 
     func setSelectedState(isPrivate: Bool, theme: Theme) {
+        defer { applySelectionRing() }
         // We are using a non-CALayer borderWidth for unselected cells for reduced graphics processing
         // we zero that value here when we are in the selected state to assign the CAShapeLayer
         backgroundHolder.layer.borderWidth = UX.zeroBorderWidth
-        let borderColor = isPrivate ? theme.colors.borderAccentPrivate : theme.colors.borderAccent
 
+        if theme.isNova {
+            let gradientColor = UIColor(patternImage: gradientBorderImage(size: backgroundHolder.bounds.size,
+                                                                          colors: theme.colors.gradientAccent.cgColors))
+            addExternalBorder(to: backgroundHolder, color: gradientColor, width: UX.selectedBorderWidth)
+            return
+        }
+
+        let borderColor = isPrivate ? theme.colors.borderAccentPrivate : theme.colors.borderAccent
         addExternalBorder(to: backgroundHolder, color: borderColor, width: UX.selectedBorderWidth)
     }
 
@@ -321,6 +344,41 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
         removeExternalBorder(from: backgroundHolder)
         backgroundHolder.layer.borderColor = theme.colors.borderPrimary.cgColor
         backgroundHolder.layer.borderWidth = UX.unselectedBorderWidth
+        applySelectionRing()
+    }
+
+    private func applySelectionRing() {
+        guard let selectionRingColor else { return }
+        backgroundHolder.layer.borderColor = selectionRingColor.cgColor
+        backgroundHolder.layer.borderWidth = UX.selectedBorderWidth
+    }
+
+    func setTabSelectionMode(_ isSelectingTabs: Bool,
+                             isSelected: Bool = false,
+                             style: TabSelectionStyle? = nil,
+                             theme: Theme?) {
+        let wasSelectingTabs = selectionIndicator?.isHidden == false
+        if isSelectingTabs, selectionIndicator == nil {
+            let indicator = TabSelectionIndicatorView()
+            indicator.pin(to: self)
+            selectionIndicator = indicator
+        }
+        selectionRingColor = isSelectingTabs && isSelected ? style?.ringColor : nil
+        selectionIndicator?.isHidden = !isSelectingTabs
+        if let style { selectionIndicator?.configure(isSelected: isSelected, style: style) }
+        if isSelectingTabs || wasSelectingTabs {
+            self.isSelected = isSelectingTabs && isSelected
+            if self.isSelected {
+                accessibilityTraits.insert(.selected)
+            } else {
+                accessibilityTraits.remove(.selected)
+            }
+        }
+        closeButton.isHidden = isSelectingTabs
+        closeButtonBlurView.isHidden = isSelectingTabs
+        closeButtonImageOverlay.isHidden = isSelectingTabs
+        guard let theme else { return }
+        updateUIForSelectedState(isSelectedTab, isPrivate: tabModel?.isPrivate ?? false, theme: theme)
     }
 
     // MARK: - UICollectionViewCell
@@ -333,6 +391,9 @@ final class ExperimentTabCell: UICollectionViewCell, ThemeApplicable, ReusableCe
         screenshotView.image = nil
         smallFaviconView.isHidden = true
         removeExternalBorder(from: backgroundHolder)
+        selectionRingColor = nil
+        selectionIndicator?.isHidden = true
+        accessibilityTraits.remove(.selected)
         layer.shadowOffset = .zero
         layer.shadowPath = nil
         layer.shadowOpacity = 0

@@ -11,6 +11,11 @@ protocol TabScrollHandlerProtocol: AnyObject {
     var tabProvider: TabProviderProtocol? { get set }
     var contentOffset: CGPoint { get }
 
+    /// `true` only when the toolbar is fully expanded and settled, `false` while collapsed
+    /// or mid-transition from a user scroll gesture. Callers that want to restore the address
+    /// bar (keyboard dismissal) should check this value since a scroll gesture may still be resolving.
+    var isToolbarFullyExpanded: Bool { get }
+
     func showToolbars(animated: Bool)
     func hideToolbars(animated: Bool)
     func configureRefreshControl()
@@ -33,9 +38,11 @@ final class TabScrollHandler: NSObject,
         func showToolbar()
         @MainActor
         func hideToolbar()
+        @MainActor
+        var isKeyboardShowingWithBottomAddressBar: Bool { get }
     }
 
-    private struct UX {
+    private enum UX {
         static let abruptScrollEventOffset: CGFloat = 200
         static let minimumScrollThreshold: CGFloat = 20
     }
@@ -72,7 +79,6 @@ final class TabScrollHandler: NSObject,
             // FXIOS-9781 This could result in scrolling not closing the toolbar
             assert(scrollView != nil, "Can't set the scrollView delegate if the webView.scrollView is nil")
             scrollView?.delegate = self
-            scrollView?.keyboardDismissMode = .onDrag
             configureRefreshControl()
             tabProvider?.onLoadingStateChanged = { [weak self] in
                 self?.handleOnTabContentLoading()
@@ -85,6 +91,7 @@ final class TabScrollHandler: NSObject,
     private var scrollDirection: ScrollDirection = .down
     var toolbarDisplayState = ToolbarDisplayState()
     var lastValidState: ToolbarDisplayState = .expanded
+    var isToolbarFullyExpanded: Bool { toolbarDisplayState.isExpanded }
     private var isStatusBarScrollToTop = false
     var didTapChangePreventScrollToTop = false
 
@@ -106,16 +113,17 @@ final class TabScrollHandler: NSObject,
         return windowUUID
     }
 
-    /// Returns true when the scrollview contentSize height is bigger than device height plus delta
-    /// and voice over is turned off
+    /// Returns true when the scrollview contentSize height is bigger than viewport height plus delta
+    /// and voice over is turned off and, with a bottom address bar, the keyboard is hidden
     var shouldUpdateUIWhenScrolling: Bool {
         let voiceOverOff = !UIAccessibility.isVoiceOverRunning
-        return hasScrollableContent && voiceOverOff
+        let isKeyboardShowingWithBottomAddressBar = delegate?.isKeyboardShowingWithBottomAddressBar ?? false
+        return hasScrollableContent && voiceOverOff && !isKeyboardShowingWithBottomAddressBar
     }
 
     // If scrollview contentSize is bigger than scrollview height scroll is enabled
     var hasScrollableContent: Bool {
-        return (UIScreen.main.bounds.size.height + 2 * UIConstants.ToolbarHeight) <
+        return (scrollViewHeight + 2 * UIConstants.ToolbarHeight) <
             contentSize.height
     }
 
@@ -320,8 +328,7 @@ final class TabScrollHandler: NSObject,
                                          delta: CGFloat) -> Bool {
         guard shouldUpdateUIWhenScrolling else { return false }
 
-        let isSignificantScroll = abs(delta) > UX.minimumScrollThreshold
-        return isSignificantScroll
+        return abs(delta) > UX.minimumScrollThreshold
     }
 
     private func reload() {
@@ -343,9 +350,7 @@ final class TabScrollHandler: NSObject,
     /// 1. If the content is scrollable (taller than the view).
     /// 2. The user has scrolled to (or beyond) the bottom.
     private func scrollReachBottom() -> Bool {
-        let isMaxContentOffset = contentOffset.y > (contentSize.height - scrollViewHeight)
-
-        return isMaxContentOffset
+        return contentOffset.y > (contentSize.height - scrollViewHeight)
     }
 
     /// Updates the display state of the toolbar based on the scroll positions of various UI components.

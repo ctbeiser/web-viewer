@@ -4,6 +4,12 @@
 
 import XCTest
 
+/// The button the user can place in the middle of the navigation toolbar, from Settings → Toolbar.
+enum NavigationToolbarMiddleButton {
+    case home
+    case newTab
+}
+
 @MainActor
 final class SettingScreen {
     private let app: XCUIApplication
@@ -23,11 +29,23 @@ final class SettingScreen {
     private var translationCell: XCUIElement { sel.TRANSLATION_CELL_TITLE.element(in: app) }
     private var toolbarCell: XCUIElement { sel.TOOLBAR_CELL.element(in: app) }
     private var bottomToolbarButton: XCUIElement { sel.BOTTOM_TOOLBAR_BUTTON.element(in: app) }
+    private var topToolbarButton: XCUIElement { sel.TOP_TOOLBAR_BUTTON.element(in: app) }
+    private var summarizeCell: XCUIElement { sel.SUMMARIZE_CELL.element(in: app) }
+    private var quickAnswersCell: XCUIElement { sel.QUICK_ANSWERS_CELL.element(in: app) }
 
     func closeSettingsWithDoneButton() {
         let doneButton = sel.DONE_BUTTON.element(in: app)
+        BaseTestCase().scrollToElement(doneButton, swipe: "down")
         BaseTestCase().mozWaitElementHittable(element: doneButton, timeout: TIMEOUT)
         doneButton.waitAndTap()
+    }
+
+    /// Asserts the native settings table renders with the light app theme, judged by its average luminance.
+    func assertSettingsTableIsLight(timeout: TimeInterval = TIMEOUT) {
+        let table = sel.MAIN_SETTINGS_TABLE.element(in: app)
+        BaseTestCase().mozWaitForElementToExist(table, timeout: timeout)
+        let isLight = table.waitForLuminance(timeout: timeout) { $0 > 0.65 }
+        XCTAssertTrue(isLight, "The app theme should stay light, settings luminance: \(table.averageLuminance())")
     }
 
     func rotateDevice(to orientation: UIDeviceOrientation) {
@@ -66,6 +84,15 @@ final class SettingScreen {
         okButton.waitAndTap()
     }
 
+    /// From the Settings root, opens Data Management and then Website Data.
+    func openWebsiteData() {
+        let settingsTable = sel.SETTINGS_TABLE.element(in: app)
+        let dataManagementCell = settingsTable.cells[sel.CLEAR_DATA_CELL.value]
+        BaseTestCase().scrollToElement(dataManagementCell, swipeableElement: settingsTable)
+        dataManagementCell.waitAndTap()
+        sel.WEBSITE_DATA_CELL.element(in: app).waitAndTap()
+    }
+
     func tryTapClearPrivateDataButton() {
         clearDataCell.waitAndTap()
     }
@@ -84,6 +111,16 @@ final class SettingScreen {
         newTab.swipeUp()
     }
 
+    func waitForSettingsRoot(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToExist(sel.SETTINGS_TITLE.element(in: app), timeout: timeout)
+    }
+
+    /// Waits on the theme buttons rather than the "Appearance" title: Appearance opened through
+    /// a deeplink has no navigation title.
+    func waitForThemeOptions(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToExist(sel.DARK_THEME_BUTTON.element(in: app), timeout: timeout)
+    }
+
     func waitForBrowsingLinksSection() {
         let browsingSection = sel.BROWSING_LINKS_SECTION.element(in: app)
         BaseTestCase().mozWaitForElementToExist(browsingSection)
@@ -94,6 +131,17 @@ final class SettingScreen {
 
         let value = toggle.value as? String
         XCTAssertEqual(value, "1", "Expected 'Block Pop-Ups' switch to be ON (value = 1), but got \(String(describing: value))")
+    }
+
+    /// Checks the Send Technical Data and Send Crash Reports switches, near the bottom of Settings, are on.
+    func assertDataCollectionSwitchesAreOn() {
+        for (selector, name) in [(sel.SEND_TECHNICAL_DATA_SWITCH, "Send Technical Data"),
+                                 (sel.SEND_CRASH_REPORTS_SWITCH, "Send Crash Reports")] {
+            let toggle = selector.element(in: app)
+            BaseTestCase().scrollToElement(toggle)
+            BaseTestCase().mozWaitForElementToExist(toggle)
+            XCTAssertEqual(toggle.value as? String, "1", "Expected the '\(name)' switch to be ON")
+        }
     }
 
     func tapOnBlockPopupsSwitch() {
@@ -151,6 +199,10 @@ final class SettingScreen {
         BaseTestCase().mozWaitForElementToExist(table)
     }
 
+    func assertSettingsScreenDismissed(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToNotExist(sel.MAIN_SETTINGS_TABLE.element(in: app), timeout: timeout)
+    }
+
     func assertLayout() {
         let title = sel.SETTINGS_TITLE.element(in: app)
         let done = sel.DONE_BUTTON.element(in: app)
@@ -169,8 +221,13 @@ final class SettingScreen {
         // Toolbar check only on iPhone
         if !BaseTestCase().iPad() {
             let toolbar = sel.TOOLBAR_CELL.element(in: app)
+            let doneButton = sel.DONE_BUTTON.element(in: app)
             BaseTestCase().mozWaitForElementToExist(toolbar)
+            BaseTestCase().scrollToElement(toolbar)
             XCTAssertTrue(toolbar.isVisible())
+
+            // Ensure we start from the very top
+            BaseTestCase().scrollToElement(doneButton, swipe: "down")
         }
 
         // Iterate over all expected cells
@@ -188,6 +245,14 @@ final class SettingScreen {
         cell.waitAndTap()
     }
 
+    func openHomepageSettings() {
+        sel.HOMEPAGE_CELL.element(in: app).waitAndTap()
+    }
+
+    func openNotificationsSettings() {
+        sel.NOTIFICATIONS_CELL.element(in: app).waitAndTap()
+    }
+
     func navigateToToolbarSettings() {
         BaseTestCase().mozWaitForElementToExist(toolbarCell)
         toolbarCell.waitAndTap()
@@ -198,10 +263,48 @@ final class SettingScreen {
         bottomToolbarButton.waitAndTap()
     }
 
+    func selectTopToolbar() {
+        BaseTestCase().mozWaitForElementToExist(topToolbarButton)
+        topToolbarButton.waitAndTap()
+    }
+
+    /// From the Settings root, places the address bar at the top or the bottom, then closes Settings.
+    func setAddressBarPosition(atTop: Bool) {
+        navigateToToolbarSettings()
+        if atTop {
+            selectTopToolbar()
+        } else {
+            selectBottomToolbar()
+        }
+        tapBackToSettings()
+        closeSettingsWithDoneButton()
+    }
+
+    /// Picks which button sits in the middle of the navigation toolbar. The Home option is what makes
+    /// the custom homepage URL reachable, as the default New Tab button ignores it.
+    func selectNavigationToolbarMiddleButton(_ button: NavigationToolbarMiddleButton) {
+        let option = switch button {
+        case .home: sel.NAVIGATION_TOOLBAR_HOME_BUTTON.element(in: app)
+        case .newTab: sel.NAVIGATION_TOOLBAR_NEW_TAB_BUTTON.element(in: app)
+        }
+        BaseTestCase().mozWaitForElementToExist(option)
+        option.waitAndTap()
+        BaseTestCase().mozWaitForValueContains(option, value: "1")
+    }
+
     func navigateToDisplaySettings() {
         let cell = sel.DISPLAY_THEME_CELL.element(in: app)
         BaseTestCase().mozWaitForElementToExist(cell)
         cell.waitAndTap()
+    }
+
+    func assertAppearanceScreenIsShown() {
+        let navBar = sel.APPEARANCE_NAVIGATION_BAR.element(in: app)
+        BaseTestCase().mozWaitForElementToExist(navBar)
+    }
+
+    func assertDarkModeToggleExists(timeout: TimeInterval = TIMEOUT) {
+        BaseTestCase().mozWaitForElementToExist(sel.DARK_MODE_TOGGLE.element(in: app), timeout: timeout)
     }
 
     func assertAutomaticThemeSelected(_ selected: Bool = true) {
@@ -210,6 +313,7 @@ final class SettingScreen {
         let value = button.value as? String
         let expected = selected ? "1" : "0"
         XCTAssertEqual(value, expected, "Expected 'Automatic Theme' button selected=\(selected), but got \(String(describing: value))")
+        XCTAssertEqual(button.isSelected, selected, "Expected 'Automatic Theme' button isSelected=\(selected)")
     }
 
     func assertLightThemeSelected(_ selected: Bool = true) {
@@ -218,6 +322,7 @@ final class SettingScreen {
         let value = button.value as? String
         let expected = selected ? "1" : "0"
         XCTAssertEqual(value, expected, "Expected 'Light Theme' button selected=\(selected), but got \(String(describing: value))")
+        XCTAssertEqual(button.isSelected, selected, "Expected 'Light Theme' button isSelected=\(selected)")
     }
 
     func assertDarkThemeSelected(_ selected: Bool = true) {
@@ -226,6 +331,7 @@ final class SettingScreen {
         let value = button.value as? String
         let expected = selected ? "1" : "0"
         XCTAssertEqual(value, expected, "Expected 'Dark Theme' button selected=\(selected), but got \(String(describing: value))")
+        XCTAssertEqual(button.isSelected, selected, "Expected 'Dark Theme' button isSelected=\(selected)")
     }
 
     func selectDarkTheme() {
@@ -248,10 +354,14 @@ final class SettingScreen {
 
     func tapBackToSettings() {
         guard !app.navigationBars["Settings"].exists else { return }
-        let backButton = app.navigationBars.element(boundBy: 0).buttons.element(boundBy: 0)
+        // On iPhone Duo the back button lives in a toolbar, not the navigation bar.
+        let backButton = BaseTestCase().iPhoneDuo()
+            ? app.buttons["BackButton"].firstMatch
+            : app.navigationBars.element(boundBy: 0).buttons.element(boundBy: 0)
         BaseTestCase().mozWaitElementHittable(element: backButton, timeout: TIMEOUT)
         backButton.tap()
         BaseTestCase().mozWaitForElementToExist(app.navigationBars["Settings"])
+        BaseTestCase().mozWaitForElementToExist(app.buttons["Done"])
     }
 
     func navigateToAutofillPasswordSettings() {
@@ -288,28 +398,52 @@ final class SettingScreen {
         translationCell.waitAndTap()
     }
 
+    func openAIControlsSettings() {
+        let cell = app.tables.cells[AccessibilityIdentifiers.Settings.AIControls.title]
+        BaseTestCase().scrollToElement(cell)
+        cell.waitAndTap()
+    }
+
+    func assertSummarizeSettingsIsInGeneralSection(timeout: TimeInterval = TIMEOUT) {
+        assertCellIsInGeneralSection(sel.SUMMARIZE_CELL, timeout: timeout)
+    }
+
+    /// Asserts the Quick Answers row is under the General header and shows "On" or "Off" on its right.
+    func assertQuickAnswersSettingsIsInGeneralSection(isOn: Bool, timeout: TimeInterval = TIMEOUT) {
+        assertCellIsInGeneralSection(sel.QUICK_ANSWERS_CELL, timeout: timeout)
+        let status: String = isOn ? .QuickAnswers.Settings.StatusOn : .QuickAnswers.Settings.StatusOff
+        BaseTestCase().mozWaitForElementToExist(sel.quickAnswersCellStatus(status).element(in: app))
+    }
+
+    func openQuickAnswersSettings() {
+        BaseTestCase().scrollToElement(quickAnswersCell)
+        quickAnswersCell.waitAndTap()
+    }
+
+    private func assertCellIsInGeneralSection(_ cellSelector: Selector, timeout: TimeInterval) {
+        let cell = cellSelector.element(in: app)
+        let header = sel.GENERAL_SECTION_HEADER.element(in: app)
+        BaseTestCase().mozWaitForElementToExist(sel.SETTINGS_TABLE.element(in: app))
+        BaseTestCase().mozWaitForElementToExist(cell)
+        BaseTestCase().mozWaitForElementToExist(header)
+
+        // Each frame comes from its own snapshot, so poll until the table stops moving after launch
+        let isBelowHeader = NSPredicate { _, _ in cell.isBelow(element: header) }
+        let expectation = XCTNSPredicateExpectation(predicate: isBelowHeader, object: nil)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation], timeout: timeout),
+            .completed,
+            "'\(cellSelector.description)' (\(cell.frame)) is not below the General header (\(header.frame))"
+        )
+    }
+
+    func openSummarizeSettings() {
+        BaseTestCase().scrollToElement(summarizeCell)
+        summarizeCell.waitAndTap()
+    }
+
     func assertTranslationSettingsDoesNotExist() {
         BaseTestCase().mozWaitForElementToNotExist(translationCell)
-    }
-
-    func assertSendTechicalDataIsOn() {
-        let toggle = sel.SEND_DATA_CELL.element(in: app)
-        BaseTestCase().mozWaitForElementToExist(toggle)
-
-        let value = toggle.value as? String
-        XCTAssertEqual(value,
-                       "1",
-                       "Expected 'Technical Data' switch to be ON (value = 1), but got \(String(describing: value))")
-    }
-
-    func assertSendCrashReportsIsOn() {
-        let toggle = sel.SEND_CRASH_REPORTS_CELL.element(in: app)
-        BaseTestCase().mozWaitForElementToExist(toggle)
-
-        let value = toggle.value as? String
-        XCTAssertEqual(value,
-                       "1",
-                       "Expected 'Crash reports' switch to be ON (value = 1), but got \(String(describing: value))")
     }
 
     private var closePrivateTabsSwitch: XCUIElement {
@@ -319,21 +453,44 @@ final class SettingScreen {
     }
 
     func disableClosePrivateTabs() {
-        let switchElement = closePrivateTabsSwitch
-        BaseTestCase().mozWaitForElementToExist(switchElement)
-        BaseTestCase().scrollToElement(switchElement)
-        if switchElement.value as? String == "1" {
-            switchElement.waitAndTap()
-        }
+        setClosePrivateTabs(on: false)
     }
 
     func enableClosePrivateTabs() {
-        let switchElement = closePrivateTabsSwitch
+        setClosePrivateTabs(on: true)
+    }
+
+    private func setClosePrivateTabs(on: Bool) {
+        setSwitch(closePrivateTabsSwitch, on: on, name: "Close Private Tabs")
+    }
+
+    /// Turns on Block Ads from the Browsing settings page.
+    func enableAdBlocker() {
+        setSwitch(sel.AD_BLOCKER_SWITCH.element(in: app), on: true, name: "Ad Blocker")
+    }
+
+    /// XCUITest can retry a tap that already registered, which toggles the switch straight back, so
+    /// the value is re-checked and corrected rather than toggled once.
+    private func setSwitch(_ switchElement: XCUIElement, on: Bool, name: String, attempts: Int = 3) {
+        let expected = on ? "1" : "0"
         BaseTestCase().mozWaitForElementToExist(switchElement)
         BaseTestCase().scrollToElement(switchElement)
-        if switchElement.value as? String == "0" {
+        for _ in 0..<attempts {
+            if switchElement.value as? String == expected { break }
             switchElement.waitAndTap()
+            _ = switchValueSettles(switchElement, to: expected)
         }
+        XCTAssertTrue(switchValueSettles(switchElement, to: expected),
+                      "The \(name) switch did not settle on \(expected)")
+    }
+
+    private func switchValueSettles(_ element: XCUIElement, to expected: String, timeout: TimeInterval = 2) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.value as? String == expected { return true }
+            usleep(10000)
+        } while Date() < deadline
+        return false
     }
 
     func navigateToSearchSettings() {

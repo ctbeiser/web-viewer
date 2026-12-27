@@ -14,7 +14,7 @@ final class JumpBackInSectionStateTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        mockProfile = MockProfile()
+        mockProfile = makeProfile()
         await DependencyHelperMock().bootstrapDependencies(injectedProfile: mockProfile)
         setupNimbusHomepageJumpBackInSectionDefaultTesting(isEnabled: false)
     }
@@ -38,7 +38,7 @@ final class JumpBackInSectionStateTests: XCTestCase {
         let initialState = createSubject()
         let reducer = jumpBackInSectionReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             TabManagerAction(
                 recentTabs: [createTab(urlString: "www.mozilla.org")],
@@ -56,11 +56,36 @@ final class JumpBackInSectionStateTests: XCTestCase {
     }
 
     @MainActor
+    func test_initializeAction_storesTabUUID_withoutRetainingTab() {
+        let reducer = jumpBackInSectionReducer()
+        weak var weakTab: Tab?
+        var tabUUID: TabUUID?
+        var newState: JumpBackInSectionState?
+
+        autoreleasepool {
+            let tab = createTab(urlString: "www.mozilla.org")
+            weakTab = tab
+            tabUUID = tab.tabUUID
+            newState = reducer.legacyReducer(
+                createSubject(),
+                TabManagerAction(
+                    recentTabs: [tab],
+                    windowUUID: .XCTestDefaultUUID,
+                    actionType: TabManagerMiddlewareActionType.fetchedRecentTabs
+                )
+            )
+        }
+
+        XCTAssertEqual(newState?.jumpBackInTabs.first?.tabUUID, tabUUID)
+        XCTAssertNil(weakTab, "Jump Back In state should not keep a closed tab alive")
+    }
+
+    @MainActor
     func test_fetchMostRecentSyncedTabAction_returnsExpectedState() {
         let initialState = createSubject()
         let reducer = jumpBackInSectionReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             RemoteTabsAction(
                 mostRecentSyncedTab: RemoteTabConfiguration(client: remoteClient, tab: remoteTab),
@@ -81,7 +106,7 @@ final class JumpBackInSectionStateTests: XCTestCase {
         let initialState = createSubject()
         let reducer = jumpBackInSectionReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             JumpBackInAction(
                 isEnabled: true,
@@ -99,7 +124,7 @@ final class JumpBackInSectionStateTests: XCTestCase {
         let initialState = createSubject()
         let reducer = jumpBackInSectionReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             JumpBackInAction(
                 isEnabled: false,
@@ -149,7 +174,7 @@ final class JumpBackInSectionStateTests: XCTestCase {
         let reducer = jumpBackInSectionReducer()
 
         // Updates the jump back in section user pref
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             JumpBackInAction(
                 isEnabled: false,
@@ -168,7 +193,7 @@ final class JumpBackInSectionStateTests: XCTestCase {
         let reducer = jumpBackInSectionReducer()
 
         // Updates the jump back in section user pref
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             JumpBackInAction(
                 isEnabled: true,
@@ -189,7 +214,7 @@ final class JumpBackInSectionStateTests: XCTestCase {
     }
 
     private func setupNimbusHomepageJumpBackInSectionDefaultTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.homepageRedesignFeature.with { _, _ in
+        FxNimbus.shared.features.homepageRedesignFeature.with { _ in
             return HomepageRedesignFeature(jbiSectionDefault: isEnabled)
         }
     }

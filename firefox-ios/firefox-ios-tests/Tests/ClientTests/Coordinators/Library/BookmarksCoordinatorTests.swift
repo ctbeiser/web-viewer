@@ -16,7 +16,7 @@ final class BookmarksCoordinatorTests: XCTestCase {
         try await super.setUp()
         DependencyHelperMock().bootstrapDependencies()
         router = MockRouter(navigationController: UINavigationController())
-        profile = MockProfile()
+        profile = makeProfile()
         parentCoordinator = MockLibraryCoordinatorDelegate()
         navigationHandler = MockLibraryNavigationHandler()
     }
@@ -42,6 +42,46 @@ final class BookmarksCoordinatorTests: XCTestCase {
         XCTAssertEqual(router.pushCalled, 1)
     }
 
+    func testBookmarksAppearanceEnablesInteractivePopGestureAndRestoresItsDelegate() throws {
+        let navigationController = UINavigationController(rootViewController: UIViewController())
+        let originalGestureDelegate = MockInteractivePopGestureDelegate()
+        navigationController.interactivePopGestureRecognizer?.delegate = originalGestureDelegate
+        router = MockRouter(navigationController: navigationController)
+        let subject = createSubject()
+
+        subject.start(from: LocalDesktopFolder())
+        let controller = try XCTUnwrap(router.pushedViewController as? BookmarksViewController)
+        navigationController.interactivePopGestureRecognizer?.isEnabled = false
+
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+
+        XCTAssertEqual(navigationController.interactivePopGestureRecognizer?.isEnabled, true)
+        XCTAssertTrue(navigationController.interactivePopGestureRecognizer?.delegate === controller)
+
+        controller.beginAppearanceTransition(false, animated: false)
+        controller.endAppearanceTransition()
+
+        XCTAssertTrue(navigationController.interactivePopGestureRecognizer?.delegate === originalGestureDelegate)
+    }
+
+    func testBookmarksDeleteSwipeAction_avoidsDestructiveStyleAnimation() throws {
+        let subject = createSubject()
+        subject.start(from: LocalDesktopFolder())
+        let controller = try XCTUnwrap(router.pushedViewController as? BookmarksViewController)
+
+        let configuration = try XCTUnwrap(
+            controller.tableView(
+                controller.tableView,
+                trailingSwipeActionsConfigurationForRowAt: IndexPath(row: 0, section: 0)
+            )
+        )
+        let deleteAction = try XCTUnwrap(configuration.actions.first)
+
+        XCTAssertEqual(deleteAction.style, .normal)
+        XCTAssertEqual(deleteAction.backgroundColor, .systemRed)
+    }
+
     func testShowBookmarksDetail_forFolder() {
         let subject = createSubject()
         let folder = LocalDesktopFolder()
@@ -49,7 +89,23 @@ final class BookmarksCoordinatorTests: XCTestCase {
         subject.showBookmarkDetail(for: folder, folder: folder)
 
         XCTAssertTrue(router.pushedViewController is EditFolderViewController)
+        XCTAssertEqual((router.pushedViewController as? EditFolderViewController)?.shouldUsePrivateOverride, true)
         XCTAssertEqual(router.pushCalled, 1)
+    }
+
+    func testShowBookmarksDetail_forFolder_doesNotLeakController() {
+        let subject = createSubject()
+        let folder = LocalDesktopFolder()
+
+        subject.showBookmarkDetail(for: folder, folder: folder)
+
+        guard let controller = router.pushedViewController as? EditFolderViewController else {
+            return XCTFail("Expected EditFolderViewController to be pushed")
+        }
+        trackForMemoryLeaks(controller)
+        router.pushedViewController = nil
+        router.topViewController = nil
+        router.navigationController.setViewControllers([], animated: false)
     }
 
     func testShowBookmarkDetail_forBookmarkCreation() {
@@ -58,6 +114,7 @@ final class BookmarksCoordinatorTests: XCTestCase {
         subject.showBookmarkDetail(bookmarkType: .bookmark, parentBookmarkFolder: LocalDesktopFolder())
 
         XCTAssertTrue(router.pushedViewController is EditBookmarkViewController)
+        XCTAssertEqual((router.pushedViewController as? EditBookmarkViewController)?.shouldUsePrivateOverride, true)
         XCTAssertEqual(router.pushCalled, 1)
     }
 
@@ -67,6 +124,7 @@ final class BookmarksCoordinatorTests: XCTestCase {
         subject.showBookmarkDetail(bookmarkType: .folder, parentBookmarkFolder: LocalDesktopFolder())
 
         XCTAssertTrue(router.pushedViewController is EditFolderViewController)
+        XCTAssertEqual((router.pushedViewController as? EditFolderViewController)?.shouldUsePrivateOverride, true)
         XCTAssertEqual(router.pushCalled, 1)
     }
 
@@ -78,6 +136,7 @@ final class BookmarksCoordinatorTests: XCTestCase {
         subject.showSignIn()
         let presentedViewController = router.presentedViewController as? UINavigationController
         XCTAssertTrue(presentedViewController?.visibleViewController is FirefoxAccountSignInViewController)
+        XCTAssertTrue(router.presentedViewController is LibraryNavigationController)
         XCTAssertEqual(router.presentCalled, 1)
     }
 
@@ -148,3 +207,5 @@ final class BookmarksCoordinatorTests: XCTestCase {
         return subject
     }
 }
+
+private final class MockInteractivePopGestureDelegate: NSObject, UIGestureRecognizerDelegate { }

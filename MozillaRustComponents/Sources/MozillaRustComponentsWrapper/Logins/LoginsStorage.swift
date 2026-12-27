@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import Foundation
-import Glean
 import UIKit
 
 typealias LoginsStoreError = LoginsApiError
@@ -27,26 +26,18 @@ open class LoginsStorage {
         }
     }
 
-    /// Delete the record with the given ID. Returns false if no such record existed.
-    open func delete(id: String) throws -> Bool {
-        return try queue.sync {
-            try self.store.delete(id: id)
+    /// Delete the record with the given ID. Does nothing if no such record exists.
+    open func delete(id: String) throws {
+        try queue.sync {
+            _ = try self.store.delete(id: id)
         }
     }
 
     /// Locally delete records from the store that cannot be decrypted. For exclusive
     /// use in the iOS logins verification process.
     open func deleteUndecryptableRecordsForRemoteReplacement() throws {
-        return try queue.sync {
-            let result = try self.store.deleteUndecryptableRecordsForRemoteReplacement()
-
-            if result.localDeleted > 0 {
-                GleanMetrics.LoginsStore.localUndecryptableDeleted.add(Int32(result.localDeleted))
-            }
-
-            if result.mirrorDeleted > 0 {
-                GleanMetrics.LoginsStore.mirrorUndecryptableDeleted.add(Int32(result.mirrorDeleted))
-            }
+        try queue.sync {
+            try self.store.deleteUndecryptableRecordsForRemoteReplacement()
         }
     }
 

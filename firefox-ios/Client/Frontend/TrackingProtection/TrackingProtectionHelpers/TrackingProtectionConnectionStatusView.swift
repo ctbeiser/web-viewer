@@ -6,7 +6,7 @@ import Foundation
 import Common
 
 final class TrackingProtectionConnectionStatusView: UIView, ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let connectionStatusLabelConstraintConstant = 16.0
         static let toggleLabelsContainerConstraintConstant = 16.0
     }
@@ -133,19 +133,19 @@ final class TrackingProtectionConnectionStatusView: UIView, ThemeApplicable {
     }
 
     func applyTheme(theme: Theme) {
-        backgroundColor = theme.colors.layer2
+        backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer2
         connectionDetailArrow.tintColor = theme.colors.iconSecondary
         connectionStatusImage.tintColor = theme.colors.iconSecondary
     }
 
     func setConnectionStatus(image: UIImage,
                              text: String,
-                             isConnectionSecure: Bool,
-                             theme: Theme) {
+                             theme: Theme,
+                             shouldBeTappable: Bool) {
         connectionStatusImage.image = image
         connectionStatusLabel.text = text
         connectionButton.accessibilityLabel = text
         connectionStatusImage.tintColor = theme.colors.iconSecondary
-        connectionDetailArrow.isHidden = !isConnectionSecure
+        connectionDetailArrow.isHidden = !shouldBeTappable
     }
 }

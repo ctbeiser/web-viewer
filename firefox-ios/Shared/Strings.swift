@@ -8,7 +8,7 @@ import Foundation
 // MARK: - Localization bundle setup
 class BundleClass {}
 
-public struct Strings {
+public enum Strings {
     public static let bundle = Bundle(for: BundleClass.self)
 }
 
@@ -29,16 +29,16 @@ public struct Strings {
 ///   - comment: The comment is an explanation aimed towards people that will translate the string value. Make sure it follow the l10n documentation
 ///   https://mozilla-l10n.github.io/documentation/localization/dev_best_practices.html#add-localization-notes
 private func MZLocalizedString(
-    key: String,
+    key: StaticString,
     tableName: String?,
     value: String?,
-    comment: String
+    comment: StaticString
 ) -> String {
-    return NSLocalizedString(key,
-                             tableName: tableName,
-                             bundle: Strings.bundle,
-                             value: value ?? "",
-                             comment: comment)
+    return String(localized: key,
+                  defaultValue: String.LocalizationValue(value ?? ""),
+                  table: tableName,
+                  bundle: Strings.bundle,
+                  comment: comment)
 }
 
 // This file contains all strings for Firefox iOS.
@@ -57,8 +57,8 @@ private func MZLocalizedString(
 
 // MARK: - Alerts
 extension String {
-    public struct Alerts {
-        public struct AddToCalendar {
+    public enum Alerts {
+        public enum AddToCalendar {
             public static let Title = MZLocalizedString(
                 key: "Alerts.AddToCalendar.Title.v134",
                 tableName: "Alerts",
@@ -85,13 +85,41 @@ extension String {
                 value: "Cancel",
                 comment: "When tapping on a link, on a website in order to download a file and that file is a calendar file, an alert comes up asking to confirm if you want to add the event to the device calendar. This is the cancel action for the alert, cancelling the action to add the event to the calendar.")
         }
+
+        public enum ConfigurationProfile {
+            public static let Title = MZLocalizedString(
+                key: "Alerts.ConfigurationProfile.Title.v160.1",
+                tableName: "Alerts",
+                value: "Download configuration profile?",
+                comment: "Title of dialogue window. Prompts the user to confirm they want to download a configuration profile that can be installed in device settings.")
+            public static let Body = MZLocalizedString(
+                key: "Alerts.ConfigurationProfile.Body.v160.1",
+                tableName: "Alerts",
+                value: "%@ is asking to download a configuration profile. You can review and install it in Settings.",
+                comment: "Message of dialogue window. Prompts the user to confirm they want to download a configuration profile that can be installed in device settings. %@ is the name/domain of the website initiating the download, for example 'google.com'")
+            public static let BodyDefault = MZLocalizedString(
+                key: "Alerts.ConfigurationProfile.BodyDefault.v160.1",
+                tableName: "Alerts",
+                value: "This site is asking to download a configuration profile. You can review and install it in Settings.",
+                comment: "Message of dialogue window. Prompts the user to confirm they want to download a configuration profile that can be installed in device settings. This variant is displayed when the website initiating the download doesn't have a base domain to display.")
+            public static let ContinueButton = MZLocalizedString(
+                key: "Alerts.ConfigurationProfile.Button.Continue.v160.1",
+                tableName: "Alerts",
+                value: "Continue",
+                comment: "Primary Button in dialogue window. If tapped, confirms the user wants to download the configuration profile and the download starts.")
+            public static let CancelButton = MZLocalizedString(
+                key: "Alerts.ConfigurationProfile.Button.Cancel.v160.1",
+                tableName: "Alerts",
+                value: "Cancel",
+                comment: "Secondary Button in dialogue window. If tapped, cancels the download and closes the window.")
+        }
     }
 }
 
 // MARK: - Biometric Authentication
 extension String {
-    public struct Biometry {
-        public struct Screen {
+    public enum Biometry {
+        public enum Screen {
             public static let UniversalAuthenticationReason = MZLocalizedString(
                 key: "Biometry.Screen.UniversalAuthenticationReason.v115",
                 tableName: "BiometricAuthentication",
@@ -108,8 +136,8 @@ extension String {
 
 // MARK: - Bookmarks Panel
 extension String {
-    public struct Bookmarks {
-        public struct Menu {
+    public enum Bookmarks {
+        public enum Menu {
             public static let DesktopBookmarks = MZLocalizedString(
                 key: "Bookmarks.Menu.DesktopBookmarks",
                 tableName: nil,
@@ -185,10 +213,55 @@ extension String {
                 tableName: "Bookmarks",
                 value: "Remove from Shortcuts",
                 comment: "The title for the unpinning shortcut action in the context menu when tapping on the bookmark's item menu button")
+            public static let EditBookmarkMobileGroupLabel = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkMobileGroupLabel.v154",
+                tableName: "Bookmarks",
+                value: "Mobile",
+                comment: "Collapsible header for the group of mobile bookmark folders in the New/Edit Folder location picker.")
+            public static let EditBookmarkDesktopGroupLabel = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkDesktopGroupLabel.v154",
+                tableName: "Bookmarks",
+                value: "Desktop",
+                comment: "Collapsible header for the group of desktop bookmark folders in the New/Edit Folder location picker.")
+            public static let EditBookmarkAllFoldersLabel = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkAllFoldersLabel.v154",
+                tableName: "Bookmarks",
+                value: "All Folders",
+                comment: "Caption shown above the first collapsible folder group in the New/Edit Folder location picker.")
+            public static let EditBookmarkLocationLabel = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkLocationLabel.v154",
+                tableName: "Bookmarks",
+                value: "Location",
+                comment: "Caption shown above the collapsed folder summary row in the New/Edit Folder location picker.")
+            public static let EditBookmarkChangeLocationLabel = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkChangeLocationLabel.v154",
+                tableName: "Bookmarks",
+                value: "Change Location",
+                comment: "Link that expands the collapsed Location summary into the full folder picker in the New/Edit Folder screen.")
+            public static let EditBookmarkParentFolderBreadcrumbFormat = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkParentFolderBreadcrumbFormat.v154",
+                tableName: "Bookmarks",
+                value: "↳ %@",
+                comment: "Breadcrumb shown under a nested folder's title in the New/Edit Folder location picker. %@ is replaced with the immediate parent folder's name. RTL locales might want to use `%@ ↵` instead.")
+            public static let EditBookmarkGroupExpandedValue = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkGroupExpandedValue.v154",
+                tableName: "Bookmarks",
+                value: "Expanded",
+                comment: "VoiceOver accessibility value read for an expanded folder group header in the New/Edit Folder location picker.")
+            public static let EditBookmarkGroupCollapsedValue = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkGroupCollapsedValue.v154",
+                tableName: "Bookmarks",
+                value: "Collapsed",
+                comment: "VoiceOver accessibility value read for a collapsed folder group header in the New/Edit Folder location picker.")
+            public static let EditBookmarkMobileBookmarksLabel = MZLocalizedString(
+                key: "Bookmarks.Menu.EditBookmarkMobileBookmarksLabel.v154",
+                tableName: "Bookmarks",
+                value: "MOBILE BOOKMARKS",
+                comment: "Header denoting that the following folders in the parent folder selector table of the Edit Bookmarks Screen are mobile-only folders, shown alongside a 'DESKTOP BOOKMARKS' header so the two categories are clearly separated.")
         }
 
-        public struct EmptyState {
-            public struct Root {
+        public enum EmptyState {
+            public enum Root {
                 public static let Title = MZLocalizedString(
                     key: "Bookmarks.EmptyState.Root.Title.v135",
                     tableName: "Bookmarks",
@@ -210,7 +283,7 @@ extension String {
                     value: "Sign in to Sync",
                     comment: "The button title for the sign in button on the placeholder screen shown when there are no saved bookmarks, located at the root level of the bookmarks panel within the library modal. This button triggers the sign in flow, allowing users to sign in to their Mozilla Account to sync data. In this string, \"Sync\" is used as a verb, and is capitalized as per convention to title case text for buttons in iOS")
             }
-            public struct Nested {
+            public enum Nested {
                 public static let Title = MZLocalizedString(
                     key: "Bookmarks.EmptyState.Nested.Title.v135",
                     tableName: "Bookmarks",
@@ -224,7 +297,7 @@ extension String {
             }
         }
 
-        public struct Search {
+        public enum Search {
             public static let SearchPlaceholder = MZLocalizedString(
                 key: "Bookmarks.Search.Placeholder.v151",
                 tableName: "Bookmarks",
@@ -234,17 +307,89 @@ extension String {
     }
 }
 
+// MARK: - Browser Data Transfer
+extension String {
+    public enum BrowserDataTransfer {
+        public enum ImportedBookmarksFolder {
+            public static let Title = MZLocalizedString(
+                key: "BrowserDataTransfer.ImportedBookmarksFolder.Title.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Imported %@",
+                comment: "Name of the bookmarks folder that holds bookmarks imported from another browser. %@ is the date when the import happens, formatted for the user’s locale without the time.")
+        }
+
+        public enum ImportFailure {
+            public static let Title = MZLocalizedString(
+                key: "BrowserDataTransfer.ImportFailure.Title.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Couldn’t Import from %@",
+                comment: "Title of the alert shown when Firefox could not finish importing data from another browser. %@ is the name of the other browser, for example Safari. Data imported before the error is kept.")
+            public static let Message = MZLocalizedString(
+                key: "BrowserDataTransfer.ImportFailure.Message.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Try again later.",
+                comment: "Message of the alert shown when Firefox could not finish importing data from another browser.")
+            public static let DismissButton = MZLocalizedString(
+                key: "BrowserDataTransfer.ImportFailure.DismissButton.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Dismiss",
+                comment: "Button that dismisses the alert shown when Firefox could not finish importing data from another browser.")
+        }
+
+        public enum ImportSuccess {
+            public static let Title = MZLocalizedString(
+                key: "BrowserDataTransfer.ImportSuccess.Title.v160",
+                tableName: "BrowserDataTransfer",
+                value: "%@ Import Complete",
+                comment: "Title of the alert shown after Firefox finishes importing data from another browser. %@ is the name of the other browser, for example Safari.")
+            public static let Message = MZLocalizedString(
+                key: "BrowserDataTransfer.ImportSuccess.Message.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Your imported data is ready to use in %@.",
+                comment: "Message of the alert shown after Firefox finishes importing data from another browser. %@ is the app name (e.g. Firefox).")
+            public static let GotItButton = MZLocalizedString(
+                key: "BrowserDataTransfer.ImportSuccess.GotItButton.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Got It",
+                comment: "Button that dismisses the alert shown after Firefox finishes importing data from another browser.")
+        }
+
+        public enum Settings {
+            public static let SectionTitle = MZLocalizedString(
+                key: "BrowserDataTransfer.Settings.SectionTitle.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Data Import and Export",
+                comment: "On the Data Management screen in Settings, the header of the section that contains the actions to import data from, or export data to, another browser installed on the device.")
+            public static let ExportButton = MZLocalizedString(
+                key: "BrowserDataTransfer.Settings.ExportButton.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Export to Another Browser",
+                comment: "On the Data Management screen in Settings, the button that starts sending Firefox bookmarks, history, and reading lists to another browser installed on the device.")
+            public static let ImportButton = MZLocalizedString(
+                key: "BrowserDataTransfer.Settings.ImportButton.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Import from Another Browser",
+                comment: "On the Data Management screen in Settings, the button that starts importing bookmarks, history, and reading lists from another browser installed on the device into Firefox.")
+            public static let SupportedDataFooter = MZLocalizedString(
+                key: "BrowserDataTransfer.Settings.SupportedDataFooter.v160",
+                tableName: "BrowserDataTransfer",
+                value: "Bring bookmarks, history, and reading lists into %1$@, or send your %1$@ data to another browser.",
+                comment: "On the Data Management screen in Settings, the footer below the import and export buttons explaining which kinds of data can be moved between the app and another browser. %1$@ is the app name (e.g. Firefox), used in both places.")
+        }
+    }
+}
+
 // MARK: - Contextual Hints
 extension String {
-    public struct ContextualHints {
+    public enum ContextualHints {
         public static let ContextualHintsCloseAccessibility = MZLocalizedString(
             key: "ContextualHintsCloseButtonAccessibility.v105",
             tableName: nil,
             value: "Close",
             comment: "Accessibility label for action denoting closing contextual hint.")
 
-        public struct FirefoxHomepage {
-            public struct JumpBackIn {
+        public enum FirefoxHomepage {
+            public enum JumpBackIn {
                 public static let PersonalizedHome = MZLocalizedString(
                     key: "ContextualHints.FirefoxHomepage.JumpBackIn.PersonalizedHome",
                     tableName: "JumpBackIn",
@@ -258,8 +403,8 @@ extension String {
             }
         }
 
-        public struct MainMenu {
-            public struct NewMenu {
+        public enum MainMenu {
+            public enum NewMenu {
                 public static let Title = MZLocalizedString(
                     key: "ContextualHints.MainMenu.NewMenu.Title.v132",
                     tableName: "MainMenu",
@@ -272,7 +417,7 @@ extension String {
                     comment: "Contextual hints are little popups that appear for the users informing them of new features. When a user opens the new menu design for the first time, this contextual hint appears. This is the body text for the hint.")
             }
 
-            public struct MenuRedesign {
+            public enum MenuRedesign {
                 public static let Title = MZLocalizedString(
                     key: "ContextualHints.MainMenu.MenuRedesign.Title.v142",
                     tableName: "MainMenu",
@@ -286,40 +431,40 @@ extension String {
             }
         }
 
-        public struct Toolbar {
+        public enum Toolbar {
             public static let NavigationButtonsBody = MZLocalizedString(
                 key: "ContextualHints.Toolbar.Navigation.Description.v132",
                 tableName: "ToolbarLocation",
                 value: "Tap and hold the arrows to jump between pages in this tab’s history.",
                 comment: "Contextual hints are little popups that appear for the users informing them of new features. This one indicates a user can press and hold either the back or forward web navigation buttons to quickly navigate their back/forward history")
+
+            public enum GoogleLens {
+                public static let Title = MZLocalizedString(
+                    key: "ContextualHints.Toolbar.GoogleLens.Title.v154",
+                    tableName: "ContextualHints",
+                    value: "Search With Google Lens",
+                    comment: "Contextual hints are little popups that appear for the users informing them of new features. This is the title of the one that explains how to search with Google Lens from the address toolbar.")
+                public static let Description = MZLocalizedString(
+                    key: "ContextualHints.Toolbar.GoogleLens.Description.v154",
+                    tableName: "ContextualHints",
+                    value: "Use your camera or choose a photo to search what you see.",
+                    comment: "Contextual hints are little popups that appear for the users informing them of new features. This is the description of the one that explains how to search with Google Lens from the address toolbar.")
+            }
         }
 
-        public struct Summarize {
+        public enum Summarize {
             public static let Description = MZLocalizedString(
                 key: "ContextualHints.Summarize.Description.v142",
                 tableName: "Summarize",
                 value: "Tap to summarize this page. Touch and hold for Reader View.",
                 comment: "Contextual hints are little popups that appear for the users informing them of new features. This is the description of one that points the user to the summarize button on the new toolbar layout.")
         }
-
-        public struct Translations {
-            public static let Title = MZLocalizedString(
-                key: "ContextualHints.Translations.Title.v145",
-                tableName: "ContextualHints",
-                value: "%@ Speaks Your Language",
-                comment: "Contextual hints are little popups that appear for the users informing them of new features. This is the title of one that points the user to the new translation icon on the toolbar. %@ is the app name (e.g. Firefox).")
-            public static let Body = MZLocalizedString(
-                key: "ContextualHints.Translations.Body.v145",
-                tableName: "ContextualHints",
-                value: "Fast, private translations are ready when you are.",
-                comment: "Contextual hints are little popups that appear for the users informing them of new features. This is the body description of one that points the user to the new translation icon on the toolbar.")
-        }
     }
 }
 
 // MARK: - Keyboard Accessory View
 extension String {
-    public struct KeyboardAccessory {
+    public enum KeyboardAccessory {
         public static let NextButtonA11yLabel = MZLocalizedString(
             key: "KeyboardAccessory.NextButton.Accessibility.Label.v124",
             tableName: "KeyboardAccessory",
@@ -335,8 +480,8 @@ extension String {
 
 // MARK: - Address Autofill
 extension String {
-    public struct Addresses {
-        public struct Settings {
+    public enum Addresses {
+        public enum Settings {
             public static let SwitchTitle = MZLocalizedString(
                 key: "Addresses.Settings.Switch.Title.v124",
                 tableName: "Settings",
@@ -372,7 +517,25 @@ extension String {
                 tableName: "Settings",
                 value: "Address for %@",
                 comment: "Accessibility label for an address list item in autofill settings screen. The %@ parameter is the address of the user that will read the name, street, city, state, postal code if available.")
-            public struct Edit {
+            public enum Edit {
+                public static let DeleteAddressTitle = MZLocalizedString(
+                    key: "Addresses.EditAddress.Alert.DeleteTitle.v162",
+                    tableName: "EditAddress",
+                    value: "Delete Address?",
+                    comment: "Title of the confirmation dialog shown when the user deletes a saved address."
+                )
+                public static let DeleteAddressMessage = MZLocalizedString(
+                    key: "Addresses.EditAddress.Alert.DeleteMessage.v162",
+                    tableName: "EditAddress",
+                    value: "This will delete the address from %@ on all of your synced devices.",
+                    comment: "Message in the address deletion confirmation dialog when the user has a sync account. %@ is the app name (e.g. Firefox). Deleting the address also deletes it from the user's synced devices."
+                )
+                public static let DeleteButtonTitle = MZLocalizedString(
+                    key: "Addresses.EditAddress.Alert.DeleteButton.v162",
+                    tableName: "EditAddress",
+                    value: "Delete",
+                    comment: "Primary button in the address deletion confirmation dialog. Tapping it deletes the saved address."
+                )
                 public static let AddressRemoveError = MZLocalizedString(
                     key: "Addresses.Toast.AddressSaveError.v130",
                     tableName: "EditAddress",
@@ -651,7 +814,7 @@ extension String {
                 )
             }
         }
-        public struct BottomSheet {
+        public enum BottomSheet {
             public static let UseASavedAddress = MZLocalizedString(
                 key: "Addresses.BottomSheet.UseSavedAddressBottomSheet.v124",
                 tableName: "BottomSheet",
@@ -668,9 +831,9 @@ extension String {
 
 // MARK: - Credit card
 extension String {
-    public struct CreditCard {
+    public enum CreditCard {
         // Settings / Empty State / Keyboard input accessory view
-        public struct Settings {
+        public enum Settings {
             public static let AddCardAccessibilityLabel = MZLocalizedString(
                 key: "CreditCard.Settings.AddCard.AccessibilityLabel.v121",
                 tableName: "Settings",
@@ -719,7 +882,7 @@ extension String {
         }
 
         // Displaying a credit card
-        public struct DisplayCard {
+        public enum DisplayCard {
             public static let ExpiresLabel = MZLocalizedString(
                 key: "CreditCard.DisplayCard.ExpiresLabel.v115",
                 tableName: "DisplayCard",
@@ -728,7 +891,7 @@ extension String {
         }
 
         // Editing and saving credit card
-        public struct EditCard {
+        public enum EditCard {
             public static let RevealLabel = MZLocalizedString(
                 key: "CreditCard.EditCard.RevealLabel.v114",
                 tableName: "EditCard",
@@ -812,7 +975,7 @@ extension String {
         }
 
         // Remember Card
-        public struct RememberCreditCard {
+        public enum RememberCreditCard {
             public static let MainTitle = MZLocalizedString(
                 key: "CreditCard.RememberCard.MainTitle.v122",
                 tableName: "RememberCard",
@@ -841,7 +1004,7 @@ extension String {
         }
 
         // Update Card
-        public struct UpdateCreditCard {
+        public enum UpdateCreditCard {
             public static let MainTitle = MZLocalizedString(
                 key: "CreditCard.UpdateCard.MainTitle.v122",
                 tableName: "UpdateCard",
@@ -870,7 +1033,7 @@ extension String {
         }
 
         // Select Credit Card
-        public struct SelectCreditCard {
+        public enum SelectCreditCard {
             public static let MainTitle = MZLocalizedString(
                 key: "CreditCard.SelectCreditCard.MainTitle.v122",
                 tableName: "SelectCreditCard",
@@ -879,7 +1042,7 @@ extension String {
         }
 
         // Error States for wrong input while editing credit card
-        public struct ErrorState {
+        public enum ErrorState {
             public static let NameOnCardSublabel = MZLocalizedString(
                 key: "CreditCard.ErrorState.NameOnCardSublabel.v112",
                 tableName: "ErrorState",
@@ -898,7 +1061,7 @@ extension String {
         }
 
         // Snackbar / toast
-        public struct SnackBar {
+        public enum SnackBar {
             public static let SavedCardLabel = MZLocalizedString(
                 key: "CreditCard.SnackBar.SavedCardLabel.v112",
                 tableName: "SnackBar",
@@ -917,7 +1080,23 @@ extension String {
         }
 
         // System alert actions and descriptions
-        public struct Alert {
+        public enum Alert {
+            public static let DeleteCardTitle = MZLocalizedString(
+                key: "CreditCard.Alert.DeleteCard.Title.v162",
+                tableName: "Alert",
+                value: "Delete Card?",
+                comment: "Title of the confirmation dialog shown when the user deletes a saved credit card.")
+            public static let DeleteCardSublabel = MZLocalizedString(
+                key: "CreditCard.Alert.DeleteCard.Message.v162",
+                tableName: "Alert",
+                value: "This will delete the card from %@ on all of your synced devices.",
+                comment: "Message in the card deletion confirmation dialog when the user has a sync account. %@ is the app name (e.g. Firefox). Deleting the card also deletes it from the user's synced devices.")
+            public static let DeleteCardButtonTitle = MZLocalizedString(
+                key: "CreditCard.Alert.DeleteCard.Button.Title.v162",
+                tableName: "Alert",
+                value: "Delete",
+                comment: "Primary button in the card deletion confirmation dialog. Tapping it deletes the saved credit card.")
+
             public static let RemoveCardTitle = MZLocalizedString(
                 key: "CreditCard.SnackBar.RemoveCardTitle.v122",
                 tableName: "Alert",
@@ -939,421 +1118,31 @@ extension String {
     }
 }
 
-extension String {
-    public struct WorldCup {
-        public struct CountryPicker {
-            public static let Title = MZLocalizedString(
-                key: "WorldCup.CountryPicker.Title.v151",
-                tableName: "WorldCup",
-                value: "Follow Your Team",
-                comment: "Title for the country picker for the World Cup widget. This is shown when the user clicks the widget on the Firefox homepage to allow users to select a team to follow for the World Cup event.")
-            public static let SkipButtonTitle = MZLocalizedString(
-                key: "WorldCup.CountryPicker.SkipButton.Title.v151",
-                tableName: "WorldCup",
-                value: "Skip",
-                comment: "Label for the skip button on the country picker for the World Cup widget. This shows to the user that you could skip the selection of a country to follow.")
-            public static let CloseButtonAccessibilityLabel = MZLocalizedString(
-                key: "WorldCup.CountryPicker.Close.AccessibilityLabel.v151",
-                tableName: "WorldCup",
-                value: "Close World Cup country picker",
-                comment: "Accessibility label for the close button on the country picker for the World Cup widget. This allows users to close the country picker.")
-            // Note: "North America" and "CONCACAF" overlap in scope
-            // CONCACAF is the FIFA confederation covering North America, Central America, and the Caribbean.
-            // For completeness, we are including a all the geographic region headers as well as the CONCACAF confederation header
-            // in case the UI groups countries by geographic region rather than strictly by confederation.
-            public struct Confederation {
-                public static let NorthAmerica = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.NorthAmerica.v151",
-                    tableName: "WorldCup",
-                    value: "North America",
-                    comment: "Section header for the North America region in the World Cup country picker.")
-                public static let CentralAmerica = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.CentralAmerica.v151",
-                    tableName: "WorldCup",
-                    value: "Central America",
-                    comment: "Section header for the Central America region in the World Cup country picker. Note: Central America falls under the CONCACAF confederation in FIFA. This string is included for completeness in case the UI groups countries by geographic region rather than confederation.")
-                public static let Africa = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.Africa.v151",
-                    tableName: "WorldCup",
-                    value: "Africa",
-                    comment: "Section header for the Africa region in the World Cup country picker.")
-                public static let Asia = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.Asia.v151",
-                    tableName: "WorldCup",
-                    value: "Asia",
-                    comment: "Section header for the Asia region in the World Cup country picker.")
-                public static let CONCACAF = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.CONCACAF.v151",
-                    tableName: "WorldCup",
-                    value: "CONCACAF",
-                    comment: "Section header for the CONCACAF confederation group in the World Cup country picker. CONCACAF is the abbreviation for Confederation of North, Central America and Caribbean Association Football. This covers North America, Central America, and the Caribbean.")
-                public static let Europe = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.Europe.v151",
-                    tableName: "WorldCup",
-                    value: "Europe",
-                    comment: "Section header for the Europe region in the World Cup country picker.")
-                public static let Oceania = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.Oceania.v151",
-                    tableName: "WorldCup",
-                    value: "Oceania",
-                    comment: "Section header for the Oceania region in the World Cup country picker.")
-                public static let SouthAmerica = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Confederation.SouthAmerica.v151",
-                    tableName: "WorldCup",
-                    value: "South America",
-                    comment: "Section header for the South America region in the World Cup country picker.")
-            }
-
-            public struct CountryName {
-                public static let England = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Country.England.v151",
-                    tableName: "WorldCup",
-                    value: "England",
-                    comment: "Country name for England in the World Cup country picker. England cannot be resolved with standard locale APIs so it needs an explicit string.")
-                public static let Scotland = MZLocalizedString(
-                    key: "WorldCup.CountryPicker.Country.Scotland.v151",
-                    tableName: "WorldCup",
-                    value: "Scotland",
-                    comment: "Country name for Scotland in the World Cup country picker. Scotland cannot be resolved with standard locale APIs so it needs an explicit string.")
-            }
-        }
-
-        public struct HomepageWidget {
-            public static let LiveLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.LiveLabel.v151",
-                tableName: "WorldCup",
-                value: "LIVE",
-                comment: "The label that appears for live World Cup matches.")
-            public static let DisableNotificationButtonAccessibilityLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.DisableNotificationButtonAccessibilityLabel.v151",
-                tableName: "WorldCup",
-                value: "Disable notifications",
-                comment: "The accessibility labels for the button that allow to disable World Cup notifications.")
-            public static let SettingsButtonAccessibilityLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.SettingsButtonAccessibilityLabel.v151",
-                tableName: "WorldCup",
-                value: "More options",
-                comment: "The accessibility label for the button that allows to see more options related to World Cup widget.")
-            public static let ChangeTeamLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.ChangeTeamLabel.v151",
-                tableName: "WorldCup",
-                value: "Change team",
-                comment: "The label for the button that allows to change the team displayed in the World Cup widget more options panel.")
-            public static let FollowTeamLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.FollowTeamLabel.v151",
-                tableName: "WorldCup",
-                value: "Follow team",
-                comment: "The label for the button that allows to follow a team displayed in the World Cup widget more options panel when no previous team was selected.")
-            public static let GetCustomWallpaperLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.GetCustomWallpaperLabel.v151",
-                tableName: "WorldCup",
-                value: "Get custom wallpaper",
-                comment: "The label for the button that allows to select a custom wallpaper in the World Cup widget more options panel.")
-            public static let ShareLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.ShareLabel.v151",
-                tableName: "WorldCup",
-                value: "Share",
-                comment: "The label for the button that allows to share the selected match info in the World Cup widget more options panel.")
-            public static let RemoveLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.RemoveLabel.v151",
-                tableName: "WorldCup",
-                value: "Remove",
-                comment: "The label for the button that allows to remove the World Cup widget from the home screen in the more options panel.")
-            public static let FirstHalfLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.FirstHalfLabel.v151",
-                tableName: "WorldCup",
-                value: "First half",
-                comment: "The label indicating that the displaying match is in the first half.")
-            public static let HalfTimeLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.HalfTimeLabel.v151",
-                tableName: "WorldCup",
-                value: "Half time",
-                comment: "The label indicating that the displaying match is in the half time.")
-            public static let SecondHalfLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.SecondHalfLabel.v151",
-                tableName: "WorldCup",
-                value: "Second half",
-                comment: "The label indicating that the displaying match is in the second half.")
-            public static let ExtraTimeLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.ExtraTimeLabel.v151",
-                tableName: "WorldCup",
-                value: "Extra time",
-                comment: "The label indicating that the displaying match is in the extra time part of the game.")
-            public static let PenaltiesLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.PenaltiesLabel.v151",
-                tableName: "WorldCup",
-                value: "Penalties (%@)",
-                comment: "The label indicating that the displaying match is in the penalties part of the game. %@ will be replaced by the score of the penalties")
-            public static let FullTimePenaltiesScoreLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.FulltimePenaltiesScoreLabel.v151",
-                tableName: "WorldCup",
-                value: "Full time • Penalties (%@)",
-                comment: "The label indicating that the displaying match has ended with penalties. %@ will be replaced by the score of the penalties")
-            public static let FullTimeLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.FTLabel.v151",
-                tableName: "WorldCup",
-                value: "(Full Time)",
-                comment: "The label indicating that the displaying match has ended.")
-            public static let FullTimeNoParenthesisLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.FTNoParenthesisLabel.v151",
-                tableName: "WorldCup",
-                value: "Full Time",
-                comment: "The label indicating that the displaying match has ended.")
-            public static let ErrorLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.ErrorLabel.v151",
-                tableName: "WorldCup",
-                value: "We couldn’t load match data. Please refresh.",
-                comment: "A generic error message used in the World Cup widget when the match data could not be loaded.")
-            public static let RetryButtonLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.RetryButtonLabel.v151",
-                tableName: "WorldCup",
-                value: "Refresh",
-                comment: "The label for the button in the World Cup widget that refreshes the currently displayed match data when an error is displayed.")
-            public static let MatchUnavailableLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.MatchUnavailableLabel.v151",
-                tableName: "WorldCup",
-                value: "Match info is not available right now. Try refreshing in a few minutes.",
-                comment: "Message shown in the World Cup widget when match data is temporarily unavailable.")
-            public static let MatchUnavailableRefreshButtonLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.MatchUnavailableRefreshButtonLabel.v151",
-                tableName: "WorldCup",
-                value: "Refresh",
-                comment: "Button label shown below the match unavailable message in the World Cup widget. Tapping it retries loading match data.")
-            public static let OfflineLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.OfflineLabel.v151",
-                tableName: "WorldCup",
-                value: "Looks like you’re offline. Check your internet connection and try again.",
-                comment: "Message shown in the World Cup widget when the device has no internet connection.")
-            public struct CountDown {
-                public static let Title = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.CountDown.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Countdown to the World Cup",
-                    comment: "Title for the countdown section of the World Cup widget showing the time remaining until the World Cup event.")
-                public static let DayLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.CountDown.DayLabel.v151",
-                    tableName: "WorldCup",
-                    value: "D",
-                    comment: "D is short for Days. The layout only allows for 1–2 characters: if there is an equivalent single character for your language, use that (e.g. T for German). Your translation will be automatically truncated at 2 characters to avoid layout issues.")
-                public static let HourLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.CountDown.HourLabel.v151",
-                    tableName: "WorldCup",
-                    value: "H",
-                    comment: "H is short for Hours. The layout only allows for 1–2 characters: if there is an equivalent single character for your language, use that (e.g. St for German). Your translation will be automatically truncated at 2 characters to avoid layout issues.")
-                public static let MinuteLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.CountDown.MinuteLabel.v151",
-                    tableName: "WorldCup",
-                    value: "M",
-                    comment: "M is short for Minutes. The layout only allows for 1–2 characters: if there is an equivalent single character for your language, use that (e.g. Mi for German). Your translation will be automatically truncated at 2 characters to avoid layout issues.")
-                public static let ViewScheduleButtonLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.CountDown.ViewScheduleButtonLabel.v151",
-                    tableName: "WorldCup",
-                    value: "View Schedule",
-                    comment: "Label for the button that takes users to the World Cup schedule website on the countdown section.")
-            }
-            public struct FollowTeamCard {
-                public static let Title = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.FollowTeamCard.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Keep Tabs on the World Cup",
-                    comment: "Title for the follow your team for the World Cup widget. This is shown on the Firefox homepage to allow users to select a team to follow for the World Cup event. 'Keep Tabs On' is an informal expression meaning to stay updated on or regularly follow something (in this case, World Cup matches and updates). It’s playfully related to Firefox in that “tabs” are a browser feature. It suggests ongoing awareness rather than active monitoring or control. Not to be translated literally as physical 'tabs' or tracking in a technical sense. the meaning is about staying informed.")
-                public static let Description = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.FollowTeamCard.Description.v151",
-                    tableName: "WorldCup",
-                    value: "Get live match updates and more.",
-                    comment: "Description for the follow your team for the World Cup widget. This is shown on the Firefox homepage to allow users to select a team to follow for the World Cup event.")
-                public static let CTA = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.FollowTeamCard.CTA.v151",
-                    tableName: "WorldCup",
-                    value: "Follow Your Team",
-                    comment: "Call to action for the follow your team for the World Cup widget. This is shown on the Firefox homepage to allow users to select a team to follow for the World Cup event.")
-                public static let CloseButtonAccessibilityLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.FollowTeamCard.Close.AccessibilityLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Hide World Cup updates",
-                    comment: "Accessibility label for the close button on the follow your team for the World Cup widget. This allows users to hide the widget from the Firefox homepage if they do not wish to see updates about the World Cup event.")
-            }
-
-            public struct TemporaryView {
-                public static let Description = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.TemporaryView.Description.v151",
-                    tableName: "WorldCup",
-                    value: "We’ll keep you updated as the World Cup approaches",
-                    comment: "The description for the temporary view in the World Cup widget showing the team that has been previously selected.")
-            }
-
-            public struct GroupPhase {
-                public static let GroupStageLabel = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupStageLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Group Stage",
-                    comment: "The generic label indicating the Group Stage phase in the World Cup widget.")
-                public static let GroupA = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupA.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group A",
-                    comment: "The title of the Group A group in the World Cup Group Stage.")
-                public static let GroupB = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupB.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group B",
-                    comment: "The title of the Group B group in the World Cup Group Stage.")
-                public static let GroupC = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupC.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group C",
-                    comment: "The title of the Group C group in the World Cup Group Stage.")
-                public static let GroupD = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupD.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group D",
-                    comment: "The title of the Group D group in the World Cup Group Stage.")
-                public static let GroupE = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupE.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group E",
-                    comment: "The title of the Group E group in the World Cup Group Stage.")
-                public static let GroupF = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupF.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group F",
-                    comment: "The title of the Group F group in the World Cup Group Stage.")
-                public static let GroupG = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupG.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group G",
-                    comment: "The title of the Group G group in the World Cup Group Stage.")
-                public static let GroupH = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupH.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group H",
-                    comment: "The title of the Group H group in the World Cup Group Stage.")
-                public static let GroupI = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupI.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group I",
-                    comment: "The title of the Group I group in the World Cup Group Stage.")
-                public static let GroupJ = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupJ.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group J",
-                    comment: "The title of the Group J group in the World Cup Group Stage.")
-                public static let GroupK = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupK.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group K",
-                    comment: "The title of the Group K group in the World Cup Group Stage.")
-                public static let GroupL = MZLocalizedString(
-                    key: "WorldCup.GroupPhase.GroupL.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Group L",
-                    comment: "The title of the Group L group in the World Cup Group Stage.")
-                public static let RelatedMatchesLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.GroupPhase.RelatedMatchesLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Related matches",
-                    comment: "The label for the section in the World Cup widget showing the related matches of a team for the group phase.")
-            }
-
-            public struct RoundPhase {
-                public static let ScrollIndicatorAccessibilityLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.ScrollIndicatorAccessibilityLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Scroll to see previous or next matches",
-                    comment: "The accessibility label for the scroll indicator that lets users navigate through the matches in the World Cup widget.")
-                public static let Round32Label = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.Round32Label.v151",
-                    tableName: "WorldCup",
-                    value: "ROUND OF 32",
-                    comment: "The label for the 'Round of 32' phase in the World Cup widget.")
-                public static let Round16Label = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.Round16Label.v151",
-                    tableName: "WorldCup",
-                    value: "ROUND OF 16",
-                    comment: "The label for the 'Round of 16' phase in the World Cup widget.")
-                public static let QuarterFinalsLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.QuarterFinalsLabel.v151",
-                    tableName: "WorldCup",
-                    value: "QUARTER-FINALS",
-                    comment: "The label for the 'Quarter-finals' phase in the World Cup widget.")
-                public static let SemiFinalsLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.SemiFinalsLabel.v151",
-                    tableName: "WorldCup",
-                    value: "SEMI-FINALS",
-                    comment: "The label for the 'Semi-finals' phase in the World Cup widget.")
-                public static let BronzeFinalLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.BronzeFinalLabel.v151",
-                    tableName: "WorldCup",
-                    value: "BRONZE FINAL",
-                    comment: "The label for the 'Bronze final' match in the World Cup widget.")
-                public static let FinalLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.FinalLabel.v151",
-                    tableName: "WorldCup",
-                    value: "FINAL",
-                    comment: "The label for the 'Final' match in the World Cup widget.")
-                public static let UpcomingLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.UpcomingLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Upcoming",
-                    comment: "The label for an upcoming match in the World Cup widget round phase.")
-                public static let ThirdPlaceLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.ThirdPlaceLabel.v151",
-                    tableName: "WorldCup",
-                    value: "THIRD PLACE",
-                    comment: "The label for the 'Third place' winner in the World Cup widget.")
-                public static let WinWorldCupLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.RoundPhase.WinWorldCupLabel.v151",
-                    tableName: "WorldCup",
-                    value: "2026 WORLD CUP CHAMPIONS",
-                    comment: "The label for the World Cup championship winner in the World Cup widget.")
-            }
-
-            public struct EliminatedTeamSection {
-                public static let Title = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.EliminatedTeamSection.Title.v151",
-                    tableName: "WorldCup",
-                    value: "Still want to Follow Along?",
-                    comment: "The title of the section in the World Cup widget that shows when the selected team was eliminated.")
-                public static let Description = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.EliminatedTeamSection.Description.v151",
-                    tableName: "WorldCup",
-                    value: "Choose another team to keep up with the World Cup.",
-                    comment: "The description of the section in the World Cup widget that shows when the selected team was eliminated.")
-                public static let RemoveButtonLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.EliminatedTeamSection.RemoveButtonLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Remove",
-                    comment: "The label for the button in the eliminated section that removes the World Cup widget from the homepage.")
-                public static let RemoveButtonAccessibilityLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.EliminatedTeamSection.RemoveButtonAccessibilityLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Remove the World Cup widget",
-                    comment: "The accessibility label for the button in the eliminated section that removes the World Cup widget from the homepage.")
-                public static let ChooseTeamButtonLabel = MZLocalizedString(
-                    key: "WorldCup.HomepageWidget.EliminatedTeamSection.ChooseTeamButtonLabel.v151",
-                    tableName: "WorldCup",
-                    value: "Choose Team",
-                    comment: "The label for the button in the eliminated section that takes the user back to the team selection screen.")
-            }
-        }
-    }
-}
-
 // MARK: - Firefox Homepage
 extension String {
-    public struct FirefoxHomepage {
+    public enum FirefoxHomepage {
         public static let ScreenTitle = MZLocalizedString(
             key: "FirefoxHome.ScreenTitle.v144",
             tableName: "FirefoxHomepage",
             value: "Homepage",
             comment: "The title for the Firefox homepage, only used to denote the name of the destination screen in the system back navigation button long-press menu")
 
-        public struct PrivacyNotice {
+        public enum PrivacyNotice {
             public static let Body = MZLocalizedString(
                 key: "FirefoxHome.PrivacyNotice.Body.v148",
                 tableName: "FirefoxHomepage",
                 value: "We’ve updated our %@ to reflect the latest features in %@. %@",
                 comment: "Body label for the Privacy Notice card showed at the top of the homepage notifying users that the Privacy Notice has been updated. The %1$@ placeholder is for the string “Privacy Notice” which will contain a link to the updated privacy notice. The %2$@ placeholder is for the app name (e.g. Firefox). The %3$@ placeholder is for the string “Learn More” which will contain a link to specifically what has changed in the updated Privacy Notice")
+            public static let Headline = MZLocalizedString(
+                key: "FirefoxHome.PrivacyNotice.Headline.v160",
+                tableName: "FirefoxHomepage",
+                value: "Privacy Notice updated",
+                comment: "Heading for the Privacy Notice update card, displayed to notify users of recent changes to the terms.")
+            public static let MarkdownBody = MZLocalizedString(
+                key: "FirefoxHome.PrivacyNotice.Body.Markdown.v160",
+                tableName: "FirefoxHomepage",
+                value: "We’ve updated our [Privacy Notice](PRIVACY_NOTICE_URL) to reflect the latest features in %@.",
+                comment: "Body text for the Privacy Notice update card. This string uses markdown links: [Link text here](URL_PLACEHOLDER_HERE). Translate only the text *inside* square brackets: [Privacy Notice]. For example, “[隐私政策](PRIVACY_NOTICE_URL)”. The PRIVACY_NOTICE_URL placeholder links to the updated policy. The %@ placeholder is the app name (e.g. Firefox). More info: https://www.markdownguide.org/basic-syntax/#links")
             public static let PrivacyNoticeLink = MZLocalizedString(
                 key: "FirefoxHome.PrivacyNotice.PrivacyNoticeLink.v148",
                 tableName: "FirefoxHomepage",
@@ -1366,8 +1155,8 @@ extension String {
                 comment: "Label for the “Learn More” link inserted into the second placeholder of the Privacy Notice body label. This text will appear as a tappable link directing users to detailed information about what has changed in the updated Privacy Notice.")
         }
 
-        public struct HomeTabBanner {
-            public struct EvergreenMessage {
+        public enum HomeTabBanner {
+            public enum EvergreenMessage {
                 public static let HomeTabBannerTitle = MZLocalizedString(
                     key: "DefaultBrowserCard.Title",
                     tableName: "Default Browser",
@@ -1386,7 +1175,7 @@ extension String {
             }
         }
 
-        public struct JumpBackIn {
+        public enum JumpBackIn {
             public static let SyncedTabTitle = MZLocalizedString(
                 key: "FirefoxHomepage.JumpBackIn.TabPickup.v104",
                 tableName: nil,
@@ -1404,7 +1193,25 @@ extension String {
                 comment: "Accessibility action title to open the synced tab for tab pickup on the Firefox homepage in the Jump Back In section.")
         }
 
-        public struct Pocket {
+        public enum TrackerBlocker {
+            public static let TrackersBlockedTemp = MZLocalizedString(
+                key: "FirefoxHomepage.TrackerBlocker.TrackersBlocked.v153b",
+                tableName: "FirefoxHomepage",
+                value: "Trackers Blocked: %@",
+                comment: "The numbers of trackers we've blocked since we started tracking. The %@ placeholder is the actual number of trackers blocked.")
+            public static let TrackersBlocked = MZLocalizedString(
+                key: "FirefoxHomepage.TrackerBlocker.TrackersBlocked.v155",
+                tableName: "FirefoxHomepage",
+                value: "Trackers Blocked: %@",
+                comment: "The numbers of trackers we've blocked since we started tracking. The %@ placeholder is the actual number of trackers blocked.")
+            public static let NoTrackersBlocked = MZLocalizedString(
+                key: "FirefoxHomepage.TrackerBlocker.NoTrackersBlocked.v153",
+                tableName: "FirefoxHomepage",
+                value: "You’re Protected",
+                comment: "The text shown when we turn on the Tracker Blocker feature on the homepage, and the number of trackers blocked is zero.")
+        }
+
+        public enum Pocket {
             public static let NewsSectionTitle = MZLocalizedString(
                 key: "FirefoxHome.Stories.NewsSectionTitle.v149",
                 tableName: "FirefoxHomepage",
@@ -1431,7 +1238,7 @@ extension String {
                 tableName: "FirefoxHomepage",
                 value: "All",
                 comment: "On the homepage, in the category selection bar, in the stories section, this will be the title of the button indicating that all story categories are currently selected.")
-            public struct Footer {
+            public enum Footer {
                 public static let Title = MZLocalizedString(
                     key: "FirefoxHomepage.Pocket.Footer.Title.v116",
                     tableName: "Footer",
@@ -1452,7 +1259,7 @@ extension String {
 
         public struct RecentlySaved { }
 
-        public struct Shortcuts {
+        public enum Shortcuts {
             public static let SectionTitle = MZLocalizedString(
                 key: "FirefoxHomepage.Shortcuts.SectionTitle.v142",
                 tableName: "FirefoxHomepage",
@@ -1471,7 +1278,7 @@ extension String {
                 comment: "Accessibility label for shortcuts tile on the Firefox home page, indicating that the tile is a pinned tile. %@ is the title of the website."
             )
 
-            public struct AddShortcut {
+            public enum AddShortcut {
                 public static let TileTitle = MZLocalizedString(
                     key: "FirefoxHomepage.Shortcuts.AddShortcut.TileTitle.v153",
                     tableName: "FirefoxHomepage",
@@ -1509,7 +1316,7 @@ extension String {
                     comment: "The title for the button that saves a new website shortcut to the Firefox homepage shortcuts section.")
             }
 
-            public struct Library {
+            public enum Library {
                 public static let Title = MZLocalizedString(
                     key: "FirefoxHomepage.Shortcuts.Library.Title.v143",
                     tableName: "FirefoxHomepage",
@@ -1518,7 +1325,7 @@ extension String {
             }
         }
 
-        public struct SearchBar {
+        public enum SearchBar {
             public static let PlaceholderTitle = MZLocalizedString(
                 key: "FirefoxHomepage.SearchBar.PlaceholderTitle.v142",
                 tableName: "FirefoxHomepage",
@@ -1528,7 +1335,7 @@ extension String {
 
         public struct YourLibrary { }
 
-        public struct ContextualMenu {
+        public enum ContextualMenu {
             public static let Settings = MZLocalizedString(
                 key: "FirefoxHomepage.ContextualMenu.Settings.v101",
                 tableName: nil,
@@ -1539,9 +1346,14 @@ extension String {
                 tableName: nil,
                 value: "Our Sponsors & Your Privacy",
                 comment: "The title for the Sponsored Content context menu action for sponsored tiles in the Firefox home page shortcuts section. Clicking this brings the users to a support page where users can learn more about Sponsored content and how it works.")
+            public static let ChangeWallpaper = MZLocalizedString(
+                key: "FirefoxHomepage.ContextualMenu.ChangeWallpaper.v162",
+                tableName: "FirefoxHomepage",
+                value: "Change Wallpaper…",
+                comment: "The title of the context menu action shown when long pressing an empty area of the Firefox homepage. Tapping it opens the wallpaper settings screen.")
         }
 
-        public struct FeltPrivacyUI {
+        public enum FeltPrivacyUI {
             public static let Title = MZLocalizedString(
                 key: "FirefoxHomepage.FeltPrivacyUI.Title.v122",
                 tableName: "FirefoxHomepage",
@@ -1566,7 +1378,7 @@ extension String {
 // MARK: - Keyboard shortcuts/"hotkeys"
 extension String {
     /// Identifiers of all new strings should begin with `Keyboard.Shortcuts.`
-    public struct KeyboardShortcuts {
+    public enum KeyboardShortcuts {
         public static let ActualSize = MZLocalizedString(
             key: "Keyboard.Shortcuts.ActualSize",
             tableName: nil,
@@ -1698,7 +1510,7 @@ extension String {
             value: "Zoom Out",
             comment: "A label indicating the keyboard shortcut of shrinking the view of the current web page. This label is displayed in the Discoverability overlay when a user presses the Command key. The Discoverability overlay and shortcut become available only when a user has connected a hardware keyboard to an iPad. See https://drive.google.com/file/d/1gH3tbvDceg7yG5N67NIHS-AXgDgCzBHN/view?usp=sharing for more details.")
 
-        public struct Sections {
+        public enum Sections {
             public static let Bookmarks = MZLocalizedString(
                 key: "Keyboard.Shortcuts.Section.Bookmark",
                 tableName: nil,
@@ -1726,8 +1538,8 @@ extension String {
 // MARK: - Library Panel
 extension String {
     /// Identifiers of all new strings should begin with `LibraryPanel.{PanelName}.`
-    public struct LibraryPanel {
-        public struct Sections {
+    public enum LibraryPanel {
+        public enum Sections {
             public static let LastHour = MZLocalizedString(
                 key: "LibraryPanel.Sections.LastHour.v134",
                 tableName: "LibraryPanel",
@@ -1757,7 +1569,7 @@ extension String {
 
         public struct Bookmarks { }
 
-        public struct History {
+        public enum History {
             public static let SearchHistoryPlaceholder = MZLocalizedString(
                 key: "LibraryPanel.History.SearchHistoryPlaceholder.v99",
                 tableName: nil,
@@ -1794,7 +1606,12 @@ extension String {
                 value: "Delete",
                 comment: "Within the history panel, a user can navigate into a screen with only grouped history items. Within that screen, a user can now swipe to delete a single item in the list. This label informs the user of a deletion action on the item.")
 
-            public struct ClearHistorySheet {
+            public enum ClearHistorySheet {
+                public static let TitleV2 = MZLocalizedString(
+                    key: "LibraryPanel.History.ClearHistorySheet.Title.v162",
+                    tableName: "HistoryPanel",
+                    value: "Delete history, cookies, and other browsing data from %@, including history synced with other devices.",
+                    comment: "Message of the confirmation dialogue to clear browsing data. Explains what data will be deleted, including history synced with other devices. %@ is the app name (e.g. Firefox).")
                 public static let Title = MZLocalizedString(
                     key: "LibraryPanel.History.Title.v138",
                     tableName: "HistoryPanel",
@@ -1836,8 +1653,8 @@ extension String {
 
 // MARK: - Micro survey
 extension String {
-    public struct Microsurvey {
-        public struct Prompt {
+    public enum Microsurvey {
+        public enum Prompt {
             public static let LogoImageA11yLabel = MZLocalizedString(
                 key: "Microsurvey.Prompt.LogoImage.AccessibilityLabel.v129",
                 tableName: "Microsurvey",
@@ -1860,7 +1677,7 @@ extension String {
                 comment: "On top of the bottom toolbar, there can be a microsurvey prompt, this is the accessibility label for the close button that appears on the prompt that allows the user to dismiss the microsurvey prompt.")
         }
 
-        public struct Survey {
+        public enum Survey {
             public static let SurveyA11yLabel = MZLocalizedString(
                 key: "Microsurvey.Survey.Sheet.AccessibilityLabel.v130",
                 tableName: "Microsurvey",
@@ -1902,7 +1719,7 @@ extension String {
                 value: "Submit",
                 comment: "After engaging with the microsurvey prompt, the microsurvey pops up as a bottom sheet for the user to answer, this the title of button on the survey that a user can tap on to submit their responses.")
 
-            public struct Options {
+            public enum Options {
                 public static let LikertScaleOption1 = MZLocalizedString(
                     key: "Microsurvey.Survey.Options.VerySatisfied.v132",
                     tableName: "Microsurvey",
@@ -1935,7 +1752,7 @@ extension String {
                     comment: "On the microsurvey, this is the title for one of the options that the user can select to answer the survey. It indicates that the user has not use the feature that the survey is inquiring about.")
             }
 
-            public struct ConfirmationPage {
+            public enum ConfirmationPage {
                 public static let HeaderLabel = MZLocalizedString(
                     key: "Microsurvey.Survey.ConfirmationPage.HeaderLabel.v127",
                     tableName: "Microsurvey",
@@ -1953,109 +1770,409 @@ extension String {
 
 // MARK: - Native Error Page
 extension String {
-    public struct NativeErrorPage {
-        public static let ButtonLabel = MZLocalizedString(
-            key: "NativeErrorPage.ButtonLabel.v131",
+    public enum NativeErrorPage {
+        public static let TryAgainButton = MZLocalizedString(
+            key: "NativeErrorPage.TryAgainButton.v162",
             tableName: "NativeErrorPage",
-            value: "Reload",
-            comment: "On error page, this is the text on a button that will try to load the page again.")
+            value: "Try Again",
+            comment: "On error page, button to try loading the page again.")
         public static let GoBackButton = MZLocalizedString(
-            key: "NativeErrorPage.GoBackButton.v149",
+            key: "NativeErrorPage.GoBackButton.v162",
             tableName: "NativeErrorPage",
             value: "Go Back (Recommended)",
-            comment: "On error page, this is the text on a button that will go back to the previous page. Recommended action.")
-        public struct NoInternetConnection {
+            comment: "On error page, button that takes the user back to the previous page. Displayed when Firefox stops a page from loading because of suspicious elements and displays an error page instead. This is the recommended action.")
+        public static let ErrorCodeLabel = MZLocalizedString(
+            key: "NativeErrorPage.ErrorCodeLabel.v162",
+            tableName: "NativeErrorPage",
+            value: "Error code: %@",
+            comment: "On error page, the label for the error code. %@ is the error code (e.g. SSL_ERROR_BAD_CERT_DOMAIN).")
+        public enum Generic {
             public static let TitleLabel = MZLocalizedString(
-                key: "NativeErrorPage.NoInternetConnection.TitleLabel.v131",
+                key: "NativeErrorPage.Generic.TitleLabel.v162",
                 tableName: "NativeErrorPage",
-                value: "Looks like there’s a problem with your internet connection.",
-                comment: "On error page, this is the title for no internet connection")
+                value: "Looks like there’s a problem with this site",
+                comment: "On error page, the title for a generic error when loading a webpage.")
             public static let Description = MZLocalizedString(
-                key: "NativeErrorPage.NoInternetConnection.Description.v131",
+                key: "NativeErrorPage.Generic.Description.v162",
+                tableName: "NativeErrorPage",
+                value: "%1$@ couldn’t connect to %2$@. The site may be temporarily unavailable, it may have moved to a different address, or your firewall or proxy may be blocking the connection.\n\nCheck your connection settings and try again.",
+                comment: "On error page, the description for a generic error when loading a website. %1$@ is the app name (e.g. Firefox). %2$@ is the site address (e.g. example.com).")
+        }
+        public enum NoInternet {
+            public static let TitleLabel = MZLocalizedString(
+                key: "NativeErrorPage.NoInternet.TitleLabel.v162",
+                tableName: "NativeErrorPage",
+                value: "Looks like there’s a problem with your internet connection",
+                comment: "On error page, title shown when the requested website can't load because the device isn't connected to the internet.")
+            public static let Description = MZLocalizedString(
+                key: "NativeErrorPage.NoInternet.Description.v162",
                 tableName: "NativeErrorPage",
                 value: "Try connecting on a different device. Check your modem or router. Disconnect and reconnect to Wi-Fi.",
-                comment: "On error page, this is the description for no internet connection.")
+                comment: "On error page, troubleshooting suggestions shown when websites can't load because the device isn't connected to the internet.")
         }
-        public struct GenericError {
+        public enum NoResponse {
             public static let TitleLabel = MZLocalizedString(
-                key: "NativeErrorPage.GenericError.TitleLabel.v131",
+                key: "NativeErrorPage.NoResponse.TitleLabel.v162",
                 tableName: "NativeErrorPage",
-                value: "Be careful. Something doesn’t look right.",
-                comment: "On error page, this is the title for generic error.")
+                value: "Looks like there’s a problem with this site",
+                comment: "On error page, title shown when a site sends back an empty page.")
             public static let Description = MZLocalizedString(
-                key: "NativeErrorPage.GenericError.Description.v134",
+                key: "NativeErrorPage.NoResponse.Description.v162",
                 tableName: "NativeErrorPage",
-                value: "The owner of %@ hasn’t set it up properly and a secure connection can’t be created.",
-                comment: "On error page, this is the description for a generic error. %@ is the site url.")
+                value: "%@ sent back an empty page.\n\nCheck to make sure you’ve typed the website address correctly and try again in a few moments.",
+                comment: "On error page, message shown when a site sends back an empty page. %@ is the site address (e.g. example.com).")
         }
-        public struct BadCertDomain {
-            public static let AdvancedButton = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.AdvancedButton.v149",
-                tableName: "NativeErrorPage",
-                value: "Advanced",
-                comment: "On certificate error page, this is the text on a button that will show advanced information about the certificate error.")
-            public static let AdvancedInfo = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.AdvancedInfo.v149",
-                tableName: "NativeErrorPage",
-                value: "%1$@ doesn’t trust this site because the certificate found isn’t valid for %2$@.",
-                comment: "On certificate error page, this is the advanced information explaining why the certificate is invalid. %1$@ is the app name (e.g. Firefox). %2$@ is the site URL.")
-            public static let AdvancedSecurityInfo = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.AdvancedSecurityInfo.v149",
-                tableName: "NativeErrorPage",
-                value: "This site doesn’t allow connections that aren’t secure.",
-                comment: "On certificate error page, this is the security information shown in the advanced section.")
-            public static let AdvancedWarning1 = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.AdvancedWarning1.v149",
-                tableName: "NativeErrorPage",
-                value: "You might need to sign in to your Wi-Fi network, or check your VPN settings.",
-                comment: "On certificate error page, this is the first warning message in the advanced section suggesting possible solutions.")
-            public static let AdvancedWarning2 = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.AdvancedWarning2.v149",
-                tableName: "NativeErrorPage",
-                value: "If you’re on a corporate network, your support team might have more info.",
-                comment: "On certificate error page, this is the second warning message in the advanced section for users on corporate networks.")
-            public static let Description = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.Description.v149",
-                tableName: "NativeErrorPage",
-                value: "Someone pretending to be the site could try to steal your personal info. Your connection settings could also be set up incorrectly.",
-                comment: "On certificate error page, this is the description explaining the security risk.")
-            public static let HideAdvancedButton = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.HideAdvancedButton.v149",
-                tableName: "NativeErrorPage",
-                value: "Hide advanced",
-                comment: "On certificate error page, this is the text on a button that will hide the advanced information section.")
-            public static let LearnMoreLink = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.LearnMoreLink.v149",
-                tableName: "NativeErrorPage",
-                value: "Learn more",
-                comment: "On certificate error page, this is a link to learn more about certificate errors.")
-            public static let ProceedButton = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.ProceedButton.v149",
-                tableName: "NativeErrorPage",
-                value: "Proceed to %@ (Risky)",
-                comment: "On certificate error page, this is the text on a button that will proceed to the site despite the certificate error. %@ is the site URL. This is a risky action.")
+        public enum AccountSignIn {
             public static let TitleLabel = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.TitleLabel.v149",
+                key: "NativeErrorPage.AccountSignIn.TitleLabel.v162",
                 tableName: "NativeErrorPage",
-                value: "Be careful. Something doesn’t look right.",
-                comment: "On certificate error page, this is the title warning the user about a potential security issue.")
-            public static let ViewCertificateLink = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.ViewCertificateLink.v149",
+                value: "Looks like there’s a problem signing in",
+                comment: "On error page, the title shown when a site that uses a Mozilla account for sign in sends a bad request.")
+            public static let Description = MZLocalizedString(
+                key: "NativeErrorPage.AccountSignIn.Description.v162",
                 tableName: "NativeErrorPage",
-                value: "View the site’s certificate",
-                comment: "On certificate error page, this is a link that will show the site’s certificate details.")
-            public static let ErrorCodeLabel = MZLocalizedString(
-                key: "NativeErrorPage.BadCertDomain.ErrorCodeLabel.v149",
+                value: "The URL %1$@ used for your Mozilla account isn’t working.\n\nYou can try to sign in and return to %1$@ after.",
+                comment: "On error page, the description shown when a site that uses a Mozilla account for sign in sends a bad request. %1$@ is the address of that site (e.g. example.com).")
+        }
+        public enum Security {
+            public static let TitleLabel = MZLocalizedString(
+                key: "NativeErrorPage.Security.TitleLabel.v162",
                 tableName: "NativeErrorPage",
-                value: "Error code: %@",
-                comment: "On certificate error page, this is the label prefix for the error code. %@ is the error code (e.g. SSL_ERROR_BAD_CERT_DOMAIN).")
+                value: "Be careful.\nSomething doesn’t look right.",
+                comment: "On error page, the title shown when Firefox blocks a website from loading because there may be a security issue with the site, such as a certificate error.")
+            public static let HSTSNotice = MZLocalizedString(
+                key: "NativeErrorPage.Security.HSTSNotice.v162",
+                tableName: "NativeErrorPage",
+                value: "This site requires a secure connection, and you can’t add an exception to visit it.",
+                comment: "On error page, additional message displayed after the main description of the issue when loading the website. Only displayed when the site requires a secure connection (HSTS) and the requirement can't be bypassed.")
+            public enum Advanced {
+                public static let TitleLabel = MZLocalizedString(
+                    key: "NativeErrorPage.Security.Advanced.TitleLabel.v162",
+                    tableName: "NativeErrorPage",
+                    value: "Advanced",
+                    comment: "On error page, title of the section that shows more details about the error and additional advanced options for the user. Tapping it expands the section.")
+                public static let Summary = MZLocalizedString(
+                    key: "NativeErrorPage.Security.Advanced.Summary.v162",
+                    tableName: "NativeErrorPage",
+                    value: "This site doesn’t allow connections that aren’t secure.",
+                    comment: "On error page, summary of the issue displayed under the 'Advanced' title.")
+                public static let LearnMoreLink = MZLocalizedString(
+                    key: "NativeErrorPage.Security.Advanced.LearnMoreLink.v162",
+                    tableName: "NativeErrorPage",
+                    value: "Learn more…",
+                    comment: "On error page, in the expanded 'Advanced' section, a link to a support article about the error.")
+                public static let ViewCertificateButton = MZLocalizedString(
+                    key: "NativeErrorPage.Security.Advanced.ViewCertificateButton.v162",
+                    tableName: "NativeErrorPage",
+                    value: "View Site Certificate",
+                    comment: "On error page, in the 'Advanced' section, a button to display the site's certificate details.")
+                public static let ProceedButton = MZLocalizedString(
+                    key: "NativeErrorPage.Security.Advanced.ProceedButton.v162",
+                    tableName: "NativeErrorPage",
+                    value: "Proceed to Site (Risky)",
+                    comment: "On error page, in the 'Advanced' section, a button to proceed with loading the suspicious site despite concerns. This is a risky/dangerous action.")
+                public static let ExpandedValue = MZLocalizedString(
+                    key: "NativeErrorPage.Security.Advanced.ExpandedValue.v163",
+                    tableName: "NativeErrorPage",
+                    value: "Expanded",
+                    comment: "On error page, VoiceOver accessibility value read for the 'Advanced' section header when the section is expanded.")
+                public static let CollapsedValue = MZLocalizedString(
+                    key: "NativeErrorPage.Security.Advanced.CollapsedValue.v163",
+                    tableName: "NativeErrorPage",
+                    value: "Collapsed",
+                    comment: "On error page, VoiceOver accessibility value read for the 'Advanced' section header when the section is collapsed.")
+            }
+            public enum BadCert {
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.Security.BadCert.Description.v162",
+                    tableName: "NativeErrorPage",
+                    value: "Someone pretending to be the site could try to steal things like credit card info, passwords, or emails.",
+                    comment: "On certificate error page, the description explaining the security risk of visiting the site when the certificate can't be trusted.")
+                public static let NotValidForSite = MZLocalizedString(
+                    key: "NativeErrorPage.Security.BadCert.NotValidForSite.v162",
+                    tableName: "NativeErrorPage",
+                    value: "%1$@ doesn’t trust this site because the certificate found isn’t valid for %2$@.",
+                    comment: "On certificate error page, in the 'Advanced' section, explains why Firefox stopped the page from loading. %1$@ is the app name (e.g. Firefox). %2$@ is the site address (e.g. example.com).")
+                public static let NetworkTip = MZLocalizedString(
+                    key: "NativeErrorPage.Security.BadCert.NetworkTip.v162",
+                    tableName: "NativeErrorPage",
+                    value: "You might need to sign in to your Wi-Fi network, or check your VPN settings. If you’re on a corporate network, your support team might have more info.",
+                    comment: "On certificate error page, in the 'Advanced' section, suggests troubleshooting options.")
+                public static let DeviceClock = MZLocalizedString(
+                    key: "NativeErrorPage.Security.BadCert.DeviceClock.v162",
+                    tableName: "NativeErrorPage",
+                    value: "Your device’s clock is set to %1$@ %2$@. If this is right, the issue is likely with the site. If it’s wrong, change it in your device’s settings.",
+                    comment: "On certificate error page, in the 'Advanced' section, displayed when there are certificate date errors (date on device conflicts with validity date on certificate). %1$@ is the device's current time and %2$@ is the device's current date, displayed in the locale's format.")
+                public enum NotYetValid {
+                    public static let Summary = MZLocalizedString(
+                        key: "NativeErrorPage.Security.BadCert.NotYetValid.Summary.v162",
+                        tableName: "NativeErrorPage",
+                        value: "%1$@ doesn’t trust this site because it looks like the certificate provided isn’t valid until %2$@ on %3$@.",
+                        comment: "On certificate error page, in the 'Advanced' section, explains that Firefox doesn't trust the site because of the date mismatch between the device and the certificate (certificate validity start date appears to be in the future). %1$@ is the app name (e.g. Firefox). %2$@ is the time and %3$@ is the date the certificate becomes valid.")
+                }
+                public enum Expired {
+                    public static let Summary = MZLocalizedString(
+                        key: "NativeErrorPage.Security.BadCert.Expired.Summary.v162",
+                        tableName: "NativeErrorPage",
+                        value: "%1$@ doesn’t trust this site because it looks like the issuer of the certificate expired at %2$@ %3$@.",
+                        comment: "On certificate error page, in the 'Advanced' section, displayed when the certificate or its issuer has expired. %1$@ is the app name (e.g. Firefox). %2$@ is the time and %3$@ is the date the certificate expired.")
+                }
+                public enum ExpiredIssuer {
+                    public static let Description = MZLocalizedString(
+                        key: "NativeErrorPage.Security.BadCert.ExpiredIssuer.Description.v162",
+                        tableName: "NativeErrorPage",
+                        value: "Either the site isn’t set up right or your device’s clock is set to the wrong date/time.",
+                        comment: "On certificate error page, displayed when it seems like the certificate's issuer has expired, but it could be due to the device not being set to the correct time or date.")
+                }
+                public enum InvalidCertificate {
+                    public static let Summary = MZLocalizedString(
+                        key: "NativeErrorPage.Security.BadCert.InvalidCertificate.Summary.v162",
+                        tableName: "NativeErrorPage",
+                        value: "The owner of %@ hasn’t set it up properly and a secure connection can’t be created.",
+                        comment: "On certificate error page, in the 'Advanced' section, displayed when the site's certificate is invalid. %@ is the site address (e.g. example.com).")
+                }
+                public enum BadDomain {
+                    public static let Description = MZLocalizedString(
+                        key: "NativeErrorPage.Security.BadCert.BadDomain.Description.v162",
+                        tableName: "NativeErrorPage",
+                        value: "Someone pretending to be the site could try to steal your personal info. Your connection settings could also be set up incorrectly.",
+                        comment: "On certificate error page, displayed when the site's certificate doesn't match the site's address.")
+                }
+                public enum CertificateTransparency {
+                    public static let Summary = MZLocalizedString(
+                        key: "NativeErrorPage.Security.BadCert.CertificateTransparency.Summary.v162",
+                        tableName: "NativeErrorPage",
+                        value: "%1$@ doesn’t trust %2$@ because it couldn’t prove it meets public certificate transparency requirements.",
+                        comment: "On certificate error page, in the 'Advanced' section, displayed when the site's certificate doesn't meet Firefox's transparency requirements. %1$@ is the app name (e.g. Firefox). %2$@ is the site address (e.g. example.com).")
+                }
+            }
+            public enum BadECHConfig {
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.Security.BadECHConfig.Description.v162",
+                    tableName: "NativeErrorPage",
+                    value: "This site isn’t set up correctly. Someone might be able to see that you are visiting %@.",
+                    comment: "On error page, the description shown when the site's Encrypted Client Hello (ECH) setup is broken, which could expose the user's activity to third parties. %@ is the site address (e.g. example.com).")
+            }
+            public enum NoCypherOverlap {
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.Security.NoCypherOverlap.Description.v162",
+                    tableName: "NativeErrorPage",
+                    value: "%1$@ can’t create a secure connection to the server at %2$@.",
+                    comment: "On error page, the description shown when the app and the server don't share a supported way to encrypt the connection. %1$@ is the app name (e.g. Firefox). %2$@ is the site address (e.g. example.com).")
+                public static let HSTSNotice = MZLocalizedString(
+                    key: "NativeErrorPage.Security.NoCypherOverlap.HSTSNotice.v162",
+                    tableName: "NativeErrorPage",
+                    value: "This site requires a secure connection, and won’t allow an exception.",
+                    comment: "On error page, when the browser and site can't agree on an encryption method, additional message displayed if the site requires a secure connection (HSTS), which the browser can't create.")
+            }
+            public enum HTTPAuthDisabled {
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.Security.HTTPAuthDisabled.Description.v162",
+                    tableName: "NativeErrorPage",
+                    value: "Someone pretending to be the site could try to steal things like your username, password, or email.",
+                    comment: "On error page, the description shown when a site asks for a username and password over a connection that isn't secure.")
+                public static let Summary = MZLocalizedString(
+                    key: "NativeErrorPage.Security.HTTPAuthDisabled.Summary.v162",
+                    tableName: "NativeErrorPage",
+                    value: "%1$@ doesn’t trust %2$@ because the connection isn’t secure. Try changing the URL to HTTPS.",
+                    comment: "On error page, shown under the 'Advanced' title when a site asks for a username and password over a connection that isn't secure. Suggestion to change the protocol in the URL from http:// to https:// and try again. %1$@ is the app name (e.g. Firefox). %2$@ is the site address (e.g. example.com).")
+            }
+            public enum CrossOriginPolicy {
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.Security.CrossOriginPolicy.Description.v162",
+                    tableName: "NativeErrorPage",
+                    value: "%@ didn’t load this page because it looks like the security configuration doesn’t match the previous page.\n\nSometimes websites set up protections for themselves and people like you from unwanted interactions with other sites.",
+                    comment: "On error page, the description shown when there is a mismatch between the cross-origin security policy (either COOP or COEP) of the previous page and the requested page. %@ is the app name (e.g. Firefox). These policies are set up to protect the site and its users and therefore the error in connection is intended.")
+                public static let LearnMoreLink = MZLocalizedString(
+                    key: "NativeErrorPage.Security.CrossOriginPolicy.LearnMoreLink.v162",
+                    tableName: "NativeErrorPage",
+                    value: "Learn more about Cross Origin Opener Policies (COOP)…",
+                    comment: "On error page, a link to a support article about Cross Origin Opener Policies (COOP).")
+            }
+        }
+        public enum Legacy {
+            public static let ButtonLabel = MZLocalizedString(
+                key: "NativeErrorPage.ButtonLabel.v155",
+                tableName: "NativeErrorPage",
+                value: "Try Again",
+                comment: "On error page, this is the text on a button that will try to load the page again.")
+            public static let GoBackButton = MZLocalizedString(
+                key: "NativeErrorPage.GoBackButton.v149",
+                tableName: "NativeErrorPage",
+                value: "Go Back (Recommended)",
+                comment: "On error page, this is the text on a button that will go back to the previous page. Recommended action.")
+            public enum NoInternetConnection {
+                public static let TitleLabel = MZLocalizedString(
+                    key: "NativeErrorPage.NoInternetConnection.TitleLabel.v131",
+                    tableName: "NativeErrorPage",
+                    value: "Looks like there’s a problem with your internet connection.",
+                    comment: "On error page, this is the title for no internet connection")
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.NoInternetConnection.Description.v131",
+                    tableName: "NativeErrorPage",
+                    value: "Try connecting on a different device. Check your modem or router. Disconnect and reconnect to Wi-Fi.",
+                    comment: "On error page, this is the description for no internet connection.")
+            }
+            public enum CellularDataRestricted {
+                public static let TitleLabel = MZLocalizedString(
+                    key: "NativeErrorPage.CellularDataRestricted.TitleLabel.v156",
+                    tableName: "NativeErrorPage",
+                    value: "Cellular data is turned off for %@.",
+                    comment: "On error page, title shown when the app can't connect because cellular data is turned off for this specific app in iOS settings. %@ is the app name (e.g. Firefox).")
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.CellularDataRestricted.Description.v156",
+                    tableName: "NativeErrorPage",
+                    value: "Connect to Wi-Fi or go to iOS Settings and turn on cellular data for %@.",
+                    comment: "On error page, message shown when the app can't connect because cellular data is turned off for the app and explaining to the user how to troubleshoot. %@ is the app name (e.g. Firefox).")
+            }
+            public enum GenericError {
+                public static let TitleLabel = MZLocalizedString(
+                    key: "NativeErrorPage.GenericError.TitleLabel.v158",
+                    tableName: "NativeErrorPage",
+                    value: "Looks like there’s a problem with this site",
+                    comment: "On error page, this is the title for generic error.")
+                public static let DescriptionSuffix = MZLocalizedString(
+                    key: "NativeErrorPage.GenericError.Description.v158",
+                    tableName: "NativeErrorPage",
+                    value: "The site may be temporarily unavailable, it may have moved to a different address, or your firewall or proxy may be blocking the connection.\n\nCheck your connection settings and try again.",
+                    comment: "Additional explanation displayed on the native error page for the generic error. Lists possible causes and advises the user to check their connection settings and try again.")
+                public static let DescriptionPrefixWithURL = MZLocalizedString(
+                    key: "NativeErrorPage.GenericError.Description.v158.withURL",
+                    tableName: "NativeErrorPage",
+                    value: "%1$@ couldn’t connect to %2$@.",
+                    comment: "First sentence of the generic error description when the requested URL is known. %1$@ is the app name and %2$@ is the requested URL.")
+                public static let DescriptionPrefixWithoutURL = MZLocalizedString(
+                    key: "NativeErrorPage.GenericError.Description.v158.withoutURL",
+                    tableName: "NativeErrorPage",
+                    value: "%1$@ couldn’t reach the requested URL.",
+                    comment: "First sentence of the generic error description when the requested URL is not available. %1$@ is the app name.")
+            }
+            public enum BadCertDomain {
+                public static let AdvancedButton = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.AdvancedButton.v149",
+                    tableName: "NativeErrorPage",
+                    value: "Advanced",
+                    comment: "On certificate error page, this is the text on a button that will show advanced information about the certificate error.")
+                public static let AdvancedInfo = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.AdvancedInfo.v149",
+                    tableName: "NativeErrorPage",
+                    value: "%1$@ doesn’t trust this site because the certificate found isn’t valid for %2$@.",
+                    comment: "On certificate error page, this is the advanced information explaining why the certificate is invalid. %1$@ is the app name (e.g. Firefox). %2$@ is the site URL.")
+                public static let AdvancedSecurityInfo = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.AdvancedSecurityInfo.v149",
+                    tableName: "NativeErrorPage",
+                    value: "This site doesn’t allow connections that aren’t secure.",
+                    comment: "On certificate error page, this is the security information shown in the advanced section.")
+                public static let AdvancedWarning1 = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.AdvancedWarning1.v149",
+                    tableName: "NativeErrorPage",
+                    value: "You might need to sign in to your Wi-Fi network, or check your VPN settings.",
+                    comment: "On certificate error page, this is the first warning message in the advanced section suggesting possible solutions.")
+                public static let AdvancedWarning2 = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.AdvancedWarning2.v149",
+                    tableName: "NativeErrorPage",
+                    value: "If you’re on a corporate network, your support team might have more info.",
+                    comment: "On certificate error page, this is the second warning message in the advanced section for users on corporate networks.")
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.Description.v149",
+                    tableName: "NativeErrorPage",
+                    value: "Someone pretending to be the site could try to steal your personal info. Your connection settings could also be set up incorrectly.",
+                    comment: "On certificate error page, this is the description explaining the security risk.")
+                public static let HideAdvancedButton = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.HideAdvancedButton.v149",
+                    tableName: "NativeErrorPage",
+                    value: "Hide advanced",
+                    comment: "On certificate error page, this is the text on a button that will hide the advanced information section.")
+                public static let LearnMoreLink = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.LearnMoreLink.v149",
+                    tableName: "NativeErrorPage",
+                    value: "Learn more",
+                    comment: "On certificate error page, this is a link to learn more about certificate errors.")
+                public static let ProceedButton = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.ProceedButton.v149",
+                    tableName: "NativeErrorPage",
+                    value: "Proceed to %@ (Risky)",
+                    comment: "On certificate error page, this is the text on a button that will proceed to the site despite the certificate error. %@ is the site URL. This is a risky action.")
+                public static let TitleLabel = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.TitleLabel.v149",
+                    tableName: "NativeErrorPage",
+                    value: "Be careful. Something doesn’t look right.",
+                    comment: "On certificate error page, this is the title warning the user about a potential security issue.")
+                public static let ViewCertificateLink = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.ViewCertificateLink.v149",
+                    tableName: "NativeErrorPage",
+                    value: "View the site’s certificate",
+                    comment: "On certificate error page, this is a link that will show the site’s certificate details.")
+                public static let ErrorCodeLabel = MZLocalizedString(
+                    key: "NativeErrorPage.BadCertDomain.ErrorCodeLabel.v149",
+                    tableName: "NativeErrorPage",
+                    value: "Error code: %@",
+                    comment: "On certificate error page, this is the label prefix for the error code. %@ is the error code (e.g. SSL_ERROR_BAD_CERT_DOMAIN).")
+            }
+            public enum Wayback {
+                public static let TitleLabel = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.Title.v154",
+                    tableName: "NativeErrorPage",
+                    value: "Unable to connect",
+                    comment: "Title of the error page when the app is unable to connect to the server and will show a wayback fallback.")
+                public static let Description = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.Description.v154",
+                    tableName: "NativeErrorPage",
+                    value: "The site may be busy or unavailable. Try again later. If other pages won’t load, check your Wi-Fi or data connection. %@ can also search the Wayback Machine for an earlier version of this page.",
+                    comment: "Description of the error page when the app is unable to connect to the server and will show a wayback fallback. %@ is the app name (e.g. Firefox).")
+                public static let SearchLabel = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.SearchWayback.v155",
+                    tableName: "NativeErrorPage",
+                    value: "View Archived Version",
+                    comment: "Button label on the error page when the app is unable to connect to the server - clicking on the button launches a search for an earlier version of the page on the Wayback Machine.")
+                public static let WaybackButtonA11yHint = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.WaybackButtonA11yHint.v154",
+                    tableName: "NativeErrorPage",
+                    value: "Searches the Wayback Machine for an archived version of this page.",
+                    comment: "Accessibility hint read by VoiceOver describing what happens when the 'Check for earlier version' button is clicked.")
+                public static let CheckingLabel = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.Checking.v155",
+                    tableName: "NativeErrorPage",
+                    value: "Checking the Archive…",
+                    comment: "Label of the button on the connection error page - displayed if the user clicks on the button to requested an earlier version of the page and the search is in progress.")
+                public static let CouldNotReachLabel = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.CouldNotReach.v155",
+                    tableName: "NativeErrorPage",
+                    value: "We couldn’t reach the archive service.",
+                    comment: "Label shown when the app fails to reach the Wayback Machine while searching for an earlier version of a page.")
+                public static let RetryButton = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.Retry.v154",
+                    tableName: "NativeErrorPage",
+                    value: "Retry",
+                    comment: "Button label allowing the user to retry searching the Wayback Machine after a failed attempt.")
+                public static let NotFoundLabel = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.NotFound.v155",
+                    tableName: "NativeErrorPage",
+                    value: "No archived version found.",
+                    comment: "Label shown when wayback responds and says no snapshot was found.")
+                public static let SearchButton = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.Search.v155",
+                    tableName: "NativeErrorPage",
+                    value: "Search the web",
+                    comment: "Button label displayed when there is no archived version of a webpage, allowing the user to search for the page URL using their default search engine.")
+                public static let FooterDescription = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.FooterDescription.v155",
+                    tableName: "NativeErrorPage",
+                    value: "%@ can look for an earlier version of this page from the Internet Archive’s %@.",
+                    comment: "Footer text below the wayback button/card, explaining that the app can look for an archived version of the page via the Internet Archive's Wayback Machine. %1$@ is the app name (e.g. Firefox). %2$@ is the link text (Wayback Machine), which is a tappable link that opens web.archive.org.")
+                public static let LinkText = MZLocalizedString(
+                    key: "NativeErrorPage.Wayback.Error.LinkText.v155",
+                    tableName: "NativeErrorPage",
+                    value: "Wayback Machine",
+                    comment: "The tappable link text within the Wayback footer description, opens web.archive.org.")
+            }
         }
     }
 }
 
 // MARK: - Onboarding screens
 extension String {
-    public struct Onboarding {
+    public enum Onboarding {
         public static let PrivacyPolicyLinkButtonTitle = MZLocalizedString(
             key: "Onboarding.Welcome.Link.Action.v114",
             tableName: "Onboarding",
@@ -2067,8 +2184,77 @@ extension String {
             value: "Skip",
             comment: "Describes an action on some of the Onboarding screen, including the wallpaper onboarding screen. This string will be on a button so user can skip that onboarding page.")
 
-        public struct Modern {
-            public struct Welcome {
+        public enum MultiDay {
+            public enum NotificationCard {
+                public static let Title = MZLocalizedString(
+                    key: "Onboarding.MultiDay.NotificationCard.Title.v159",
+                    tableName: "Onboarding",
+                    value: "Stay in the Loop",
+                    comment: "Title for the onboarding card requesting permissions to send notifications.  “Stay in the loop” means “Remain informed”.")
+                public static let BodyText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.NotificationCard.BodyText.v159",
+                    tableName: "Onboarding",
+                    value: "Get %@ protection updates, tips, and your privacy report.",
+                    comment: "Body of the onboarding card requesting permissions to send notifications, with examples of notifications the user will receive. %@ is the name of the app (e.g., Firefox).")
+                public static let AcceptButtonText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.NotificationCard.AcceptButtonText.v159",
+                    tableName: "Onboarding",
+                    value: "Enable Notifications",
+                    comment: "Primary button on the onboarding card requesting permission to send notifications. Tapping this button accepts the permission request.")
+                public static let DeclineButtonText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.NotificationCard.DeclineButtonText.v159",
+                    tableName: "Onboarding",
+                    value: "Not Now",
+                    comment: "Secondary button on the onboarding card requesting permission to send notifications. Tapping this button declines the permission request.")
+            }
+            public enum HomeScreenNotificationsPopup {
+                public static let Title = MZLocalizedString(
+                    key: "Onboarding.MultiDay.HomeScreenNotificationsPopup.Title.v159",
+                    tableName: "Onboarding",
+                    value: "Get fresh privacy features",
+                    comment: "Title of the home screen popup requesting permission to send notifications. It emphasizes how notifications keep you updated on privacy features.")
+                public static let BodyText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.HomeScreenNotificationsPopup.BodyText.v159",
+                    tableName: "Onboarding",
+                    value: "Stay up to date on %@’s latest news.",
+                    comment: "Body of the home screen popup requesting permission to send notifications. It emphasizes how notifications keep you updated on news. %@ is a placeholder for the app name (e.g., Firefox).")
+                public static let EnableButtonText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.HomeScreenNotificationsPopup.EnableButtonText.v158",
+                    tableName: "Onboarding",
+                    value: "Enable Notifications",
+                    comment: "Button on the home screen popup requesting notification permissions. Tapping this button accepts the permission request.")
+                public static let AccessibilityCloseButtonText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.HomeScreenNotificationsPopup.EnableCloseButtonText.v159",
+                    tableName: "Onboarding",
+                    value: "Close",
+                    comment: "Voiceover text for the close button on the home screen popup requesting notification permissions. Tapping this button dismisses the popup.")
+            }
+            public enum SyncCard {
+                public static let Title = MZLocalizedString(
+                    key: "Onboarding.MultiDay.SyncCard.Title.v159",
+                    tableName: "Onboarding",
+                    value: "Sync Your Stuff",
+                    comment: "Title of the onboarding card that prompts users to enable syncing for their account data so they can access it across devices (e.g., history, passwords, payment information).")
+                public static let BodyText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.SyncCard.BodyText.v159",
+                    tableName: "Onboarding",
+                    value: "Instantly get passwords, history, and more on any device.",
+                    comment: "Body of the onboarding card that prompts users to enable syncing for their account data so they can access it across devices (e.g., history, passwords, payment information).")
+                public static let AcceptButtonText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.SyncCard.AcceptButtonText.v159",
+                    tableName: "Onboarding",
+                    value: "Sign in to Sync",
+                    comment: "Primary button on the onboarding card that prompts users to enable syncing for their account data. Tapping it directs the user sign into to their Mozilla account to access the feature.")
+                public static let DeclineButtonText = MZLocalizedString(
+                    key: "Onboarding.MultiDay.NotificationCard.DeclineButtonText.v159",
+                    tableName: "Onboarding",
+                    value: "Not Now",
+                    comment: "Secondary button on the onboarding card that prompts users to enable syncing for their account data. Tapping this button dismisses the prompt and closes the card.")
+            }
+        }
+
+        public enum Modern {
+            public enum Welcome {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.Welcome.Title.v140",
                     tableName: "Onboarding",
@@ -2091,7 +2277,7 @@ extension String {
                     comment: "Describes the action on the first onboarding page in our Onboarding screen. This string will be on a button so user can skip this onboarding card.")
             }
 
-            public struct Toolbar {
+            public enum Toolbar {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.Customization.Toolbar.Title.v140",
                     tableName: "Onboarding",
@@ -2114,7 +2300,7 @@ extension String {
                     comment: "String used to describe the option to save the user setting and continue to the next onboarding in Firefox Onboarding screens.")
             }
 
-            public struct Theme {
+            public enum Theme {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Customization.Theme.Title.v143",
                     tableName: "Onboarding",
@@ -2122,7 +2308,7 @@ extension String {
                     comment: "String used to describe the title of the theme customization onboarding page in our Onboarding screens.")
             }
 
-            public struct Sync {
+            public enum Sync {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.Sync.Title.v140",
                     tableName: "Onboarding",
@@ -2145,7 +2331,7 @@ extension String {
                     comment: "String used to describes the option to skip the Sync sign in during onboarding for the current version in Firefox Onboarding screens.")
             }
 
-            public struct TermsOfService {
+            public enum TermsOfService {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.TermsOfService.Title.v140",
                     tableName: "Onboarding",
@@ -2192,7 +2378,7 @@ extension String {
                     value: "Manage",
                     comment: "Title for the Manage button link, in the Terms of Service screen for redirecting the user to the Manage data collection preferences screen.")
 
-                public struct PrivacyPreferences {
+                public enum PrivacyPreferences {
                     public static let Title = MZLocalizedString(
                         key: "Onboarding.Modern.TermsOfService.PrivacyPreferences.Title.v140",
                         tableName: "Onboarding",
@@ -2226,13 +2412,8 @@ extension String {
                 }
             }
 
-            public struct BrandRefresh {
-                public struct TermsOfUse {
-                    public static let Title = MZLocalizedString(
-                        key: "Onboarding.Modern.BrandRefresh.TermsOfUse.Title.v148",
-                        tableName: "Onboarding",
-                        value: "Get ready to run free",
-                        comment: "Title for the Terms of Use card in the v148 brand refresh onboarding flow.")
+            public enum BrandRefresh {
+                public enum TermsOfUse {
                     public static let Description = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.TermsOfUse.Description.v148",
                         tableName: "Onboarding",
@@ -2258,22 +2439,6 @@ extension String {
                         tableName: "Onboarding",
                         value: "Privacy Notice",
                         comment: "The text for the Privacy Notice link button in the v148 brand refresh onboarding flow.")
-                    public static let ManagePreferenceAgreement = MZLocalizedString(
-                        key: "Onboarding.Modern.BrandRefresh.TermsOfUse.ManagePreferenceAgreement.v148",
-                        tableName: "Onboarding",
-                        value: "To help improve the browser, %1$@ sends diagnostic and interaction data to %2$@. %3$@",
-                        comment: "Agreement text for sending diagnostic and interaction data in the v148 brand refresh onboarding flow. %1$@ is the app name (e.g. Firefox), %2$@ is the company name (e.g. Mozilla), %3$@ is the manage settings link button that redirects the user to manage data collection preferences.")
-                    public static let ManageLink = MZLocalizedString(
-                        key: "Onboarding.Modern.BrandRefresh.TermsOfUse.ManageLink.v148",
-                        tableName: "Onboarding",
-                        value: "Manage settings",
-                        comment: "The text for the manage settings link button in the v148 brand refresh onboarding flow.")
-                    @available(*, deprecated, message: "Use AgreementButtonTitleV2 instead")
-                    public static let AgreementButtonTitle = MZLocalizedString(
-                        key: "Onboarding.Modern.BrandRefresh.TermsOfUse.AgreementButtonTitle.v148",
-                        tableName: "Onboarding",
-                        value: "Agree and continue",
-                        comment: "Button title for agreeing to Terms of Use in the v148 brand refresh onboarding flow.")
                     public static let AgreementButtonTitleV2 = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.TermsOfUse.AgreementButtonTitle.v148.v2",
                         tableName: "Onboarding",
@@ -2281,12 +2446,7 @@ extension String {
                         comment: "Button title for agreeing to Terms of Use in the v148 brand refresh onboarding flow.")
                 }
 
-                public struct Welcome {
-                    public static let TitleV2 = MZLocalizedString(
-                        key: "Onboarding.Modern.BrandRefresh.Welcome.Title.v148.v2",
-                        tableName: "Onboarding",
-                        value: "Open your links with built-in privacy",
-                        comment: "Title for the welcome card in the v148 brand refresh onboarding flow.")
+                public enum Welcome {
                     public static let TitleV3 = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.Welcome.TitleV3.v149",
                         tableName: "Onboarding",
@@ -2309,7 +2469,7 @@ extension String {
                         comment: "Button to skip the welcome card in the v148 brand refresh onboarding flow.")
                 }
 
-                public struct Toolbar {
+                public enum Toolbar {
                     public static let Title = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.Customization.Toolbar.Title.v148",
                         tableName: "Onboarding",
@@ -2327,7 +2487,7 @@ extension String {
                         comment: "Continue button on the toolbar customization card in the v148 brand refresh onboarding flow.")
                 }
 
-                public struct Theme {
+                public enum Theme {
                     public static let Title = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.Customization.Theme.Title.v148",
                         tableName: "Onboarding",
@@ -2360,7 +2520,7 @@ extension String {
                         comment: "Continue button on the theme selection card in the v148 brand refresh onboarding flow.")
                 }
 
-                public struct Sync {
+                public enum Sync {
                     public static let Title = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.Sync.Title.v148",
                         tableName: "Onboarding",
@@ -2383,7 +2543,7 @@ extension String {
                         comment: "Button to skip the sync setup during onboarding in the v148 brand refresh onboarding flow.")
                 }
 
-                public struct Marketing {
+                public enum Marketing {
                     public static let Title = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.Marketing.Title.v148",
                         tableName: "Onboarding",
@@ -2406,7 +2566,7 @@ extension String {
                         comment: "Button to skip the marketing data sharing card in the v148 brand refresh onboarding flow.")
                 }
 
-                public struct Notification {
+                public enum Notification {
                     public static let Title = MZLocalizedString(
                         key: "Onboarding.Modern.BrandRefresh.Notification.Title.v148",
                         tableName: "Onboarding",
@@ -2431,8 +2591,8 @@ extension String {
             }
         }
 
-        public struct JapanStrings {
-            public struct General {
+        public enum JapanStrings {
+            public enum General {
                 public static let Skip = MZLocalizedString(
                     key: "Onboarding.Modern.General.Skip.v145",
                     tableName: "Onboarding",
@@ -2440,7 +2600,7 @@ extension String {
                     comment: "Button to skip the entire onboarding flow.")
             }
 
-            public struct Welcome {
+            public enum Welcome {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.Welcome.Title.v145",
                     tableName: "Onboarding",
@@ -2463,7 +2623,7 @@ extension String {
                     comment: "Button to skip the welcome card.")
             }
 
-            public struct Toolbar {
+            public enum Toolbar {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.Customization.Toolbar.Title.v145",
                     tableName: "Onboarding",
@@ -2491,7 +2651,7 @@ extension String {
                     comment: "Continue button on the toolbar customization card.")
             }
 
-            public struct Theme {
+            public enum Theme {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.Customization.Theme.Title.v145",
                     tableName: "Onboarding",
@@ -2519,7 +2679,7 @@ extension String {
                     comment: "Description for the theme selection card. %@ is the app name (e.g. Firefox).")
             }
 
-            public struct Sync {
+            public enum Sync {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.Sync.Title.v145",
                     tableName: "Onboarding",
@@ -2542,7 +2702,7 @@ extension String {
                     comment: "Button to skip the Sync setup during onboarding.")
             }
 
-            public struct TermsOfService {
+            public enum TermsOfService {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.Modern.TermsOfService.Title.v145",
                     tableName: "Onboarding",
@@ -2591,7 +2751,7 @@ extension String {
             }
         }
 
-        public struct TermsOfService {
+        public enum TermsOfService {
             public static let Title = MZLocalizedString(
                 key: "Onboarding.TermsOfService.Title.v135",
                 tableName: "Onboarding",
@@ -2638,7 +2798,7 @@ extension String {
                 value: "Manage",
                 comment: "Title for the Manage button link, in the Terms of Service screen for redirecting the user to the Manage data collection preferences screen.")
 
-            public struct PrivacyPreferences {
+            public enum PrivacyPreferences {
                 public static let Title = MZLocalizedString(
                     key: "Onboarding.TermsOfService.PrivacyPreferences.Title.v135",
                     tableName: "Onboarding",
@@ -2672,84 +2832,7 @@ extension String {
             }
         }
 
-        public struct Wallpaper {
-            public static let Title = MZLocalizedString(
-                key: "Onboarding.Wallpaper.Title.v114",
-                tableName: "Onboarding",
-                value: "Choose a %@ Wallpaper",
-                comment: "Title for the wallpaper onboarding page in our Onboarding screens. This describes to the user that they can choose different wallpapers. %@ is the app name (e.g. Firefox).")
-            public static let Action = MZLocalizedString(
-                key: "Onboarding.Wallpaper.Action.v114",
-                tableName: "Onboarding",
-                value: "Set Wallpaper",
-                comment: "Description for the wallpaper onboarding page in our Onboarding screens. This describes to the user that they can set a wallpaper.")
-            public static let SelectorTitle = MZLocalizedString(
-                key: "Onboarding.Wallpaper.SelectorTitle.v114",
-                tableName: "Onboarding",
-                value: "Try a splash of color",
-                comment: "Title for the wallpaper onboarding modal displayed on top of the homepage. This describes to the user that they can choose different wallpapers.")
-            public static let SelectorDescription = MZLocalizedString(
-                key: "Onboarding.Wallpaper.Description.v114",
-                tableName: "Onboarding",
-                value: "Choose a wallpaper that speaks to you.",
-                comment: "Description for the wallpaper onboarding modal displayed on top of the homepage. This describes to the user that they can choose different wallpapers.")
-            public static let ClassicWallpaper = MZLocalizedString(
-                key: "Onboarding.Wallpaper.Accessibility.Classic.v114",
-                tableName: "Onboarding",
-                value: "Classic Wallpaper",
-                comment: "Accessibility label for the wallpaper onboarding modal displayed on top of the homepage. This describes to the user that which type of wallpaper they are seeing.")
-            public static let LimitedEditionWallpaper = MZLocalizedString(
-                key: "Onboarding.Wallpaper.Accessibility.LimitedEdition.v114",
-                tableName: "Onboarding",
-                value: "Limited Edition Wallpaper",
-                comment: "Accessibility label for the wallpaper onboarding modal displayed on top of the homepage. This describes to the user that which type of wallpaper they are seeing.")
-        }
-
-        public struct Welcome {
-            public static let CloseButtonAccessibilityLabel = MZLocalizedString(
-                key: "Onboarding.Welcome.Close.AccessibilityLabel.v121",
-                tableName: "Onboarding",
-                value: "Close and exit %@ onboarding",
-                comment: "Accessibility label for close button that dismisses the welcome onboarding screen. %@ is the app name (e.g. Firefox).")
-            public static let Title = MZLocalizedString(
-                key: "Onboarding.Welcome.Title.v114",
-                tableName: "Onboarding",
-                value: "Welcome to an independent internet",
-                comment: "String used to describes the title of what Firefox is on the welcome onboarding page for current version in our Onboarding screens.")
-            public static let Description = MZLocalizedString(
-                key: "Onboarding.Welcome.Description.v120",
-                tableName: "Onboarding",
-                value: "Our non-profit backed browser helps stop companies from secretly following you around the web.",
-                comment: "String used to describes the description of what Firefox is on the welcome onboarding page for current version in our Onboarding screens. %@ is the app name (e.g. Firefox).")
-
-            public static let ActionTreatementA = MZLocalizedString(
-                key: "Onboarding.Welcome.ActionTreatementA.v114",
-                tableName: "Onboarding",
-                value: "Set as Default Browser",
-                comment: "Describes the action on the first onboarding page in our Onboarding screen. This indicates that the user will set their default browser to Firefox.")
-            public static let Skip = MZLocalizedString(
-                key: "Onboarding.Welcome.Skip.v114",
-                tableName: "Onboarding",
-                value: "Skip",
-                comment: "Describes the action on the first onboarding page in our Onboarding screen. This string will be on a button so user can skip this onboarding card.")
-        }
-
-        public struct Sync {
-            public static let Title = MZLocalizedString(
-                key: "Onboarding.Sync.Title.v120",
-                tableName: "Onboarding",
-                value: "Stay encrypted when you hop between devices",
-                comment: "String used to describes the title of what Firefox is on the Sync onboarding page for current version in our Onboarding screens.")
-            public static let Description = MZLocalizedString(
-                key: "Onboarding.Sync.Description.v123",
-                tableName: "Onboarding",
-                value: "%@ encrypts your passwords, bookmarks, and more when you’re synced.",
-                comment: "String used to describes the description of what Firefox is on the Sync onboarding page for current version in our Onboarding screens. %@ is the app name (e.g. Firefox).")
-            public static let SignInAction = MZLocalizedString(
-                key: "Onboarding.Sync.SignIn.Action.v114",
-                tableName: "Onboarding",
-                value: "Sign In",
-                comment: "String used to describes the option to skip the Sync sign in during onboarding for the current version in Firefox Onboarding screens.")
+        public enum Sync {
             public static let SkipAction = MZLocalizedString(
                 key: "Onboarding.Sync.Skip.Action.v114",
                 tableName: "Onboarding",
@@ -2757,25 +2840,7 @@ extension String {
                 comment: "String used to describes the option to skip the Sync sign in during onboarding for the current version in Firefox Onboarding screens.")
         }
 
-        public struct Notification {
-            public static let Title = MZLocalizedString(
-                key: "Onboarding.Notification.Title.v120",
-                tableName: "Onboarding",
-                value: "Notifications help you stay safer with %@",
-                comment: "String used to describe the title of the notification onboarding page in our Onboarding screens. %@ is the app name (e.g. Firefox).")
-            public static let Description = MZLocalizedString(
-                key: "Onboarding.Notification.Description.v120",
-                tableName: "Onboarding",
-                value: "Securely send tabs between your devices and discover other privacy features in %@.",
-                comment: "String used to describe the description of the notification onboarding page in our Onboarding screens. %@ is the app name (e.g. Firefox).")
-            public static let SkipAction = MZLocalizedString(
-                key: "Onboarding.Notification.Skip.Action.v115",
-                tableName: "Onboarding",
-                value: "Skip",
-                comment: "String used to describe the option to skip the notification permission in Firefox Onboarding screens.")
-        }
-
-        public struct DefaultBrowserPopup {
+        public enum DefaultBrowserPopup {
             public static let Title = MZLocalizedString(
                 key: "DefaultBrowserPopup.Title.v114",
                 tableName: "Onboarding",
@@ -2787,109 +2852,72 @@ extension String {
                 value: "Go to Settings",
                 comment: "The title of the button on the Default Browser Popup, which is a card with instructions telling the user how to set Firefox as their default browser.")
         }
-
-        public struct Customization {
-            public struct Intro {
-                public static let Title = MZLocalizedString(
-                    key: "Onboarding.Customization.Intro.Title.v123",
-                    tableName: "Onboarding",
-                    value: "%@ puts you in control",
-                    comment: "String used to describe the title of the customization onboarding page in our Onboarding screens. %@ is the app name (e.g. Firefox).")
-                public static let Description = MZLocalizedString(
-                    key: "Onboarding.Customization.Intro.Description.v123",
-                    tableName: "Onboarding",
-                    value: "Set your theme and toolbar to match your unique browsing style.",
-                    comment: "String used to describe the description label of the customization onboarding page in our Onboarding screens.")
-                public static let SkipAction = MZLocalizedString(
-                    key: "Onboarding.Customization.Intro.Skip.Action.v123",
-                    tableName: "Onboarding",
-                    value: "Start Browsing",
-                    comment: "String used to describe the option to skip the customization cards in Firefox Onboarding screens and start browsing.")
-            }
-
-            public struct Theme {
-                public static let Title = MZLocalizedString(
-                    key: "Onboarding.Customization.Theme.Title.v123",
-                    tableName: "Onboarding",
-                    value: "Pick a theme",
-                    comment: "String used to describe the title of the theme customization onboarding page in our Onboarding screens.")
-                public static let Description = MZLocalizedString(
-                    key: "Onboarding.Customization.Theme.Description.v123",
-                    tableName: "Onboarding",
-                    value: "See the web in the best light.",
-                    comment: "String used to describe the description label of the theme customization onboarding page in our Onboarding screens.")
-                public static let SkipAction = MZLocalizedString(
-                    key: "Onboarding.Customization.Theme.Skip.Action.v123",
-                    tableName: "Onboarding",
-                    value: "Skip",
-                    comment: "String used to describe the option to skip the theme customization in Firefox Onboarding screens.")
-            }
-
-            public struct Toolbar {
-                public static let Title = MZLocalizedString(
-                    key: "Onboarding.Customization.Toolbar.Title.v123",
-                    tableName: "Onboarding",
-                    value: "Pick a toolbar placement",
-                    comment: "String used to describe the title of the toolbar customization onboarding page in our Onboarding screens.")
-                public static let Description = MZLocalizedString(
-                    key: "Onboarding.Customization.Toolbar.Description.v123",
-                    tableName: "Onboarding",
-                    value: "Keep searches within reach.",
-                    comment: "String used to describe the description label of the toolbar customization onboarding page in our Onboarding screens.")
-                public static let SkipAction = MZLocalizedString(
-                    key: "Onboarding.Customization.Toolbar.Skip.Action.v123",
-                    tableName: "Onboarding",
-                    value: "Skip",
-                    comment: "String used to describe the option to skip the toolbar customization in Firefox Onboarding screens and start browisg in the app.")
-            }
-        }
     }
 }
 
-// MARK: - Upgrade CoverSheet
+// MARK: - Privacy Dashboard
 extension String {
-    public struct Upgrade {
-        public struct Welcome {
-            public static let Title = MZLocalizedString(
-                key: "Upgrade.Welcome.Title.v114",
-                tableName: "Upgrade",
-                value: "Welcome to a more personal internet",
-                comment: "Title string used to welcome back users in the Upgrade screens. This screen is shown after user upgrades Firefox version.")
-            public static let Description = MZLocalizedString(
-                key: "Upgrade.Welcome.Description.v114",
-                tableName: "Upgrade",
-                value: "New colors. New convenience. Same commitment to people over profits.",
-                comment: "Description string used to welcome back users in the Upgrade screens. This screen is shown after user upgrades Firefox version.")
-            public static let Action = MZLocalizedString(
-                key: "Upgrade.Welcome.Action.v114",
-                tableName: "Upgrade",
-                value: "Set as Default Browser",
-                comment: "Describes the action on the first upgrade page in the Upgrade screen. This string will be on a button so user can continue the Upgrade.")
-        }
-
-        public struct Sync {
-            public static let Title = MZLocalizedString(
-                key: "Upgrade.SyncSign.Title.v114",
-                tableName: "Upgrade",
-                value: "Switching screens is easier than ever",
-                comment: "Title string used to sign in to sync in the Upgrade screens. This screen is shown after user upgrades Firefox version.")
-            public static let Description = MZLocalizedString(
-                key: "Upgrade.SyncSign.Description.v114",
-                tableName: "Upgrade",
-                value: "Pick up where you left off with tabs from other devices now on your homepage.",
-                comment: "Description string used to sign in to sync in the Upgrade screens. This screen is shown after user upgrades Firefox version.")
-            public static let Action = MZLocalizedString(
-                key: "Upgrade.SyncSign.Action.v114",
-                tableName: "Upgrade",
-                value: "Sign In",
-                comment: "Describes an action on the sync upgrade page in our Upgrade screens. This string will be on a button so user can sign up or login directly in the upgrade.")
-        }
+    public enum PrivacyDashboard {
+        public static let HeaderLabelForNoTrackersBlocked = MZLocalizedString(
+            key: "PrivacyDashboard.HeaderLabelForNoTrackersBlocked.v155",
+            tableName: "PrivacyDashboard",
+            value: "%@ blocks trackers as you browse. You’ll see them here.",
+            comment: "On the Privacy Dashboard popup, the text for the header of the popup, in the case where we have not yet blocked any trackers yet. The placeholder %@ will be the app name, Firefox."
+        )
+        public static let HeaderLabel = MZLocalizedString(
+            key: "PrivacyDashboard.HeaderLabel.v155",
+            tableName: "PrivacyDashboard",
+            value: "Trackers blocked this week",
+            comment: "On the Privacy Dashboard popup, the text for the header when we have blocked some trackers this week. This is going to have, above it, in bold letters, the number of trackers blocked this week."
+        )
+        public static let HeaderLabelAccessibilityLabel = MZLocalizedString(
+            key: "PrivacyDashboard.HeaderLabelAccessibilityLabel.v156",
+            tableName: "PrivacyDashboard",
+            value: "Trackers blocked this week: %@",
+            comment: "On the Privacy Dashboard popup, the accessibility label read out for the weekly count. The count and the header below it are two separate labels on screen, but are read out as this one sentence. The placeholder (%@) is how many trackers we've blocked this week."
+        )
+        public static let CrossSiteTrackers = MZLocalizedString(
+            key: "PrivacyDashboard.CrossSiteTrackers.v155",
+            tableName: "PrivacyDashboard",
+            value: "Cross-Site Tracking Cookies",
+            comment: "On the Privacy Dashboard popup, the title text for the bar & label showing how many cross-site tracking cookies we've blocked."
+        )
+        public static let Fingerprinters = MZLocalizedString(
+            key: "PrivacyDashboard.Fingerprinters.v155",
+            tableName: "PrivacyDashboard",
+            value: "Fingerprinters",
+            comment: "On the Privacy Dashboard popup, the title text for the bar & label showing how many fingerprinter's we've blocked."
+        )
+        public static let TrackingContent = MZLocalizedString(
+            key: "PrivacyDashboard.TrackingContent.v155",
+            tableName: "PrivacyDashboard",
+            value: "Tracking Content",
+            comment: "On the Privacy Dashboard popup, the title text for the bar & label showing how much tracking content we've blocked."
+        )
+        public static let SocialTrackers = MZLocalizedString(
+            key: "PrivacyDashboard.SocialTrackers.v155",
+            tableName: "PrivacyDashboard",
+            value: "Social Media Trackers",
+            comment: "On the Privacy Dashboard popup, the title text for the bar & label showing how many social media trackers we've blocked."
+        )
+        public static let CategoryAccessibilityLabel = MZLocalizedString(
+            key: "PrivacyDashboard.CategoryAccessibilityLabel.v156",
+            tableName: "PrivacyDashboard",
+            value: "%1$@, blocked: %2$@",
+            comment: "On the Privacy Dashboard popup, the accessibility label read out for one of the tracker category rows. The first placeholder (%1$@) is the category's name, such as Fingerprinters. The second placeholder (%2$@) is how many trackers of that category we've blocked this week."
+        )
+        public static let TotalTrackersBlockedSince = MZLocalizedString(
+            key: "PrivacyDashboard.TotalTrackersBlockedSince.v155",
+            tableName: "PrivacyDashboard",
+            value: "%1$@ since %2$@ 🎉",
+            comment: "On the Privacy Dashboard popup, the text for the footer of the page. The first placeholder (%1$@) is the total number of trackers we've blocked, in a localized format (provided by Swift's built in number localization). The second placeholder (%2$@) will be a date in DD/MM/YY format, and will denote the date we've started blocking trackers for the user."
+        )
     }
 }
 
 // MARK: - Research Surface
 extension String {
-    public struct ResearchSurface {
+    public enum ResearchSurface {
         public static let TakeSurveyButtonLabel = MZLocalizedString(
             key: "PrimaryButton.Label.v112",
             tableName: "ResearchSurface",
@@ -2903,7 +2931,7 @@ extension String {
     }
 }
 
-public struct TermsOfUse {
+public enum TermsOfUse {
     public static let Title = MZLocalizedString(
         key: "TermsOfUse.Title.v142",
         tableName: "TermsOfUse",
@@ -2998,7 +3026,7 @@ public struct TermsOfUse {
 
 // MARK: - Search
 extension String {
-    public struct Search {
+    public enum Search {
         public static let SuggestSectionTitle = MZLocalizedString(
             key: "Search.SuggestSectionTitle.v102",
             tableName: nil,
@@ -3019,9 +3047,19 @@ extension String {
             tableName: "SearchHeaderTitle",
             value: "Google Search",
             comment: "When making a new search from the awesome bar, search results appear as the user write new letters in their search. This string will be used as a header for Google search results listed as suggestions.")
+        public static let ResultsAboveA11yAnnouncement = MZLocalizedString(
+            key: "Search.ResultsAbove.A11yAnnouncement.v158",
+            tableName: "Search",
+            value: "Suggestions above: %d",
+            comment: "When making a new search from the awesome bar, search results appear as the user write new letters in their search. This is the announcement VoiceOver reads to tell the user how many results are available, and that they are located above the address bar. %d is the number of results.")
+        public static let ResultsBelowA11yAnnouncement = MZLocalizedString(
+            key: "Search.ResultsBelow.A11yAnnouncement.v158",
+            tableName: "Search",
+            value: "Suggestions below: %d",
+            comment: "When making a new search from the awesome bar, search results appear as the user write new letters in their search. This is the announcement VoiceOver reads to tell the user how many results are available, and that they are located below the address bar. %d is the number of results.")
     }
 
-    public struct SearchZero {
+    public enum SearchZero {
         public static let RecentSearchesSectionTitle = MZLocalizedString(
             key: "SearchZero.RecentSearches.SectionTitle.v146",
             tableName: "SearchZero",
@@ -3041,7 +3079,7 @@ extension String {
 }
 
 extension String {
-    public struct Summarizer {
+    public enum Summarizer {
         public static let LoadingLabel = MZLocalizedString(
             key: "Summarizer.Loading.Label.v142",
             tableName: "Summarizer",
@@ -3171,10 +3209,815 @@ extension String {
     }
 }
 
+// MARK: - Quick Answers
+extension String {
+    public enum QuickAnswers {
+        public static let LearnMore = MZLocalizedString(
+            key: "QuickAnswers.LearnMore.v158",
+            tableName: "QuickAnswers",
+            value: "Learn more…",
+            comment: "Link text that opens more information about how Quick Answers works and how it uses your data."
+        )
+
+        public enum OptIn {
+            public static let Title = MZLocalizedString(
+                key: "QuickAnswers.OptIn.Title.v158",
+                tableName: "QuickAnswers",
+                value: "Ask With Your Voice",
+                comment: "Title displayed on the Quick Answers opt-in screen that introduces the voice feature."
+            )
+
+            public static let Description = MZLocalizedString(
+                key: "QuickAnswers.OptIn.Description.v158",
+                tableName: "QuickAnswers",
+                value: "Ask a question out loud, and get a short answer. We don’t store your voice or questions.",
+                comment: "Description displayed on the Quick Answers opt-in screen explaining how the feature works and its privacy policy."
+            )
+
+            public static let LearnMore = MZLocalizedString(
+                key: "QuickAnswers.OptIn.LearnMore.v158",
+                tableName: "QuickAnswers",
+                value: "Learn more",
+                comment: "Link text on the Quick Answers opt-in screen that opens more information about the feature."
+            )
+
+            public static let ContinueButton = MZLocalizedString(
+                key: "QuickAnswers.OptIn.ContinueButton.v158",
+                tableName: "QuickAnswers",
+                value: "Continue",
+                comment: "Button on the Quick Answers opt-in screen that the user taps to accept and start using the feature."
+            )
+        }
+
+        public enum OptInRedesign {
+            public static let Title = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.Title.v158",
+                tableName: "QuickAnswers",
+                value: "Try Quick Answers",
+                comment: "Title displayed on the Quick Answers opt-in screen that introduces the voice feature."
+            )
+
+            public static let Description = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.Description.v158",
+                tableName: "QuickAnswers",
+                value: "Ask a question with your voice. Get a short answer with sources in seconds.",
+                comment: "Description displayed on the Quick Answers opt-in screen explaining how the feature works."
+            )
+
+            public static let NothingGetsSavedTitle = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.NothingGetsSavedTitle.v158",
+                tableName: "QuickAnswers",
+                value: "Nothing Gets Saved",
+                comment: "Title of the first privacy row on the Quick Answers opt-in screen, explaining that nothing the user says is stored."
+            )
+
+            public static let NothingGetsSavedDescription = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.NothingGetsSavedDescription.v158",
+                tableName: "QuickAnswers",
+                value: "We don’t store your voice, questions, or answers.",
+                comment: "Description of the first privacy row on the Quick Answers opt-in screen, explaining that nothing the user says is stored."
+            )
+
+            public static let PrivateByDesignTitle = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.PrivateByDesignTitle.v158",
+                tableName: "QuickAnswers",
+                value: "Private By Design",
+                comment: "Title of the second privacy row on the Quick Answers opt-in screen, explaining that the user's voice is not used to identify them."
+            )
+
+            public static let PrivateByDesignDescription = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.PrivateByDesignDescription.v158",
+                tableName: "QuickAnswers",
+                value: "We don’t use your voice to identify you.",
+                comment: "Description of the second privacy row on the Quick Answers opt-in screen, explaining that the user's voice is not used to identify them."
+            )
+
+            public static let NoTrainingTitle = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.NoTrainingTitle.v158",
+                tableName: "QuickAnswers",
+                value: "No Training With Your Data",
+                comment: "Title of the third privacy row on the Quick Answers opt-in screen, explaining that the user's data is not used to train AI systems."
+            )
+
+            public static let NoTrainingDescription = MZLocalizedString(
+                key: "QuickAnswers.OptInRedesign.NoTrainingDescription.v158",
+                tableName: "QuickAnswers",
+                value: "We don’t use your data to train our systems.",
+                comment: "Description of the third privacy row on the Quick Answers opt-in screen, explaining that the user's data is not used to train AI systems."
+            )
+        }
+
+        public enum ContentView {
+            public static let Placeholder = MZLocalizedString(
+                key: "QuickAnswers.ContentView.Placeholder.v158",
+                tableName: "QuickAnswers",
+                value: "Ask anything…",
+                comment: "Placeholder text shown in the Quick Answers view before the user starts speaking."
+            )
+
+            public static let Listening = MZLocalizedString(
+                key: "QuickAnswers.ContentView.Listening.v158",
+                tableName: "QuickAnswers",
+                value: "Listening, ask anything…",
+                comment: "Placeholder text shown in the Quick Answers view while the microphone is active and waiting for the user to speak."
+            )
+
+            public static let ListeningFollowUp = MZLocalizedString(
+                key: "QuickAnswers.ContentView.ListeningFollowUp.v160",
+                tableName: "QuickAnswers",
+                value: "Listening, ask a follow-up…",
+                comment: "Placeholder text shown in the Quick Answers view while the microphone is active and waiting for the user to ask a follow-up question about the previous answer."
+            )
+
+            public static let ResultHeader = MZLocalizedString(
+                key: "QuickAnswers.ContentView.ResultHeader.v160",
+                tableName: "QuickAnswers",
+                value: "QUICK ANSWER",
+                comment: "Header label shown above the body of a Quick Answers result, labeling the text below it as a short answer to the user's question."
+            )
+
+            public static let FollowUpButton = MZLocalizedString(
+                key: "QuickAnswers.ContentView.FollowUpButton.v160",
+                tableName: "QuickAnswers",
+                value: "Ask a Follow-Up",
+                comment: "Button shown below a Quick Answers result that the user taps to ask a follow-up question about the answer."
+            )
+
+            public static let NewQuestionButton = MZLocalizedString(
+                key: "QuickAnswers.ContentView.NewQuestionButton.v161",
+                tableName: "QuickAnswers",
+                value: "Ask a New Question",
+                comment: "Button shown below a Quick Answers result that the user taps to ask a new, unrelated question."
+            )
+
+            public static let Answering = MZLocalizedString(
+                key: "QuickAnswers.ContentView.Answering.v158",
+                tableName: "QuickAnswers",
+                value: "Answering…",
+                comment: "Loading label shown in the Quick Answers view while an answer is being fetched."
+            )
+
+            public static let Thinking = MZLocalizedString(
+                key: "QuickAnswers.ContentView.Thinking.v158",
+                tableName: "QuickAnswers",
+                value: "Thinking…",
+                comment: "Loading label shown in the Quick Answers view while the question is being processed."
+            )
+
+            public static let SearchingSources = MZLocalizedString(
+                key: "QuickAnswers.ContentView.SearchingSources.v158",
+                tableName: "QuickAnswers",
+                value: "Searching sources…",
+                comment: "Loading label shown in the Quick Answers view while the feature searches for sources to construct an answer."
+            )
+
+            public static let FooterFormat = MZLocalizedString(
+                key: "QuickAnswers.ContentView.Footer.v158",
+                tableName: "QuickAnswers",
+                value: "Powered by %@ · Answers can contain mistakes.",
+                comment: "Footer text displayed below the Quick Answers result. %@ is the name of the AI model providing the answer, for example Liner or Exa."
+            )
+
+            public static let Sources = MZLocalizedString(
+                key: "QuickAnswers.ContentView.Sources.v158",
+                tableName: "QuickAnswers",
+                value: "Sources",
+                comment: "Header label for the sources section shown below a Quick Answers result."
+            )
+
+            public static let AboutYourPrivacy = MZLocalizedString(
+                key: "QuickAnswers.ContentView.AboutYourPrivacy.v158",
+                tableName: "QuickAnswers",
+                value: "About Your Privacy",
+                comment: "Link shown in the footer of the Quick Answers view - when tapped, it opens a privacy banner explaining how the feature handles user data."
+            )
+        }
+
+        public enum PrivacyBanner {
+            public static let Title = MZLocalizedString(
+                key: "QuickAnswers.PrivacyBanner.Title.v158",
+                tableName: "QuickAnswers",
+                value: "Private by Design",
+                comment: "Title of the privacy banner shown on the Quick Answers screen."
+            )
+
+            public static let DescriptionFormat = MZLocalizedString(
+                key: "QuickAnswers.PrivacyBanner.Description.v158",
+                tableName: "QuickAnswers",
+                value: "%@ doesn’t store your audio or questions, use your data to train AI models, or use your voice to identify you.",
+                comment: "Body text of the privacy banner shown on the Quick Answers screen, explaining how the feature handles user data. %@ is the name of the app (e.g. Firefox)."
+            )
+        }
+
+        public enum ReturnPill {
+            public static let Subtitle = MZLocalizedString(
+                key: "QuickAnswers.ReturnPill.Subtitle.v158",
+                tableName: "QuickAnswers",
+                value: "Tap to return",
+                comment: "Helper text for the pill shown over web pages opened from within a Quick Answer result — tapping on the pill takes the user back to the answer."
+            )
+            public static let ReturnToQuickAnswerAccessibilityLabel = MZLocalizedString(
+                key: "QuickAnswers.ReturnPill.ReturnToQuickAnswerAccessibilityLabel.v158",
+                tableName: "QuickAnswers",
+                value: "Return to Quick Answer",
+                comment: "Accessibility label for the pill shown over web pages opened from within a Quick Answer result — tapping on the pill takes the user back to the answer."
+            )
+        }
+
+        public enum AccessibilityLabels {
+            public static let Close = MZLocalizedString(
+                key: "QuickAnswers.AccessibilityLabels.Close.v158",
+                tableName: "QuickAnswers",
+                value: "Close",
+                comment: "Accessibility label for the close button on the Quick Answers screen."
+            )
+
+            public static let OpenQuickAnswers = MZLocalizedString(
+                key: "QuickAnswers.AccessibilityLabels.OpenQuickAnswers.v158",
+                tableName: "QuickAnswers",
+                value: "Open Quick Answers",
+                comment: "Accessibility label for the button on the homepage that opens the Quick Answers feature."
+            )
+        }
+
+        public enum Errors {
+            public static let PermissionAlertTitle = MZLocalizedString(
+                key: "QuickAnswers.Errors.PermissionAlertTitle.v158",
+                tableName: "QuickAnswers",
+                value: "Change Settings to Use Quick Answers",
+                comment: "Title of the alert shown when the user has denied microphone or speech recognition permissions needed for Quick Answers."
+            )
+
+            public static let MicrophonePermissionMessage = MZLocalizedString(
+                key: "QuickAnswers.Errors.MicrophonePermissionMessage.v158",
+                tableName: "QuickAnswers",
+                value: "Allow %@ to access the Microphone.",
+                comment: "Message shown in the permission alert when microphone access has been denied for the Quick Answers feature. %@ is the name of the app (e.g. Firefox)."
+            )
+
+            public static let SpeechRecognitionPermissionMessage = MZLocalizedString(
+                key: "QuickAnswers.Errors.SpeechRecognitionPermissionMessage.v158",
+                tableName: "QuickAnswers",
+                value: "Allow %@ to access Speech Recognition.",
+                comment: "Message shown in the permission alert when speech recognition access has been denied for the Quick Answers feature. %@ is the name of the app (e.g. Firefox)."
+            )
+
+            public static let OpenSettings = MZLocalizedString(
+                key: "QuickAnswers.Errors.OpenSettings.v158",
+                tableName: "QuickAnswers",
+                value: "Open Settings",
+                comment: "Button label on the permission alert that opens the iOS Settings app so the user can grant permissions."
+            )
+
+            public static let Cancel = MZLocalizedString(
+                key: "QuickAnswers.Errors.Cancel.v158",
+                tableName: "QuickAnswers",
+                value: "Cancel",
+                comment: "Button label on the Quick Answers permission alert to dismiss the alert without taking action."
+            )
+
+            public static let DailyLimitTitle = MZLocalizedString(
+                key: "QuickAnswers.Errors.DailyLimitTitle.v158",
+                tableName: "QuickAnswers",
+                value: "Daily Limit Reached",
+                comment: "Title of the alert shown when the user has exceeded the daily usage limit for Quick Answers."
+            )
+
+            public static let DailyLimitMessage = MZLocalizedString(
+                key: "QuickAnswers.Errors.DailyLimitMessage.v158",
+                tableName: "QuickAnswers",
+                value: "Try Quick Answers again tomorrow.",
+                comment: "Message shown in the alert when the user has exceeded the daily usage limit for Quick Answers."
+            )
+
+            public static let GenericErrorTitle = MZLocalizedString(
+                key: "QuickAnswers.Errors.GenericErrorTitle.v158",
+                tableName: "QuickAnswers",
+                value: "Couldn’t get an answer",
+                comment: "Title of the alert shown when Quick Answers encounters an unexpected error."
+            )
+
+            public static let GenericErrorMessage = MZLocalizedString(
+                key: "QuickAnswers.Errors.GenericErrorMessage.v158",
+                tableName: "QuickAnswers",
+                value: "Try asking again later.",
+                comment: "Message shown in the alert when Quick Answers encounters an unexpected error."
+            )
+
+            public static let OK = MZLocalizedString(
+                key: "QuickAnswers.Errors.OK.v158",
+                tableName: "QuickAnswers",
+                value: "OK",
+                comment: "Button label to dismiss the Quick Answers error alert."
+            )
+        }
+
+        public enum Tip {
+            public static let Title = MZLocalizedString(
+                key: "QuickAnswers.Tip.Title.v158",
+                tableName: "QuickAnswers",
+                value: "Ask Out Loud for Quick Answers",
+                comment: "Title of the tooltip that introduces the Quick Answers feature on the homepage."
+            )
+
+            public static let Message = MZLocalizedString(
+                key: "QuickAnswers.Tip.Message.v158",
+                tableName: "QuickAnswers",
+                value: "Tap here to get started.",
+                comment: "Message of the tooltip that introduces the Quick Answers feature on the homepage."
+            )
+        }
+
+        public enum Settings {
+            public static let Title = MZLocalizedString(
+                key: "QuickAnswers.Settings.Title.v158",
+                tableName: "Settings",
+                value: "Quick Answers",
+                comment: "Title shown in the navigation bar and as the toggle label on the Quick Answers settings screen."
+            )
+
+            public static let EnableQuickAnswers = MZLocalizedString(
+                key: "QuickAnswers.Settings.EnableQuickAnswers.v158",
+                tableName: "Settings",
+                value: "Enable Quick Answers",
+                comment: "Label of the toggle that enables or disables the Quick Answers feature on the Quick Answers settings screen."
+            )
+
+            public static let Footer = MZLocalizedString(
+                key: "QuickAnswers.Settings.Footer.v158",
+                tableName: "Settings",
+                value: "Ask out loud and get short answers. We don’t store your voice, questions, or answers.",
+                comment: "Footer text on the Quick Answers settings screen explaining the feature and its privacy policy."
+            )
+
+            public static let LearnMore = MZLocalizedString(
+                key: "QuickAnswers.Settings.LearnMore.v158",
+                tableName: "Settings",
+                value: "Learn more",
+                comment: "Link button on the Quick Answers settings screen that opens more information about the feature."
+            )
+
+            public static let StatusOn = MZLocalizedString(
+                key: "QuickAnswers.Settings.StatusOn.v158",
+                tableName: "Settings",
+                value: "On",
+                comment: "Status text shown next to the Quick Answers row in the general settings when the feature is enabled."
+            )
+
+            public static let StatusOff = MZLocalizedString(
+                key: "QuickAnswers.Settings.StatusOff.v158",
+                tableName: "Settings",
+                value: "Off",
+                comment: "Status text shown next to the Quick Answers row in the general settings when the feature is disabled."
+            )
+        }
+
+        public enum QuickActions {
+            public static let Title = MZLocalizedString(
+                key: "QuickAnswers.QuickActions.Title.v158",
+                tableName: "QuickAnswers",
+                value: "Quick Answers",
+                comment: "Feature name as displayed in the iOS Quick Action menu (contextual menu displayed when long-pressing the browser app icon)"
+            )
+        }
+    }
+}
+
+// MARK: - VPN
+extension String {
+    public enum VPN {
+        public enum ProxyLeakGuard {
+            public static let BlockedContentToast = MZLocalizedString(
+                key: "VPN.ProxyLeakGuard.BlockedContentToast.v163",
+                tableName: "VPN",
+                value: "VPN Blocked Part of This Page To Protect Your Location",
+                comment: "Short notification (toast) shown at the bottom of the screen while the VPN is on, when a website tries to use a feature that would connect directly without the VPN, such as video or voice calls, live features, or some sign-in requests. Firefox blocks that part of the page because it could reveal the user’s real location."
+            )
+
+            public static let LearnMoreButton = MZLocalizedString(
+                key: "VPN.ProxyLeakGuard.LearnMoreButton.v163",
+                tableName: "VPN",
+                value: "Learn More",
+                comment: "Button on the short notification (toast) displayed when the VPN is on and Firefox blocks a website feature that would bypass the VPN and could reveal the user’s real location. Tapping it opens a support article explaining why the feature was blocked."
+            )
+        }
+
+        public enum LaunchReconnect {
+            public static let ConnectingLabel = MZLocalizedString(
+                key: "VPN.LaunchReconnect.ConnectingLabel.v162",
+                tableName: "VPN",
+                value: "Connecting to VPN…",
+                comment: "Shown with a loading spinner over the whole browser when the app opens and the VPN, which was on when the app was last closed, is reconnecting. Browsing is blocked until it finishes."
+            )
+        }
+
+        public enum Settings {
+            public static let Title = MZLocalizedString(
+                key: "VPN.Settings.Title.v160",
+                tableName: "Settings",
+                value: "Built-In VPN",
+                comment: "Name of the VPN row in the Privacy section of Settings. Also used as the title of the VPN settings screen."
+            )
+
+            public static let StatusOn = MZLocalizedString(
+                key: "VPN.Settings.StatusOn.v160",
+                tableName: "Settings",
+                value: "On",
+                comment: "VPN status shown when the VPN is connected. Used in two places: on the right side of the VPN row in the Privacy section of Settings, and on the small capsule-shaped VPN status indicator."
+            )
+
+            public static let StatusOff = MZLocalizedString(
+                key: "VPN.Settings.StatusOff.v160",
+                tableName: "Settings",
+                value: "Off",
+                comment: "VPN status shown when the VPN is not connected. Used in two places: on the right side of the VPN row in the Privacy section of Settings, and on the small capsule-shaped VPN status indicator."
+            )
+
+            public static let StatusPaused = MZLocalizedString(
+                key: "VPN.Settings.StatusPaused.v160",
+                tableName: "Settings",
+                value: "Paused",
+                comment: "VPN status shown when the VPN is temporarily paused. Used in two places: on the right side of the VPN row in the Privacy section of Settings, and on the small capsule-shaped VPN status indicator."
+            )
+
+            public static let Description = MZLocalizedString(
+                key: "VPN.Settings.Description.v160",
+                tableName: "Settings",
+                value: "Browse with extra protection by hiding your location, even on public Wi-Fi.",
+                comment: "Short description below the title at the top of the VPN settings screen. Explains what the VPN does."
+            )
+
+            public static let LearnMore = MZLocalizedString(
+                key: "VPN.Settings.LearnMore.v160",
+                tableName: "Settings",
+                value: "Learn more…",
+                comment: "Link below the description at the top of the VPN settings screen. Tapping it opens a support article about the VPN."
+            )
+
+            public static let LocationTitle = MZLocalizedString(
+                key: "VPN.Settings.LocationTitle.v160",
+                tableName: "Settings",
+                value: "Location",
+                comment: "Used in two places: as the name of a row on the VPN settings screen, and as the title of the screen that row opens. On that screen, the user picks which VPN server location (country or region) to connect through. “Location” means the VPN server’s location, not the user’s own location."
+            )
+
+            public static let LocationRecommended = MZLocalizedString(
+                key: "VPN.Settings.LocationRecommended.v160",
+                tableName: "Settings",
+                value: "Recommended",
+                comment: "Shown on the right side of the Location row on the VPN settings screen when the user lets Firefox select the location in their stead. The recommended location is the one with the fastest connection."
+            )
+
+            public static let ToggleTitle = MZLocalizedString(
+                key: "VPN.Settings.ToggleTitle.v160",
+                tableName: "Settings",
+                value: "VPN",
+                comment: "Used in two places: as the label for the toggle switch on the VPN settings screen that turns the VPN on or off, and as the label on the small capsule-shaped VPN status indicator, where it appears together with the current status (On, Off or Paused)."
+            )
+
+            public static let Connecting = MZLocalizedString(
+                key: "VPN.Settings.Connecting.v160",
+                tableName: "Settings",
+                value: "Connecting…",
+                comment: "Shown next to the VPN switch on the VPN settings screen while the VPN is connecting, right after the user turns it on."
+            )
+
+            public static let Connected = MZLocalizedString(
+                key: "VPN.Settings.Connected.v161",
+                tableName: "Settings",
+                value: "VPN connected",
+                comment: "Announced by VoiceOver on the VPN settings screen when the VPN finishes connecting after the user turns on the VPN switch."
+            )
+
+            public static let DataLimitAccessibilityValue = MZLocalizedString(
+                key: "VPN.Settings.DataLimit.AccessibilityValue.v161",
+                tableName: "Settings",
+                value: "%1$@ of %2$@ gigabytes used. Resets on the first of every month.",
+                comment: "Read aloud by VoiceOver for the Data Limit section on the VPN settings screen. %1$@ is the amount of VPN data used this month and %2$@ is the monthly limit, both in gigabytes (for example, “1.0 of 5.0 gigabytes used”). The second sentence explains that the user’s free monthly VPN data resets on the first day of each month."
+            )
+
+            public static let DataLimitTitle = MZLocalizedString(
+                key: "VPN.Settings.DataLimitTitle.v160",
+                tableName: "Settings",
+                value: "Data Limit",
+                comment: "Title of the section on the VPN settings screen that shows how much of the user's free monthly VPN data they have used."
+            )
+
+            public static let DataUsage = MZLocalizedString(
+                key: "VPN.Settings.DataUsage.v160",
+                tableName: "Settings",
+                value: "%1$@ of %2$@ GB used",
+                comment: "Shown next to the Data Limit title on the VPN settings screen. %1$@ is the amount of VPN data used this month and %2$@ is the monthly limit, both in gigabytes (for example, “1.0 of 5.0 GB used”). “GB” stands for gigabytes."
+            )
+
+            public static let DataUsageAccessibilityLabel = MZLocalizedString(
+                key: "VPN.Settings.DataUsage.AccessibilityLabel.v160",
+                tableName: "Settings",
+                value: "%1$@ of %2$@ gigabytes used",
+                comment: "Read aloud by VoiceOver for the data usage on the VPN settings screen. Same as the visible text, but with “gigabytes” written out instead of “GB”. %1$@ is the amount of VPN data used this month and %2$@ is the monthly limit (for example, “1.0 of 5.0 gigabytes used”)."
+            )
+
+            public static let DataLimitResetFooter = MZLocalizedString(
+                key: "VPN.Settings.DataLimitResetFooter.v160",
+                tableName: "Settings",
+                value: "Resets to %1$@ GB on the first of every month",
+                comment: "Footer below the Data Limit section on the VPN settings screen. Explains when the user's free VPN data resets. %1$@ is the monthly limit in gigabytes (for example, 5.0). “GB” stands for gigabytes."
+            )
+        }
+
+        public enum Onboarding {
+            public static let Title = MZLocalizedString(
+                key: "VPN.Onboarding.Title.v160",
+                tableName: "Onboarding",
+                value: "Try %1$@’s Built-in VPN",
+                comment: "Title of an onboarding card that introduces the built-in VPN. %1$@ is the app name (for example, Firefox)."
+            )
+
+            public static let Subheading = MZLocalizedString(
+                key: "VPN.Onboarding.Subheading.v162",
+                tableName: "Onboarding",
+                value: "Help hide your location from websites while you browse.",
+                comment: "Subtitle text on the VPN onboarding card. Explains that the VPN helps hide where the user is from the websites they visit."
+            )
+
+            public static let WifiSubheading = MZLocalizedString(
+                key: "VPN.Onboarding.WifiSubheading.v160",
+                tableName: "Onboarding",
+                value: "More Privacy On Public Wi-Fi",
+                comment: "Subheading on the VPN onboarding card. Explains that the VPN gives the user more privacy when they use public Wi-Fi networks."
+            )
+
+            public static let WifiBody = MZLocalizedString(
+                key: "VPN.Onboarding.WifiBody.v160",
+                tableName: "Onboarding",
+                value: "Add extra protection in %1$@ when you browse on the go.",
+                comment: "Body text below the “More Privacy On Public Wi-Fi” (VPN.Onboarding.WifiSubheading.v160) subheading on the VPN onboarding card. %1$@ is the app name (for example, Firefox)."
+            )
+
+            public static let LocationsSubheading = MZLocalizedString(
+                key: "VPN.Onboarding.LocationsSubheading.v160",
+                tableName: "Onboarding",
+                value: "Browse From Multiple Locations",
+                comment: "Subheading on the VPN onboarding card. Explains that the user can choose which country their browsing appears to come from."
+            )
+
+            public static let LocationsBody = MZLocalizedString(
+                key: "VPN.Onboarding.LocationsBody.v160",
+                tableName: "Onboarding",
+                value: "Choose a VPN location to help make yours harder to trace.",
+                comment: "Body text below the “Browse From Multiple Locations” (VPN.Onboarding.LocationsSubheading.v160) subheading on the VPN onboarding card. Explains that choosing a VPN location makes it harder to tell where the user really is. “yours” refers to the user’s location."
+            )
+
+            public static let LimitSubheading = MZLocalizedString(
+                key: "VPN.Onboarding.LimitSubheading.v160",
+                tableName: "Onboarding",
+                value: "%1$@ GB, Free Every Month",
+                comment: "Subheading on the VPN onboarding card. Explains how much VPN data the user gets every month at no cost. %1$@ is the monthly data limit in gigabytes (for example, 5). “GB” stands for gigabytes."
+            )
+
+            public static let LimitBody = MZLocalizedString(
+                key: "VPN.Onboarding.LimitBody.v160",
+                tableName: "Onboarding",
+                value: "Start using it without signing in.",
+                comment: "Body text below the “5 GB, Free Every Month” (VPN.Onboarding.LimitSubheading.v160) subheading on the VPN onboarding card. Explains that the user can start using the VPN without signing in to an account. “it” refers to the VPN."
+            )
+
+            public static let TurnOnVPNButton = MZLocalizedString(
+                key: "VPN.Onboarding.TurnOnVPNButton.v162",
+                tableName: "Onboarding",
+                value: "Turn On VPN",
+                comment: "Text on a button on the VPN onboarding card. Tapping it turns on the VPN."
+            )
+        }
+
+        public enum ErrorConnectingPopup {
+            public static let Title = MZLocalizedString(
+                key: "VPN.ErrorConnectingPopup.Title.v160",
+                tableName: "VPN",
+                value: "Couldn’t Connect to VPN",
+                comment: "Title of a popup shown when the app fails to connect to the VPN."
+            )
+
+            public static let Body = MZLocalizedString(
+                key: "VPN.ErrorConnectingPopup.Body.v160",
+                tableName: "VPN",
+                value: "Try again in a few minutes.",
+                comment: "Body text of the popup shown when the app fails to connect to the VPN. “Try again” means try connecting to the VPN again."
+            )
+
+            public static let CloseButtonText = MZLocalizedString(
+                key: "VPN.ErrorConnectingPopup.CloseButtonText.v160",
+                tableName: "VPN",
+                value: "Close",
+                comment: "Button on the popup shown when the app fails to connect to the VPN. Tapping it closes the popup."
+            )
+
+            public static let RetryButtonText = MZLocalizedString(
+                key: "VPN.ErrorConnectingPopup.RetryButtonText.v160",
+                tableName: "VPN",
+                value: "Retry",
+                comment: "Button on the popup shown when the app fails to connect to the VPN. Tapping it tries to connect to the VPN again."
+            )
+        }
+
+        public enum ErrorPage {
+            public static let Title = MZLocalizedString(
+                key: "VPN.ErrorPage.Title.v160",
+                tableName: "NativeErrorPage",
+                value: "This site can’t be reached.",
+                comment: "Title of an error page shown when a website fails to load while the VPN is on and the exact cause is unknown. “Can't be reached” means the website couldn't be loaded."
+            )
+
+            public static let Body = MZLocalizedString(
+                key: "VPN.ErrorPage.Body.v160",
+                tableName: "NativeErrorPage",
+                value: "Try turning off VPN. If the site still won’t load, refresh the page or check your internet connection.",
+                comment: "Body text of the error page shown when a website fails to load while the VPN is on. Suggests turning off the VPN first, then refreshing the page or checking the internet connection if that doesn't help."
+            )
+        }
+
+        public enum ErrorBrowsingPopup {
+            public static let Title = MZLocalizedString(
+                key: "VPN.ErrorBrowsingPopup.Title.v160",
+                tableName: "VPN",
+                value: "Continue Without VPN?",
+                comment: "Title of a popup shown when the VPN stops working while the user is browsing with it on. Asks if the user wants to keep browsing without the VPN."
+            )
+
+            public static let Body = MZLocalizedString(
+                key: "VPN.ErrorBrowsingPopup.Body.v160",
+                tableName: "VPN",
+                value: "VPN isn’t working right now. If you continue browsing, your location may be visible.",
+                comment: "Body text of the popup shown when the VPN stops working while the user is browsing. Warns that if they keep browsing, websites and other third parties may be able to see their location."
+            )
+
+            public static let Continue = MZLocalizedString(
+                key: "VPN.ErrorBrowsingPopup.Continue.v160",
+                tableName: "VPN",
+                value: "Continue Without VPN",
+                comment: "Button on the popups shown when the VPN stops working while the user is browsing, or when the user runs out of free monthly VPN data. Tapping it closes the popup so the user can keep browsing without the VPN."
+            )
+
+            public static let CloseAllTabs = MZLocalizedString(
+                key: "VPN.ErrorBrowsingPopup.CloseAllTabs.v160",
+                tableName: "VPN",
+                value: "Close All Tabs",
+                comment: "Button on the popup shown when the VPN stops working while the user is browsing. Tapping it closes all of the user's open tabs."
+            )
+
+            public static let CloseThisTab = MZLocalizedString(
+                key: "VPN.ErrorBrowsingPopup.CloseThisTab.v160",
+                tableName: "VPN",
+                value: "Close This Tab",
+                comment: "Button on the popup shown when the VPN stops working while the user is browsing. Tapping it closes only the tab the user is currently viewing."
+            )
+
+            public static let ClosedXTabs = MZLocalizedString(
+                key: "VPN.ErrorBrowsingPopup.ClosedXTabs.v160",
+                tableName: "VPN",
+                value: "Closed %1$@ Tabs",
+                comment: "Confirmation shown after the user closes more than one tab from the popup that appears when the VPN stops working while browsing. %1$@ is the number of tabs that were closed (for example, 3)."
+            )
+
+            public static let ClosedOneTab = MZLocalizedString(
+                key: "VPN.ErrorBrowsingPopup.ClosedOneTab.v160",
+                tableName: "VPN",
+                value: "Closed 1 Tab",
+                comment: "Confirmation shown after the user closes a single tab from the popup that appears when the VPN stops working while browsing."
+            )
+        }
+
+        public enum ReachedDataLimitPopup {
+            public static let Title = MZLocalizedString(
+                key: "VPN.ReachedDataLimitPopup.Title.v160",
+                tableName: "VPN",
+                value: "VPN Data Limit Reached",
+                comment: "Title of a popup shown when the user has used all of their free monthly VPN data."
+            )
+
+            public static let Body = MZLocalizedString(
+                key: "VPN.ReachedDataLimitPopup.Body.v160",
+                tableName: "VPN",
+                value: "You’ve used all %1$@ GB of VPN data. VPN is off, so your location may be visible if you keep browsing.",
+                comment: "Body text of the popup shown when the user has used all of their free monthly VPN data. Explains that the VPN has turned off, so websites may be able to see their location if they keep browsing. %1$@ is the monthly data limit in gigabytes (for example, 5). “GB” stands for gigabytes."
+            )
+
+            public static let CloseAllTabs = MZLocalizedString(
+                key: "VPN.ReachedDataLimitPopup.CloseAllTabs.v160",
+                tableName: "VPN",
+                value: "Close All Tabs",
+                comment: "Button on the popup shown when the user runs out of free monthly VPN data. Tapping it closes all of the user's open tabs."
+            )
+
+            public static let CloseThisTab = MZLocalizedString(
+                key: "VPN.ReachedDataLimitPopup.CloseThisTab.v160",
+                tableName: "VPN",
+                value: "Close This Tab",
+                comment: "Button on the popup shown when the user runs out of free monthly VPN data. Tapping it closes only the tab the user is currently viewing."
+            )
+
+            public static let ClosedXTabs = MZLocalizedString(
+                key: "VPN.ReachedDataLimitPopup.ClosedXTabs.v160",
+                tableName: "VPN",
+                value: "Closed %1$@ Tabs",
+                comment: "Confirmation shown after the user closes more than one tab from the popup that appears when they run out of free monthly VPN data. %1$@ is the number of tabs that were closed (for example, 3)."
+            )
+
+            public static let ClosedOneTab = MZLocalizedString(
+                key: "VPN.ReachedDataLimitPopup.ClosedOneTab.v160",
+                tableName: "VPN",
+                value: "Closed 1 Tab",
+                comment: "Confirmation shown after the user closes a single tab from the popup that appears when they run out of free monthly VPN data."
+            )
+
+            public static let AltPopupBody = MZLocalizedString(
+                key: "VPN.ReachedDataLimitPopup.AltPopupBody.v160",
+                tableName: "VPN",
+                value: "All %1$@ GB of VPN data used. Access resets next month.",
+                comment: "Alternative body text for the popup shown when the user has used all of their free monthly VPN data. Explains that their VPN data resets at the start of next month. %1$@ is the monthly data limit in gigabytes (for example, 5). “GB” stands for gigabytes."
+            )
+        }
+
+        public enum DataLimitRefreshNotification {
+            public static let Title = MZLocalizedString(
+                key: "VPN.DataLimitRefreshNotification.Title.v160",
+                tableName: "VPN",
+                value: "%1$@ GB of VPN data is ready",
+                comment: "Title of a system notification telling the user their free monthly VPN data has reset and is ready to use again. %1$@ is the monthly data limit in gigabytes (for example, 5). “GB” stands for gigabytes."
+            )
+
+            public static let Body = MZLocalizedString(
+                key: "VPN.DataLimitRefreshNotification.Body.v160",
+                tableName: "VPN",
+                value: "Your free monthly VPN data has refreshed.",
+                comment: "Body text of the system notification telling the user their free monthly VPN data has reset."
+            )
+        }
+
+        public enum LocationPicker {
+            public static let RecommendedMainText = MZLocalizedString(
+                key: "VPN.LocationPicker.RecommendedMainText.v160",
+                tableName: "Settings",
+                value: "Recommended",
+                comment: "Option in the VPN server location list. Choosing it lets the app pick the server with the fastest connection."
+            )
+
+            public static let RecommendedSubText = MZLocalizedString(
+                key: "VPN.LocationPicker.RecommendedSubText.v160",
+                tableName: "Settings",
+                value: "%1$@ finds the fastest location.",
+                comment: "Description below the Recommended option in the VPN server location list. %1$@ is the app name (for example, Firefox)."
+            )
+
+            public static let FindingLocationsText = MZLocalizedString(
+                key: "VPN.LocationPicker.FindingLocationsText.v160",
+                tableName: "Settings",
+                value: "Finding Locations…",
+                comment: "Text displayed on the locations screen when the app loads a list of locations for the user to pick from. “Locations” here means the locations of VPN servers the user can connect to."
+            )
+
+            public static let NoLocationsTitle = MZLocalizedString(
+                key: "VPN.LocationPicker.NoLocationsTitle.v162",
+                tableName: "Settings",
+                value: "Couldn’t Load Locations",
+                comment: "Title shown on the VPN location picker screen when the app fails to load a list of locations. “Locations” here means the locations of VPN servers the user can connect to."
+            )
+
+            public static let NoLocationsSubtitle = MZLocalizedString(
+                key: "VPN.LocationPicker.NoLocationsSubtitle.v162",
+                tableName: "Settings",
+                value: "Try again in a few minutes.",
+                comment: "Subtitle text shown on the VPN location picker screen when the app fails to load a list of locations. Suggests the user try loading the list of locations again soon. “Locations” here means the locations of VPN servers the user can connect to."
+            )
+
+            public static let LocationUnavailableTitle = MZLocalizedString(
+                key: "VPN.LocationPicker.LocationUnavailableTitle.v162",
+                tableName: "VPN",
+                value: "Location Unavailable",
+                comment: "Title of the popup shown when the VPN server the user picked can’t be used right now. “Location” means the VPN server’s location."
+            )
+
+            public static let LocationUnavailableBody = MZLocalizedString(
+                key: "VPN.LocationPicker.LocationUnavailableBody.v162",
+                tableName: "VPN",
+                value: "We’ve switched you to the recommended location.",
+                comment: "Body text of the popup shown when the VPN server the user picked can’t be used right now. Explains that the VPN has connected through the recommended location instead. The recommended location is the one with the fastest connection. “Location” means the VPN server’s location."
+            )
+
+            public static let LocationUnavailableButtonText = MZLocalizedString(
+                key: "VPN.LocationPicker.LocationUnavailableButtonText.v162",
+                tableName: "VPN",
+                value: "OK",
+                comment: "Button on the popup shown when the VPN server location the user picked can’t be used right now. Indicates the user understands and acknowledges the location has changed. Tapping it closes the popup."
+            )
+        }
+    }
+}
+
 // MARK: - Settings screen
 extension String {
-    public struct Settings {
-        public struct About {
+    public enum Settings {
+        public enum About {
             public static let RateOnAppStore = MZLocalizedString(
                 key: "Ratings.Settings.RateOnAppStore",
                 tableName: nil,
@@ -3182,8 +4025,39 @@ extension String {
                 comment: "A label indicating the action that a user can rate the Firefox app in the App store.")
         }
 
-        public struct General {
-            public struct ScrollToHideTabAndAddressBar {
+        public enum DataManagement {
+            public static let SyncedHistoryDeletionMessage = MZLocalizedString(
+                key: "Settings.DataManagement.SyncedHistoryDeletion.Message.v162",
+                tableName: "ClearHistoryConfirm",
+                value: "This deletes the selected data from this device, including browsing history synced from other devices. It won’t delete data on those devices.",
+                comment: "Message of confirmation dialogue in Data Management. Displayed when browsing history is selected for deletion and the user has a sync account. Explains that selected data is deleted only from the current device and does not impact any other devices connected to the same account.")
+            public static let DeleteButtonTitle = MZLocalizedString(
+                key: "Settings.DataManagement.SyncedHistoryDeletion.Button.Title.v162",
+                tableName: "ClearHistoryConfirm",
+                value: "Delete",
+                comment: "Primary button in the Data Management confirmation dialog. Tapping it deletes the selected browsing data.")
+        }
+
+        public enum Disconnect {
+            public static let AlertTitle = MZLocalizedString(
+                key: "Settings.Disconnect.Alert.Title.v162",
+                tableName: "Settings",
+                value: "Disconnect?",
+                comment: "Title of the confirmation dialog to disconnect the device from the user's account.")
+            public static let AlertBody = MZLocalizedString(
+                key: "Settings.Disconnect.Alert.Body.v162",
+                tableName: "Settings",
+                value: "%@ will stop syncing this device with your account. Your browsing data stays on this device.",
+                comment: "Body of the disconnect confirmation dialog. Explains that syncing stops but local browsing data is preserved on the device. %@ is the app name (e.g. Firefox).")
+            public static let ButtonTitle = MZLocalizedString(
+                key: "Settings.Disconnect.Button.Title.v162",
+                tableName: "Settings",
+                value: "Disconnect?",
+                comment: "Button in account settings that opens a confirmation dialog to disconnect the device and no longer sync it with the user's account.")
+        }
+
+        public enum General {
+            public enum ScrollToHideTabAndAddressBar {
                 public static let Title = MZLocalizedString(
                     key: "Settings.ScrollToHideTabAndAddressBar.Title.v138",
                     tableName: "Settings",
@@ -3191,10 +4065,19 @@ extension String {
                     comment: "In the settings menu, in the General section, this is the title for the option that allows user to disable the autohide feature of the tab and address bar."
                 )
             }
+
+            public enum AccessibilityLabels {
+                public static let LearnMoreAction = MZLocalizedString(
+                    key: "Settings.BoolSetting.LearnMoreAction.v157",
+                    tableName: "Settings",
+                    value: "Learn More",
+                    comment: "VoiceOver custom action name for a settings row's Learn More link."
+                )
+            }
         }
 
-        public struct Homepage {
-            public struct Current {
+        public enum Homepage {
+            public enum Current {
                 public static let Description = MZLocalizedString(
                     key: "Settings.Home.Current.Description.v101",
                     tableName: nil,
@@ -3202,12 +4085,17 @@ extension String {
                     comment: "This is the description below the settings section located in the menu under customize current homepage. It describes what the options in the section are for.")
             }
 
-            public struct CustomizeFirefoxHome {
+            public enum CustomizeFirefoxHome {
                 public static let JumpBackIn = MZLocalizedString(
                     key: "Settings.Home.Option.JumpBackIn",
                     tableName: nil,
                     value: "Jump Back In",
                     comment: "In the settings menu, in the Firefox homepage customization section, this is the title for the option that allows users to toggle the Jump Back In section on homepage on or off")
+                public static let PrivacyReport = MZLocalizedString(
+                    key: "Settings.CustomizeFirefoxHome.PrivacyReport.v153",
+                    tableName: "CustomizeFirefoxHome",
+                    value: "Privacy Report",
+                    comment: "In the settings menu, in the Firefox homepage customization section, this is the title for the option that allows users to toggle the Tracker Blocker Module on the homepage on or off.")
                 public static let RecentlySaved = MZLocalizedString(
                     key: "Settings.Home.Option.RecentlySaved",
                     tableName: nil,
@@ -3238,11 +4126,6 @@ extension String {
                     tableName: "CustomizeFirefoxHome",
                     value: "Top Stories",
                     comment: "In the settings menu, in the Firefox homepage customization section, this is the title for the option that allows users to turn the Top Stories recommendations section on the Firefox homepage on or off")
-                public static let WorldCup = MZLocalizedString(
-                    key: "Settings.Home.Option.WorldCup.v151",
-                    tableName: "CustomizeFirefoxHome",
-                    value: "World Cup",
-                    comment: "In the settings menu, in the Firefox homepage customization section, this is the title for the option that allows users to turn the World Cup Widget on the Firefox homepage on or off")
                 public static let Title = MZLocalizedString(
                     key: "Settings.Home.Option.Title.v101",
                     tableName: nil,
@@ -3260,7 +4143,7 @@ extension String {
                     comment: "In the settings menu, on the Firefox homepage customization section, this is the title for the option that allows users to access the wallpaper settings for the application.")
             }
 
-            public struct Shortcuts {
+            public enum Shortcuts {
                 public static let RowSettingFooter = MZLocalizedString(
                     key: "ActivityStream.TopSites.RowSettingFooter",
                     tableName: nil,
@@ -3303,7 +4186,7 @@ extension String {
                     comment: "This string is the title of the page to customize the number of rows in the shortcuts section")
             }
 
-            public struct StartAtHome {
+            public enum StartAtHome {
                 public static let SectionTitle = MZLocalizedString(
                     key: "Settings.Home.Option.StartAtHome.Title",
                     tableName: nil,
@@ -3331,7 +4214,7 @@ extension String {
                     comment: "In the settings menu, on the Start at Home homepage customization option, this allows users to set this setting to return to the last tab they were on, every time they open up Firefox")
             }
 
-            public struct Wallpaper {
+            public enum Wallpaper {
                 public static let SwitchTitle = MZLocalizedString(
                     key: "Settings.Home.Option.Wallpaper.SwitchTitle.v99",
                     tableName: nil,
@@ -3373,10 +4256,15 @@ extension String {
                     tableName: nil,
                     value: "Learn more",
                     comment: "In the settings menu, on the Firefox wallpaper customization screen, this is the button title of the group of wallpapers that are seasonally available to the user.")
+                public static let WrexhamBrandTitle = MZLocalizedString(
+                    key: "Settings.Home.Option.Wallpaper.WrexhamBrandTitle.v155",
+                    tableName: "Settings",
+                    value: "Wrexham A.F.C.",
+                    comment: "In the settings menu, on the Firefox wallpaper customization screen, this is the brand title for the section containing the Wrexham AFC wallpapers.")
             }
         }
 
-        public struct Browsing {
+        public enum Browsing {
             public static let Title = MZLocalizedString(
                 key: "Settings.Browsing.Title.v137",
                 tableName: "Settings",
@@ -3413,9 +4301,36 @@ extension String {
                 value: "Block Ads",
                 comment: "Title for the Block Ads toggle in the Browsing settings page. When enabled, the app blocks advertisements."
             )
+            public static let BackgroundAudio = MZLocalizedString(
+                key: "Settings.Browsing.BackgroundAudio.Title.v156",
+                tableName: "Settings",
+                value: "Background Audio",
+                comment: "Title for the Background Audio toggle in the Browsing settings page. When enabled, audio from web pages continues playing after the app is backgrounded."
+            )
+
+            public enum AdBlocker {
+                public static let Title = MZLocalizedString(
+                    key: "Settings.Browsing.AdBlocker.Title.v155",
+                    tableName: "Settings",
+                    value: "Ad Blocker",
+                    comment: "Title for the Ad Blocker toggle in the Browsing settings page."
+                )
+                public static let Description = MZLocalizedString(
+                    key: "Settings.Browsing.AdBlocker.Description.v155",
+                    tableName: "Settings",
+                    value: "Reduces ads and ad-related trackers. If a site looks broken, try turning this off.",
+                    comment: "Description text for the Ad Blocker toggle in the Browsing settings page, explaining its purpose and a tip for troubleshooting broken sites."
+                )
+                public static let LearnMore = MZLocalizedString(
+                    key: "Settings.Browsing.AdBlocker.LearnMore.v155",
+                    tableName: "Settings",
+                    value: "Learn more",
+                    comment: "Link text below the Ad Blocker toggle description that opens a support page with more information."
+                )
+            }
         }
 
-        public struct AIControls {
+        public enum AIControls {
             public static let Title = MZLocalizedString(
                 key: "Settings.AIControls.Title.v150",
                 tableName: "Settings",
@@ -3423,7 +4338,7 @@ extension String {
                 comment: "In the settings menu, in the General section, this is the title for the AI Controls settings section"
             )
 
-            public struct HeaderCard {
+            public enum HeaderCard {
                 public static let Title = MZLocalizedString(
                     key: "Settings.AIControls.HeaderCard.Title.v151",
                     tableName: "Settings",
@@ -3474,7 +4389,7 @@ extension String {
                 comment: "In the AI Controls settings, this is the text that appears when you have turned on the Block AI Enhancements toggle"
             )
 
-            public struct AIPoweredFeaturesSection {
+            public enum AIPoweredFeaturesSection {
                 public static let Title = MZLocalizedString(
                     key: "Settings.AIControls.AIPoweredFeaturesSection.Title.v151",
                     tableName: "Settings",
@@ -3482,7 +4397,7 @@ extension String {
                     comment: "In the AI Controls settings, this is the title for the section that describes AI-powered features. This is uppercase to match the style on iOS apps."
                 )
 
-                public struct TranslationSection {
+                public enum TranslationSection {
                     public static let Title = MZLocalizedString(
                         key: "Settings.AIControls.AIPoweredFeaturesSection.TranslationSection.Title.v151",
                         tableName: "Settings",
@@ -3498,7 +4413,7 @@ extension String {
                     )
                 }
 
-                public struct PageSummariesSection {
+                public enum PageSummariesSection {
                     public static let Title = MZLocalizedString(
                         key: "Settings.AIControls.AIPoweredFeaturesSection.PageSummariesSection.Title.v151",
                         tableName: "Settings",
@@ -3511,6 +4426,22 @@ extension String {
                         tableName: "Settings",
                         value: "Pages and summaries are never stored.",
                         comment: "In the AI Controls settings, in the AI powered features section, this is the message that describes the pages summaries feature"
+                    )
+                }
+
+                public enum QuickAnswersSection {
+                    public static let Title = MZLocalizedString(
+                        key: "Settings.AIControls.AIPoweredFeaturesSection.QuickAnswersSection.Title.v154",
+                        tableName: "Settings",
+                        value: "Quick Answers",
+                        comment: "In the AI Controls settings, in the AI powered features section, this is the title that describes the Quick Answers feature"
+                    )
+
+                    public static let Message = MZLocalizedString(
+                        key: "Settings.AIControls.AIPoweredFeaturesSection.QuickAnswersSection.Message.v154",
+                        tableName: "Settings",
+                        value: "Your voice, questions, and answers are never stored.",
+                        comment: "In the AI Controls settings, in the AI powered features section, this is the message that describes the Quick Answers feature"
                     )
                 }
 
@@ -3544,7 +4475,7 @@ extension String {
             }
         }
 
-        public struct Summarize {
+        public enum Summarize {
             public static let Title = MZLocalizedString(
                 key: "Settings.Summarize.Title.v142",
                 tableName: "Settings",
@@ -3566,7 +4497,7 @@ extension String {
                 comment: "This is the footer text for the setting that toggles the Summarize feature under the Summarize settings section."
             )
 
-            public struct GesturesSection {
+            public enum GesturesSection {
                 public static let Title = MZLocalizedString(
                     key: "Settings.Summarize.GesturesSection.Title.v142",
                     tableName: "Settings",
@@ -3588,7 +4519,7 @@ extension String {
                     comment: "This is the footer text for the gestures features under the Summarize settings section."
                 )
             }
-            public struct LanguageSection {
+            public enum LanguageSection {
                 public static let Title = MZLocalizedString(
                     key: "Settings.Summarize.LanguageSection.Title.v149",
                     tableName: "Settings",
@@ -3604,8 +4535,8 @@ extension String {
             }
         }
 
-        public struct Appearance {
-            public struct PageZoom {
+        public enum Appearance {
+            public enum PageZoom {
                 public static let SectionHeader = MZLocalizedString(
                     key: "Settings.Appearance.Zoom.SectionHeader.v140",
                     tableName: "Settings",
@@ -3642,7 +4573,7 @@ extension String {
                     value: "Reset Site Settings",
                     comment: "Button to reset specific zoom site levels back to default")
             }
-            public struct NavigationToolbar {
+            public enum NavigationToolbar {
                 public static let SectionHeader = MZLocalizedString(
                     key: "Settings.Appearance.NavigationToolbar.SectionHeader.v145",
                     tableName: "Settings",
@@ -3666,7 +4597,7 @@ extension String {
             }
         }
 
-        public struct AutofillAndPassword {
+        public enum AutofillAndPassword {
             public static let Title = MZLocalizedString(
                 key: "Settings.AutofillAndPassword.Title.v137",
                 tableName: "Settings",
@@ -3675,7 +4606,7 @@ extension String {
             )
         }
 
-        public struct Notifications {
+        public enum Notifications {
             public static let Title = MZLocalizedString(
                 key: "Settings.Notifications.Title.v112",
                 tableName: "Settings",
@@ -3726,7 +4657,7 @@ extension String {
             )
         }
 
-        public struct AddressBar {
+        public enum AddressBar {
             public static let AddressBarMenuTitle = MZLocalizedString(
                 key: "Settings.AddressBar.SettingsTitle.v138",
                 tableName: nil,
@@ -3748,12 +4679,7 @@ extension String {
                 value: "Address Bar Placement",
                 comment: "In the settings menu, in the Address Bar customization menu, this is the title of the section where the user can toggle the address bar position.")
         }
-        public struct Toolbar {
-            public static let Toolbar = MZLocalizedString(
-                key: "Settings.Toolbar.SettingsTitle",
-                tableName: nil,
-                value: "Toolbar",
-                comment: "In the settings menu, this label indicates that there is an option of customizing the Toolbar appearance.")
+        public enum Toolbar {
             public static let Top = MZLocalizedString(
                 key: "Settings.Toolbar.Top",
                 tableName: nil,
@@ -3766,7 +4692,7 @@ extension String {
                 comment: "In the settings menu, in the Toolbar customization section, this label indicates that selecting this will make the toolbar appear at the bottom of the screen.")
         }
 
-        public struct Translation {
+        public enum Translation {
             public static let Title = MZLocalizedString(
                 key: "Settings.Translation.Title.v145",
                 tableName: "Settings",
@@ -3809,7 +4735,7 @@ extension String {
                 comment: "Footer text below the enable toggle in the Translation settings screen."
             )
 
-            public struct PreferredLanguages {
+            public enum PreferredLanguages {
                 public static let SectionTitle = MZLocalizedString(
                     key: "Settings.Translation.PreferredLanguages.SectionTitle.v151",
                     tableName: "Settings",
@@ -3842,7 +4768,7 @@ extension String {
                 )
             }
 
-            public struct AutoTranslate {
+            public enum AutoTranslate {
                 public static let Title = MZLocalizedString(
                     key: "Settings.Translation.AutoTranslate.Title.v151",
                     tableName: "Settings",
@@ -3857,7 +4783,7 @@ extension String {
                 )
             }
 
-            public struct LanguagePicker {
+            public enum LanguagePicker {
                 public static let NavTitle = MZLocalizedString(
                     key: "Settings.Translation.LanguagePicker.NavTitle.v151",
                     tableName: "Settings",
@@ -3873,7 +4799,7 @@ extension String {
             }
         }
 
-        public struct AppIconSelection {
+        public enum AppIconSelection {
             public static let SettingsOptionName = MZLocalizedString(
                 key: "Settings.AppIconSelection.SettingsOptionName.v136",
                 tableName: "AppIconSelection",
@@ -3893,7 +4819,7 @@ extension String {
                 comment: "On the app icon customization screen where you can select an alternate icon for the app, this is the subtitle shown on alternative app icons added by contributors which credit them for their design work. The parameter %@ specifies the creator's name, @ handle, or other personal identifier.")
 
             /// Names for the groupings of app icons on the App Icon Selection screen
-            public struct SectionNames {
+            public enum SectionNames {
                 public static let Basics = MZLocalizedString(
                     key: "Settings.AppIconSelection.SectionNames.Basics.Title.v139",
                     tableName: "AppIconSelection",
@@ -3919,7 +4845,7 @@ extension String {
                     comment: "On the app icon customization screen where you can select an alternate icon for the app, this is the section heading shown for all other miscellaneous variants of the app icon (like hand drawn or retro versions).")
             }
 
-            public struct Errors {
+            public enum Errors {
                 public static let SelectErrorMessage = MZLocalizedString(
                     key: "Settings.AppIconSelection.Errors.SelectErrorMessage.v136",
                     tableName: "AppIconSelection",
@@ -3933,7 +4859,7 @@ extension String {
                     comment: "On the app icon customization screen where you can select an alternate icon for the app, this is the label for the button to acknowledge that an error setting the app icon has occurred.")
             }
 
-            public struct AppIconNames {
+            public enum AppIconNames {
                 public static let Regular = MZLocalizedString(
                     key: "Settings.AppIconSelection.AppIconNames.Regular.Title.v136",
                     tableName: "AppIconSelection",
@@ -4091,7 +5017,7 @@ extension String {
                     comment: "On the app icon customization screen where you can select an alternate icon for the app, this is the name of the Firefox for iOS app icon with a background gradient of black fading to blue fading to green.")
 
                 /// Names and subtitles for approved icons added by contributors.
-                public struct FromContributors {
+                public enum FromContributors {
                     public static let Momo = MZLocalizedString(
                         key: "Settings.AppIconSelection.AppIconNames.FromContributors.Momo.Title.v139",
                         tableName: "AppIconSelection",
@@ -4100,7 +5026,7 @@ extension String {
                 }
 
                 /// Names and subtitles for approved icons considered "fun".
-                public struct Fun {
+                public enum Fun {
                     public static let Cool = MZLocalizedString(
                         key: "Settings.AppIconSelection.AppIconNames.Fun.Cool.Title.146",
                         tableName: "AppIconSelection",
@@ -4121,7 +5047,7 @@ extension String {
                 }
             }
 
-            public struct Accessibility {
+            public enum Accessibility {
                 public static let AppIconSelectedLabel = MZLocalizedString(
                     key: "Settings.AppIconSelection.Accessibility.AppIconSelectedLabel.v136",
                     tableName: "AppIconSelection",
@@ -4142,7 +5068,7 @@ extension String {
             }
         }
 
-        public struct Autoplay {
+        public enum Autoplay {
             public static let Autoplay = MZLocalizedString(
                 key: "Settings.Autoplay.SettingsTitle.v137",
                 tableName: "Settings",
@@ -4170,7 +5096,7 @@ extension String {
                 comment: "In the settings menu, in the Autoplay customization section, this label indicates that selecting this will block audio and video content from autoplaying.")
         }
 
-        public struct Toggle {
+        public enum Toggle {
             public static let NoImageMode = MZLocalizedString(
                 key: "Settings.NoImageModeBlockImages.Label.v99",
                 tableName: nil,
@@ -4178,7 +5104,7 @@ extension String {
                 comment: "Label for the block images toggle displayed in the settings menu. Enabling this toggle will hide images on any webpage the user visits.")
         }
 
-        public struct Passwords {
+        public enum Passwords {
             public static let Title = MZLocalizedString(
                 key: "Settings.Passwords.Title.v103",
                 tableName: nil,
@@ -4196,7 +5122,7 @@ extension String {
                 comment: "Message shown when you enter Passwords screen for the first time. It explains how password are protected in the Firefox for iOS application.")
         }
 
-        public struct Sync {
+        public enum Sync {
             public static let ButtonTitle = MZLocalizedString(
                 key: "Settings.Sync.ButtonTitle.v103",
                 tableName: nil,
@@ -4207,17 +5133,39 @@ extension String {
                 tableName: nil,
                 value: "Sign in to sync tabs, bookmarks, passwords, and more.",
                 comment: "Ddescription that appears in the settings screen to explain what Firefox Sync is useful for.")
-
-            public struct SignInView {
+            public static let SigningOutTitle = MZLocalizedString(
+                key: "Settings.Sync.SigningOut.Title.v154",
+                tableName: nil,
+                value: "Signing out…",
+                comment: "In the settings account row, shown transiently while the user is being signed out of their account.")
+            public enum SignInView {
                 public static let Title = MZLocalizedString(
                     key: "Settings.Sync.SignInView.Title.v103",
                     tableName: nil,
                     value: "Sync and Save Data",
                     comment: "Title for the page where the user sign in to their Firefox Sync account.")
             }
+
+            public enum UpdateBanner {
+                public static let Title = MZLocalizedString(
+                    key: "Settings.Sync.UpdateBanner.Title.v162",
+                    tableName: "Settings",
+                    value: "Sync Update",
+                    comment: "Title of the dismissible banner above Manage Account & Devices in account settings, announcing that sync choices now apply only to this device.")
+                public static let Body = MZLocalizedString(
+                    key: "Settings.Sync.UpdateBanner.Body.v162",
+                    tableName: "Settings",
+                    value: "Your sync choices now apply only to this device.",
+                    comment: "Body of the sync update banner in account settings. Explains that the user's sync preferences affect only the current device.")
+                public static let LearnMore = MZLocalizedString(
+                    key: "Settings.Sync.UpdateBanner.LearnMore.v162",
+                    tableName: "Settings",
+                    value: "Learn more…",
+                    comment: "Link in the sync update banner in account settings that opens more information about sync choices applying only to the current device.")
+            }
         }
 
-        public struct Search {
+        public enum Search {
             public static let Title = MZLocalizedString(
                 key: "Settings.Search.PageTitle.v121",
                 tableName: "Settings",
@@ -4253,7 +5201,7 @@ extension String {
                 tableName: "Settings",
                 value: "Show suggestions from search engines in private sessions",
                 comment: "Description for `Show in Private Sessions` toggle, located in `Suggestions from Search Engines` section in the Search page in the Settings menu.")
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let DefaultSearchEngine = MZLocalizedString(
                     key: "Settings.Search.Accessibility.DefaultSearchEngine.v121",
                     tableName: "Settings",
@@ -4266,7 +5214,30 @@ extension String {
                     comment: "Accessibility label for Learn more about Firefox Suggest.")
             }
 
-            public struct SearchZero {
+            public enum GoogleLens {
+                public static let Title = MZLocalizedString(
+                    key: "Settings.Search.GoogleLens.Title.v153",
+                    tableName: "Settings",
+                    value: "Google Lens",
+                    comment: "In the Search settings, this is the title that describes the Google Lens feature"
+                )
+
+                public static let Description = MZLocalizedString(
+                    key: "Settings.Search.GoogleLens.Description.v153",
+                    tableName: "Settings",
+                    value: "Send images to Google to search.",
+                    comment: "In the Search settings, this is the description that describes the Google Lens feature"
+                )
+
+                public static let Footnote = MZLocalizedString(
+                    key: "Settings.Search.GoogleLens.Footnote.v153",
+                    tableName: "Settings",
+                    value: "Available only when Google is enabled above and is your active search engine while browsing.",
+                    comment: "In the Search settings, this is the disclaimer underneath the Google Lens settings toggle that explains the conditions required for Google Lens to be available."
+                )
+            }
+
+            public enum SearchZero {
                 public static let TrendingSearchesToggle = MZLocalizedString(
                     key: "Settings.SearchZero.TrendingSearches.Toggle.v146",
                     tableName: "SearchZero",
@@ -4278,7 +5249,7 @@ extension String {
                     value: "Show Recent Searches",
                     comment: "In the Search page of the Settings menu, this is the title for the toggle that shows or hides the recent searches when a user views the search zero state. The search zero state is when the user taps on the address bar and has yet to type a search term.")
             }
-            public struct Suggest {
+            public enum Suggest {
                 public static let AddressBarSettingsTitle = MZLocalizedString(
                     key: "Settings.Search.Suggest.AddressBarSetting.Title.v124",
                     tableName: "Settings",
@@ -4337,7 +5308,7 @@ extension String {
 
 // MARK: - Share Sheet
 extension String {
-    public struct ShareSheet {
+    public enum ShareSheet {
         public static let SendToDeviceButtonTitle = MZLocalizedString(
             key: "ShareSheet.SendToDevice.Title.v108",
             tableName: nil,
@@ -4346,9 +5317,464 @@ extension String {
     }
 }
 
+// MARK: - Tab Groups
+extension String {
+    public enum TabGroups {
+        public static let UngroupedTabsTitle = MZLocalizedString(
+            key: "TabGroups.UngroupedTabsCountTitle.v163",
+            tableName: "TabGroups",
+            value: "Tabs (%@)",
+            comment: "Name of the ungrouped tab list. %@ is the formatted number of ungrouped tabs and can be 0, 1, or more. The wording must work for every count.")
+        public static let NewTabGroupTitle = MZLocalizedString(
+            key: "TabGroups.NewTabGroupTitle.v163",
+            tableName: "TabGroups",
+            value: "New Tab Group",
+            comment: "Title of the panel for creating a new tab group.")
+        public static let EditTabGroupTitle = MZLocalizedString(
+            key: "TabGroups.EditTabGroupTitle.v163",
+            tableName: "TabGroups",
+            value: "Edit Tab Group",
+            comment: "Title of the panel for editing an existing tab group.")
+        public static let GroupName = MZLocalizedString(
+            key: "TabGroups.GroupName.v163",
+            tableName: "TabGroups",
+            value: "Group Name",
+            comment: "Placeholder for the required name field in the new or edit tab group panel.")
+        public static let NewTabGroupMenu = MZLocalizedString(
+            key: "TabGroups.NewTabGroupMenu.v163",
+            tableName: "TabGroups",
+            value: "New Tab Group…",
+            comment: "Menu item for creating a group as part of another action, such as moving tabs or opening a link. The ellipsis indicates that the user creates the group before the original action is completed.")
+        public static let NewTabGroupSwitcherMenu = MZLocalizedString(
+            key: "TabGroups.NewTabGroupSwitcherMenu.v163",
+            tableName: "TabGroups",
+            value: "New Tab Group",
+            comment: "Menu item in the tab group switcher that starts creating an empty tab group.")
+        public static let CloseAllTabs = MZLocalizedString(
+            key: "TabGroups.CloseAllTabs.v163",
+            tableName: "TabGroups",
+            value: "Close All Tabs (%@)",
+            comment: "Menu action in the open tabs screen and the browser toolbar. Closes all tabs in the current group, or all ungrouped tabs when viewing that list. %@ is the number of tabs. It can be 1.")
+        public static let OpenInNewTabGroup = MZLocalizedString(
+            key: "TabGroups.OpenInNewTabGroup.v163",
+            tableName: "TabGroups",
+            value: "Open in New Tab Group…",
+            comment: "Context menu item for a web link. Opens the panel to create a new tab group, then opens the link in a new tab in the newly created group.")
+        public static let OpenInTabGroup = MZLocalizedString(
+            key: "TabGroups.OpenInTabGroup.v163",
+            tableName: "TabGroups",
+            value: "Open in Tab Group",
+            comment: "Context menu item for a web link. Opens a secondary menu that allows the user to choose the tab group in which to open the link.")
+        public static let MoveTabToNewGroup = MZLocalizedString(
+            key: "TabGroups.MoveTabToNewGroup.v163",
+            tableName: "TabGroups",
+            value: "Move Tab to New Group…",
+            comment: "Tab context menu item. Displayed when no tab groups exist. Opens the panel to create a new group, and moves the tab into it.")
+        public static let MoveTab = MZLocalizedString(
+            key: "TabGroups.MoveTab.v163",
+            tableName: "TabGroups",
+            value: "Move Tab",
+            comment: "Tab context menu item. Opens a secondary menu that allows the user to choose the tab group to which the selected tab will be moved.")
+
+        public enum ManagementMenu {
+            public static let ManageTitle = MZLocalizedString(
+                key: "TabGroups.ManageTitle.v163",
+                tableName: "TabGroups",
+                value: "Manage “%@”",
+                comment: "Heading of the management menu. %@ is the group name entered by the user, or the localized label for the default tab list, such as “All Tabs (20)”.")
+            public static let EditGroup = MZLocalizedString(
+                key: "TabGroups.EditGroup.v163",
+                tableName: "TabGroups",
+                value: "Edit",
+                comment: "Quick action in tab group management menu. Opens the tab group editing panel.")
+            public static let ShareGroup = MZLocalizedString(
+                key: "TabGroups.ShareGroup.v163",
+                tableName: "TabGroups",
+                value: "Share Group",
+                comment: "Item in tab group management menu. Allows user to share links to all tabs in the current tab group.")
+            public static let CloseTabsOlderThan = MZLocalizedString(
+                key: "TabGroups.CloseTabsOlderThan.v163",
+                tableName: "TabGroups",
+                value: "Close Tabs Older Than…",
+                comment: "Item in the tab group management menu. Opens a secondary menu to close tabs older than a given time. Time options such as “1 Day Ago” are separate menu items.")
+            public static let DeleteGroup = MZLocalizedString(
+                key: "TabGroups.DeleteGroup.v163",
+                tableName: "TabGroups",
+                value: "Delete",
+                comment: "Item in tab group management menu. Destructive action that deletes the tab group and closes its tabs.")
+            public static let Ungroup = MZLocalizedString(
+                key: "TabGroups.Ungroup.v163",
+                tableName: "TabGroups",
+                value: "Ungroup",
+                comment: "Item in the tab group management menu. Deletes a tab group but keeps its tabs open.")
+            public static let SelectTabs = MZLocalizedString(
+                key: "TabGroups.SelectTabs.v163",
+                tableName: "TabGroups",
+                value: "Select Tabs",
+                comment: "Item in tab group management menu. Switches the interface to tab selection mode (tapping a tab marks it as selected instead of opening it). Batch actions (like Close or Move) can then be applied to selected tabs.")
+        }
+
+        public enum DeleteConfirmation {
+            public static let DeleteGroupTitle = MZLocalizedString(
+                key: "TabGroups.DeleteGroupTitle.v163",
+                tableName: "TabGroups",
+                value: "Delete “%@”?",
+                comment: "Title of the dialogue window to confirm deleting a tab group. %@ is the name of the tab group as defined by the user.")
+            public static let DeleteGroupMessage = MZLocalizedString(
+                key: "TabGroups.DeleteGroupMessage.v163",
+                tableName: "TabGroups",
+                value: "This closes all tabs (%@) in the group and permanently deletes the group.",
+                comment: "Message of the dialogue window to confirm deleting a tab group. %@ is the number of tabs that will be closed when the group is deleted; it can be 1.")
+            public static let ConfirmButton = MZLocalizedString(
+                key: "TabGroups.DeleteConfirmation.ConfirmButton.v163",
+                tableName: "TabGroups",
+                value: "Delete",
+                comment: "Button in the confirmation dialogue that deletes the tab group and closes its tabs.")
+        }
+
+        public enum UngroupConfirmation {
+            public static let UngroupTitle = MZLocalizedString(
+                key: "TabGroups.UngroupTitle.v163",
+                tableName: "TabGroups",
+                value: "Ungroup “%@”?",
+                comment: "Title of the dialogue window to confirm deleting a tab group while keeping its tabs open. %@ is the name of the group as defined by the user.")
+            public static let UngroupMessage = MZLocalizedString(
+                key: "TabGroups.UngroupMessage.v163",
+                tableName: "TabGroups",
+                value: "This keeps all tabs (%@) open, but permanently deletes the group.",
+                comment: "Message of the dialogue window to confirm deleting a tab group while keeping its tabs open. %@ is the number of tabs that will remain open after the group is removed; it can be 1.")
+            public static let ConfirmButton = MZLocalizedString(
+                key: "TabGroups.UngroupConfirmation.ConfirmButton.v163",
+                tableName: "TabGroups",
+                value: "Ungroup",
+                comment: "Button in the confirmation dialogue that removes the tab group and keeps its tabs open.")
+        }
+
+        public static let Cancel = MZLocalizedString(
+            key: "TabGroups.Cancel.v163",
+            tableName: "TabGroups",
+            value: "Cancel",
+            comment: "Button that cancels deleting or ungrouping a tab group and dismisses the dialogue window.")
+        public static let SelectTabsPrompt = MZLocalizedString(
+            key: "TabGroups.SelectTabsPrompt.v163",
+            tableName: "TabGroups",
+            value: "Select Tabs",
+            comment: "Tab selection mode - Label of the selection button when it is disabled because no tabs have been selected yet, so no batch actions can be performed.")
+        public static let SelectAll = MZLocalizedString(
+            key: "TabGroups.SelectAll.v163",
+            tableName: "TabGroups",
+            value: "Select All",
+            comment: "Tab selection mode - Button that selects all the tabs in the current group (or in the list of ungrouped tabs).")
+        public static let DeselectAll = MZLocalizedString(
+            key: "TabGroups.DeselectAll.v163",
+            tableName: "TabGroups",
+            value: "Deselect All",
+            comment: "Tab selection mode - Button that clears the current tab selection.")
+        public static let CloseSelectionButton = MZLocalizedString(
+            key: "TabGroups.CloseSelectionButton.v163",
+            tableName: "TabGroups",
+            value: "Close",
+            comment: "Tab selection mode. Button that opens a menu with an action to close all selected tabs.")
+        public static let MoveSelectionButton = MZLocalizedString(
+            key: "TabGroups.MoveSelectionButton.v163",
+            tableName: "TabGroups",
+            value: "Move",
+            comment: "Tab selection mode - Button to batch move the selected tabs to another group. When tapped, opens the group selection menu.")
+        public static let ShowSelections = MZLocalizedString(
+            key: "TabGroups.ShowSelectedTabs.v163",
+            tableName: "TabGroups",
+            value: "Show Selected (%@)",
+            comment: "Button that opens a panel containing the selected tabs. %@ is the number of selected tabs; it can be 1.")
+        public static let SelectedTabsTitle = MZLocalizedString(
+            key: "TabGroups.SelectedTabsTitle.v163",
+            tableName: "TabGroups",
+            value: "Selected Tabs (%@)",
+            comment: "Tab selection mode - Title of the panel containing selected tabs. %@ is the number of selected tabs; it can be 1.")
+        public static let MoveTabsToTitle = MZLocalizedString(
+            key: "TabGroups.MoveTabsToTitle.v163",
+            tableName: "TabGroups",
+            value: "Move Tabs (%@) to…",
+            comment: "Tab selection mode. Heading of the menu for choosing where to move the selected tabs. The menu lists available tab groups and the ungrouped tab list. %@ is the number of selected tabs. It can be 1. Keep the heading short, for example “Destination for tabs (3)…”.")
+
+        public enum Accessibility {
+            public static let MenuButton = MZLocalizedString(
+                key: "TabGroups.Accessibility.MenuButton.v163",
+                tableName: "TabGroups",
+                value: "Tab groups menu",
+                comment: "VoiceOver label for the button above the grid of open tabs. Opens a menu for switching between tab groups and ungrouped tabs.")
+            public static let OptionsButton = MZLocalizedString(
+                key: "TabGroups.Accessibility.OptionsButton.v163",
+                tableName: "TabGroups",
+                value: "Tab group options",
+                comment: "VoiceOver label for the options button above the grid of open tabs. Opens the management menu for the current group or ungrouped tabs.")
+            public static let TabsButtonInGroup = MZLocalizedString(
+                key: "TabGroups.Accessibility.TabsButtonInGroup.v163",
+                tableName: "TabGroups",
+                value: "Tabs in %@",
+                comment: "VoiceOver label for the tabs button in the browser toolbar while a tab group is shown. %@ is the name of the tab group. The number of tabs in the group is read out separately.")
+            public static let NewTabButton = MZLocalizedString(
+                key: "TabGroups.Accessibility.NewTabButton.v163",
+                tableName: "TabGroups",
+                value: "New tab",
+                comment: "VoiceOver label for the plus button in the toolbar below the grid of open tabs. Opens a new tab.")
+            public static let DoneButton = MZLocalizedString(
+                key: "TabGroups.Accessibility.DoneButton.v163",
+                tableName: "TabGroups",
+                value: "Done",
+                comment: "VoiceOver label for a checkmark button. It returns to browsing from the open tabs screen, finishes tab selection, closes the selected tabs panel, or saves changes in the tab group editor.")
+            public static let GroupNameRequired = MZLocalizedString(
+                key: "TabGroups.Accessibility.GroupNameRequired.v163",
+                tableName: "TabGroups",
+                value: "Group name required",
+                comment: "VoiceOver label for the tab group name field, not a validation error. The field must be filled in; its typed value is announced separately.")
+            public static let GroupColor = MZLocalizedString(
+                key: "TabGroups.Accessibility.GroupColor.v163",
+                tableName: "TabGroups",
+                value: "Group color",
+                comment: "VoiceOver label for the set of tab group color options; only one color can be selected.")
+            public static let GroupIcon = MZLocalizedString(
+                key: "TabGroups.Accessibility.GroupIcon.v163",
+                tableName: "TabGroups",
+                value: "Group icon",
+                comment: "VoiceOver label for the set of tab group icon options; only one icon can be selected.")
+        }
+
+        public enum ColorNames {
+            public static let Default = MZLocalizedString(
+                key: "TabGroups.ColorNames.Default.v163",
+                tableName: "TabGroups",
+                value: "Default, no color",
+                comment: "VoiceOver label for the default, no-color option in the tab group color picker.")
+            public static let Red = MZLocalizedString(
+                key: "TabGroups.ColorNames.Red.v163",
+                tableName: "TabGroups",
+                value: "Red",
+                comment: "VoiceOver label for the red color swatch in the tab group color picker.")
+            public static let Orange = MZLocalizedString(
+                key: "TabGroups.ColorNames.Orange.v163",
+                tableName: "TabGroups",
+                value: "Orange",
+                comment: "VoiceOver label for the orange color swatch in the tab group color picker.")
+            public static let Yellow = MZLocalizedString(
+                key: "TabGroups.ColorNames.Yellow.v163",
+                tableName: "TabGroups",
+                value: "Yellow",
+                comment: "VoiceOver label for the yellow color swatch in the tab group color picker.")
+            public static let Green = MZLocalizedString(
+                key: "TabGroups.ColorNames.Green.v163",
+                tableName: "TabGroups",
+                value: "Green",
+                comment: "VoiceOver label for the green color swatch in the tab group color picker.")
+            public static let Cyan = MZLocalizedString(
+                key: "TabGroups.ColorNames.Cyan.v163",
+                tableName: "TabGroups",
+                value: "Cyan",
+                comment: "VoiceOver label for the cyan color swatch in the tab group color picker.")
+            public static let Blue = MZLocalizedString(
+                key: "TabGroups.ColorNames.Blue.v163",
+                tableName: "TabGroups",
+                value: "Blue",
+                comment: "VoiceOver label for the blue color swatch in the tab group color picker.")
+            public static let Purple = MZLocalizedString(
+                key: "TabGroups.ColorNames.Purple.v163",
+                tableName: "TabGroups",
+                value: "Purple",
+                comment: "VoiceOver label for the purple color swatch in the tab group color picker.")
+            public static let Pink = MZLocalizedString(
+                key: "TabGroups.ColorNames.Pink.v163",
+                tableName: "TabGroups",
+                value: "Pink",
+                comment: "VoiceOver label for the pink color swatch in the tab group color picker.")
+            public static let Gray = MZLocalizedString(
+                key: "TabGroups.ColorNames.Gray.v163",
+                tableName: "TabGroups",
+                value: "Gray",
+                comment: "VoiceOver label for the gray color swatch in the tab group color picker.")
+        }
+
+        public enum IconNames {
+            public static let Default = MZLocalizedString(
+                key: "TabGroups.IconNames.Default.v163",
+                tableName: "TabGroups",
+                value: "Default, tab stack",
+                comment: "VoiceOver label for the default tab stack icon option in the tab group icon picker.")
+            public static let List = MZLocalizedString(
+                key: "TabGroups.IconNames.List.v163",
+                tableName: "TabGroups",
+                value: "Bullet List",
+                comment: "VoiceOver label for the list icon option in the tab group icon picker.")
+            public static let Fire = MZLocalizedString(
+                key: "TabGroups.IconNames.Fire.v163",
+                tableName: "TabGroups",
+                value: "Fire",
+                comment: "VoiceOver label for the fire icon option in the tab group icon picker.")
+            public static let Star = MZLocalizedString(
+                key: "TabGroups.IconNames.Star.v163",
+                tableName: "TabGroups",
+                value: "Star",
+                comment: "VoiceOver label for the star icon option in the tab group icon picker.")
+            public static let Bolt = MZLocalizedString(
+                key: "TabGroups.IconNames.Bolt.v163",
+                tableName: "TabGroups",
+                value: "Lightning Bolt",
+                comment: "VoiceOver label for the lightning bolt icon in the tab group icon picker.")
+            public static let Heart = MZLocalizedString(
+                key: "TabGroups.IconNames.Heart.v163",
+                tableName: "TabGroups",
+                value: "Heart",
+                comment: "VoiceOver label for the heart icon option in the tab group icon picker.")
+            public static let Sparkles = MZLocalizedString(
+                key: "TabGroups.IconNames.Sparkles.v163",
+                tableName: "TabGroups",
+                value: "Sparkle",
+                comment: "VoiceOver label for the sparkles icon option in the tab group icon picker.")
+            public static let Lightbulb = MZLocalizedString(
+                key: "TabGroups.IconNames.Lightbulb.v163",
+                tableName: "TabGroups",
+                value: "Lightbulb",
+                comment: "VoiceOver label for the lightbulb icon option in the tab group icon picker.")
+            public static let Cloud = MZLocalizedString(
+                key: "TabGroups.IconNames.Cloud.v163",
+                tableName: "TabGroups",
+                value: "Cloud",
+                comment: "VoiceOver label for the cloud icon option in the tab group icon picker.")
+            public static let Smiley = MZLocalizedString(
+                key: "TabGroups.IconNames.Smiley.v163",
+                tableName: "TabGroups",
+                value: "Smiley",
+                comment: "VoiceOver label for the smiling face icon in the tab group icon picker.")
+            public static let Paw = MZLocalizedString(
+                key: "TabGroups.IconNames.Paw.v163",
+                tableName: "TabGroups",
+                value: "Paw",
+                comment: "VoiceOver label for the paw icon option in the tab group icon picker.")
+            public static let House = MZLocalizedString(
+                key: "TabGroups.IconNames.House.v163",
+                tableName: "TabGroups",
+                value: "House",
+                comment: "VoiceOver label for the house icon option in the tab group icon picker.")
+            public static let Briefcase = MZLocalizedString(
+                key: "TabGroups.IconNames.Briefcase.v163",
+                tableName: "TabGroups",
+                value: "Briefcase",
+                comment: "VoiceOver label for the briefcase icon option in the tab group icon picker.")
+            public static let Education = MZLocalizedString(
+                key: "TabGroups.IconNames.Education.v163",
+                tableName: "TabGroups",
+                value: "Education",
+                comment: "VoiceOver label for the graduation cap icon in the tab group icon picker.")
+            public static let Book = MZLocalizedString(
+                key: "TabGroups.IconNames.Book.v163",
+                tableName: "TabGroups",
+                value: "Book",
+                comment: "VoiceOver label for the book icon option in the tab group icon picker.")
+            public static let Plane = MZLocalizedString(
+                key: "TabGroups.IconNames.Plane.v163",
+                tableName: "TabGroups",
+                value: "Plane",
+                comment: "VoiceOver label for the airplane icon option in the tab group icon picker.")
+            public static let Car = MZLocalizedString(
+                key: "TabGroups.IconNames.Car.v163",
+                tableName: "TabGroups",
+                value: "Car",
+                comment: "VoiceOver label for the car icon option in the tab group icon picker.")
+            public static let Map = MZLocalizedString(
+                key: "TabGroups.IconNames.Map.v163",
+                tableName: "TabGroups",
+                value: "Map",
+                comment: "VoiceOver label for the map icon option in the tab group icon picker.")
+            public static let Cart = MZLocalizedString(
+                key: "TabGroups.IconNames.Cart.v163",
+                tableName: "TabGroups",
+                value: "Cart",
+                comment: "VoiceOver label for the shopping cart icon option in the tab group icon picker.")
+            public static let Wallet = MZLocalizedString(
+                key: "TabGroups.IconNames.Wallet.v163",
+                tableName: "TabGroups",
+                value: "Wallet",
+                comment: "VoiceOver label for the wallet icon option in the tab group icon picker.")
+            public static let Popcorn = MZLocalizedString(
+                key: "TabGroups.IconNames.Popcorn.v163",
+                tableName: "TabGroups",
+                value: "Popcorn",
+                comment: "VoiceOver label for the popcorn icon option in the tab group icon picker.")
+            public static let Field = MZLocalizedString(
+                key: "TabGroups.IconNames.Field.v163",
+                tableName: "TabGroups",
+                value: "Soccer ball",
+                comment: "VoiceOver label for the soccer ball icon in the tab group icon picker.")
+            public static let Dumbbell = MZLocalizedString(
+                key: "TabGroups.IconNames.Dumbbell.v163",
+                tableName: "TabGroups",
+                value: "Dumbbell",
+                comment: "VoiceOver label for the dumbbell icon option in the tab group icon picker.")
+            public static let Controller = MZLocalizedString(
+                key: "TabGroups.IconNames.Controller.v163",
+                tableName: "TabGroups",
+                value: "Controller",
+                comment: "VoiceOver label for the game controller icon in the tab group icon picker.")
+            public static let Headphones = MZLocalizedString(
+                key: "TabGroups.IconNames.Headphones.v163",
+                tableName: "TabGroups",
+                value: "Headphones",
+                comment: "VoiceOver label for the headphones icon option in the tab group icon picker.")
+            public static let ArtPalette = MZLocalizedString(
+                key: "TabGroups.IconNames.ArtPalette.v163",
+                tableName: "TabGroups",
+                value: "Art Palette",
+                comment: "VoiceOver label for the artist’s paint palette icon in the tab group icon picker.")
+            public static let Image = MZLocalizedString(
+                key: "TabGroups.IconNames.Image.v163",
+                tableName: "TabGroups",
+                value: "Image",
+                comment: "VoiceOver label for the photograph icon in the tab group icon picker.")
+            public static let Flower = MZLocalizedString(
+                key: "TabGroups.IconNames.Flower.v163",
+                tableName: "TabGroups",
+                value: "Flower",
+                comment: "VoiceOver label for the flower icon option in the tab group icon picker.")
+            public static let Hammer = MZLocalizedString(
+                key: "TabGroups.IconNames.Hammer.v163",
+                tableName: "TabGroups",
+                value: "Hammer",
+                comment: "VoiceOver label for the hammer icon option in the tab group icon picker.")
+            public static let People = MZLocalizedString(
+                key: "TabGroups.IconNames.People.v163",
+                tableName: "TabGroups",
+                value: "People",
+                comment: "VoiceOver label for the people icon option in the tab group icon picker.")
+            public static let Bed = MZLocalizedString(
+                key: "TabGroups.IconNames.Bed.v163",
+                tableName: "TabGroups",
+                value: "Bed",
+                comment: "VoiceOver label for the bed icon option in the tab group icon picker.")
+            public static let Gift = MZLocalizedString(
+                key: "TabGroups.IconNames.Gift.v163",
+                tableName: "TabGroups",
+                value: "Gift",
+                comment: "VoiceOver label for the gift icon option in the tab group icon picker.")
+            public static let PartyPopper = MZLocalizedString(
+                key: "TabGroups.IconNames.PartyPopper.v163",
+                tableName: "TabGroups",
+                value: "Party Popper",
+                comment: "VoiceOver label for the party popper icon option in the tab group icon picker.")
+            public static let PulseLine = MZLocalizedString(
+                key: "TabGroups.IconNames.PulseLine.v163",
+                tableName: "TabGroups",
+                value: "Pulse Line",
+                comment: "VoiceOver label for the heartbeat line icon in the tab group icon picker.")
+            public static let Chart = MZLocalizedString(
+                key: "TabGroups.IconNames.Chart.v163",
+                tableName: "TabGroups",
+                value: "Bar chart",
+                comment: "VoiceOver label for the bar chart icon in the tab group icon picker.")
+        }
+    }
+}
+
 // MARK: - Tabs Tray
 extension String {
-    public struct TabsTray {
+    public enum TabsTray {
         public static let TabTrayV2Title = MZLocalizedString(
             key: "TabTray.Title",
             tableName: nil,
@@ -4435,7 +5861,7 @@ extension String {
             value: "New Tab",
             comment: "When user choose to have Blank Page as homepage, this will be displayed as tab title.")
 
-        public struct CloseTabsToast {
+        public enum CloseTabsToast {
             public static let SingleTabTitle = MZLocalizedString(
                 key: "CloseTabsToast.SingleTabTitle.v113",
                 tableName: "TabsTray",
@@ -4448,7 +5874,17 @@ extension String {
                 comment: "When the user closes tabs in the tab tray, a popup will appear. This is the title for the button to undo the deletion of those tabs")
         }
 
-        public struct Sync {
+        public enum Sync {
+            public static let SignInDescription = MZLocalizedString(
+                key: "TabsTray.Sync.SignIn.Description.v162",
+                tableName: "TabsTray",
+                value: "Sign in to view open tabs on your other devices.",
+                comment: "Description shown in the synced tabs panel when the user is signed out. Signing in lets the user view tabs open on their other devices.")
+            public static let Refresh = MZLocalizedString(
+                key: "TabsTray.Sync.RefreshButton.Title.v162",
+                tableName: "TabsTray",
+                value: "Refresh",
+                comment: "Button in the synced tabs panel of the tab tray. Tapping it refreshes the list of tabs from the user's other devices.")
             public static let SyncTabs = MZLocalizedString(
                 key: "TabsTray.SyncTabs.SyncTabsButton.Title.v119",
                 tableName: "TabsTray",
@@ -4461,7 +5897,7 @@ extension String {
                 comment: "Users can disable syncing tabs from other devices. In the Sync Tabs panel of the Tab Tray, we inform the user tab syncing can be switched back on to view those tabs.")
         }
 
-        public struct DownloadsPanel {
+        public enum DownloadsPanel {
             public static let EmptyStateTitle = MZLocalizedString(
                 key: "DownloadsPanel.EmptyState.Title",
                 tableName: nil,
@@ -4519,8 +5955,8 @@ extension String {
 
 // MARK: - Translations
 extension String {
-    public struct Translations {
-        public struct Banner {
+    public enum Translations {
+        public enum Banner {
             public static let TitleLabel = MZLocalizedString(
                 key: "Translations.Banner.TitleLabel.v145",
                 tableName: "Translations",
@@ -4563,7 +5999,7 @@ extension String {
                 comment: "On top of the bottom toolbar, there can be a translations banner, this is the title for the button that appears on the banner that allows the user to try to translate a page again after facing an error.")
         }
 
-        public struct LanguagePicker {
+        public enum LanguagePicker {
             public static let Title = MZLocalizedString(
                 key: "Translations.LanguagePicker.Title.v151",
                 tableName: "Translations",
@@ -4586,7 +6022,7 @@ extension String {
                 comment: "Button in the translation action sheet to restore the page to its original language.")
         }
 
-        public struct Sheet {
+        public enum Sheet {
             public static let TitleLabel = MZLocalizedString(
                 key: "Translations.Sheet.TitleLabel.v145",
                 tableName: "Translations",
@@ -4635,7 +6071,7 @@ extension String {
                 value: "Translating page",
                 comment: "This is the text on the secondary button used to indicate that page is being translated and the button is shown on the translation feature bottom sheet view.")
 
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let TranslateFromAccessibilityLabel = MZLocalizedString(
                     key: "Translations.Sheet.TranslateFrom.AccessibilityLabel.v145",
                     tableName: "Translations",
@@ -4653,7 +6089,7 @@ extension String {
                     comment: "This is the accessibility label to announce that the page is translated and loading is completed. From a user perspective, they will see the translation icon go from loading state to active state, which means we received the a valid translation response from translating the page.")
             }
 
-            public struct Error {
+            public enum Error {
                 public static let InternetConnectionTitleLabel = MZLocalizedString(
                     key: "Translations.Sheet.Error.TitleLabel.v145",
                     tableName: "Translations",
@@ -4682,7 +6118,7 @@ extension String {
             }
         }
 
-        public struct AutoTranslatePrompt {
+        public enum AutoTranslatePrompt {
             public static let Message = MZLocalizedString(
                 key: "Translations.AutoTranslatePrompt.Message.v151",
                 tableName: "Translations",
@@ -4697,10 +6133,338 @@ extension String {
     }
 }
 
+// MARK: - WebCompat Reporter
+extension String {
+    public enum WebCompatReporter {
+        public enum Category {
+            public static let SiteNotUsable = MZLocalizedString(
+                key: "WebCompatReporter.Category.SiteNotUsable.v154",
+                tableName: "WebCompatReporter",
+                value: "Site is not usable",
+                comment: "Title of the issue category a user picks when a site does not work at all, in the Report a Website Issue form."
+            )
+            public static let DesignBroken = MZLocalizedString(
+                key: "WebCompatReporter.Category.DesignBroken.v154",
+                tableName: "WebCompatReporter",
+                value: "Design is broken",
+                comment: "Title of the issue category a user picks when a site's layout or design is broken, in the Report a Website Issue form."
+            )
+            public static let VideoOrAudio = MZLocalizedString(
+                key: "WebCompatReporter.Category.VideoOrAudio.v154",
+                tableName: "WebCompatReporter",
+                value: "Video or audio does not play",
+                comment: "Title of the issue category a user picks when video or audio does not play on a site, in the Report a Website Issue form."
+            )
+            public static let Other = MZLocalizedString(
+                key: "WebCompatReporter.Category.Other.v154",
+                tableName: "WebCompatReporter",
+                value: "Other",
+                comment: "Title of the issue category a user picks for problems not covered by the other options, in the Report a Website Issue form."
+            )
+        }
+        public enum SubOption {
+            public static let BrowserBlocked = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.BrowserBlocked.v154",
+                tableName: "WebCompatReporter",
+                value: "Browser is blocked or unsupported",
+                comment: "A specific sub-option under the 'Site is not usable' issue category in the Report a Website Issue form."
+            )
+            public static let PageNotLoading = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.PageNotLoading.v154",
+                tableName: "WebCompatReporter",
+                value: "Page not loading correctly",
+                comment: "A specific sub-option under the 'Site is not usable' issue category in the Report a Website Issue form."
+            )
+            public static let MissingItems = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.MissingItems.v154",
+                tableName: "WebCompatReporter",
+                value: "Missing items",
+                comment: "A specific sub-option under the 'Site is not usable' issue category in the Report a Website Issue form."
+            )
+            public static let ButtonsNotWorking = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.ButtonsNotWorking.v154",
+                tableName: "WebCompatReporter",
+                value: "Buttons or links not working",
+                comment: "A specific sub-option under the 'Site is not usable' issue category in the Report a Website Issue form."
+            )
+            public static let ImagesNotLoaded = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.ImagesNotLoaded.v154",
+                tableName: "WebCompatReporter",
+                value: "Images not loaded",
+                comment: "A specific sub-option under the 'Design is broken' issue category in the Report a Website Issue form."
+            )
+            public static let ItemsOverlapped = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.ItemsOverlapped.v154",
+                tableName: "WebCompatReporter",
+                value: "Items are overlapped",
+                comment: "A specific sub-option under the 'Design is broken' issue category in the Report a Website Issue form."
+            )
+            public static let ItemsMisaligned = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.ItemsMisaligned.v154",
+                tableName: "WebCompatReporter",
+                value: "Items are misaligned",
+                comment: "A specific sub-option under the 'Design is broken' issue category in the Report a Website Issue form."
+            )
+            public static let ItemsNotVisible = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.ItemsNotVisible.v154",
+                tableName: "WebCompatReporter",
+                value: "Items not fully visible",
+                comment: "A specific sub-option under the 'Design is broken' issue category in the Report a Website Issue form."
+            )
+            public static let NoVideo = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.NoVideo.v154",
+                tableName: "WebCompatReporter",
+                value: "There is no video",
+                comment: "A specific sub-option under the 'Video or audio does not play' issue category in the Report a Website Issue form."
+            )
+            public static let NoAudio = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.NoAudio.v154",
+                tableName: "WebCompatReporter",
+                value: "There is no audio",
+                comment: "A specific sub-option under the 'Video or audio does not play' issue category in the Report a Website Issue form."
+            )
+            public static let MediaControlsBroken = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.MediaControlsBroken.v154",
+                tableName: "WebCompatReporter",
+                value: "Media controls are broken or missing",
+                comment: "A specific sub-option under the 'Video or audio does not play' issue category in the Report a Website Issue form."
+            )
+            public static let PlaybackFails = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.PlaybackFails.v154",
+                tableName: "WebCompatReporter",
+                value: "The video or audio does not play",
+                comment: "A specific sub-option under the 'Video or audio does not play' issue category in the Report a Website Issue form."
+            )
+            public static let CaptionsMissing = MZLocalizedString(
+                key: "WebCompatReporter.SubOption.CaptionsMissing.v154",
+                tableName: "WebCompatReporter",
+                value: "Captions are missing",
+                comment: "A specific sub-option under the 'Video or audio does not play' issue category in the Report a Website Issue form."
+            )
+        }
+        public enum IssueSection {
+            public static let Title = MZLocalizedString(
+                key: "WebCompatReporter.IssueSection.Title.v154",
+                tableName: "WebCompatReporter",
+                value: "Site Issue",
+                comment: "Header of the section where the user picks the type of website problem they are reporting, in the Report a Website Issue form."
+            )
+            public static let CategoryPlaceholder = MZLocalizedString(
+                key: "WebCompatReporter.IssueSection.CategoryPlaceholder.v154",
+                tableName: "WebCompatReporter",
+                value: "Choose issue type…",
+                comment: "Placeholder shown in the issue-type pull-down before the user has picked a website problem category, in the Report a Website Issue form."
+            )
+        }
+        public enum Sheet {
+            public static let PreviewButton = MZLocalizedString(
+                key: "WebCompatReporter.Sheet.PreviewButton.v154",
+                tableName: "WebCompatReporter",
+                value: "Preview",
+                comment: "Title of the navigation bar button that opens a preview of the report before sending, in the Report a Website Issue form."
+            )
+            public static let CloseButtonAccessibilityLabel = MZLocalizedString(
+                key: "WebCompatReporter.Sheet.CloseButtonAccessibilityLabel.v154",
+                tableName: "WebCompatReporter",
+                value: "Close",
+                comment: "Accessibility label for the navigation bar button that dismisses the Report a Website Issue form without sending a report."
+            )
+        }
+        public enum Fields {
+            public static let URLLabel = MZLocalizedString(
+                key: "WebCompatReporter.Fields.URLLabel.v154",
+                tableName: "WebCompatReporter",
+                value: "URL",
+                comment: "Leading label of the editable row showing the web address being reported, in the Report a Website Issue form."
+            )
+            public static let URLError = MZLocalizedString(
+                key: "WebCompatReporter.Fields.URLError.v155",
+                tableName: "WebCompatReporter",
+                value: "Enter a valid URL",
+                comment: "Error message shown under the URL field when the address entered has an invalid format, in the Report a Website Issue form."
+            )
+            public static let DetailsPlaceholder = MZLocalizedString(
+                key: "WebCompatReporter.Fields.DetailsPlaceholder.v154",
+                tableName: "WebCompatReporter",
+                value: "Describe the issue in detail (optional)",
+                comment: "Placeholder shown in the optional multiline field where the user can describe the website problem in their own words, in the Report a Website Issue form."
+            )
+            public static let ChooseIssueTypeAccessibilityHint = MZLocalizedString(
+                key: "WebCompatReporter.Fields.ChooseIssueTypeAccessibilityHint.v156",
+                tableName: "WebCompatReporter",
+                value: "Choose an issue type first",
+                comment: "Accessibility hint spoken on the Preview and Send Report buttons when they are disabled because no issue type has been selected yet, in the Report a Website Issue form."
+            )
+            public static let ChooseSubOptionAccessibilityHint = MZLocalizedString(
+                key: "WebCompatReporter.Fields.ChooseSubOptionAccessibilityHint.v156",
+                tableName: "WebCompatReporter",
+                value: "Choose a specific problem for your selected issue type",
+                comment: "Accessibility hint spoken on the Preview and Send Report buttons when they are disabled because no specific problem has been selected yet, in the Report a Website Issue form."
+            )
+        }
+        public enum AdditionalInfo {
+            public static let Title = MZLocalizedString(
+                key: "WebCompatReporter.AdditionalInfo.Title.v154",
+                tableName: "WebCompatReporter",
+                value: "Additional Info",
+                comment: "Header of the section containing optional toggles that control extra data included with the report, in the Report a Website Issue form."
+            )
+            public static let IncludeScreenshot = MZLocalizedString(
+                key: "WebCompatReporter.AdditionalInfo.IncludeScreenshot.v154",
+                tableName: "WebCompatReporter",
+                value: "Automatically include a screenshot to show the problem",
+                comment: "Label of the toggle that includes a screenshot of the page with the report, in the Report a Website Issue form."
+            )
+            public static let IncludeBlockedList = MZLocalizedString(
+                key: "WebCompatReporter.AdditionalInfo.IncludeBlockedList.v154",
+                tableName: "WebCompatReporter",
+                value: "Send list of items blocked by tracking protection",
+                comment: "Label of the toggle that includes the list of trackers blocked on the page with the report, in the Report a Website Issue form."
+            )
+            public static let FooterText = MZLocalizedString(
+                key: "WebCompatReporter.AdditionalInfo.FooterText.v154",
+                tableName: "WebCompatReporter",
+                value: "Your report helps us understand and fix issues in %1$@ to make it better for everyone. %2$@",
+                comment: "Explanatory caption below the Additional Info section. %1$@ is the app name (e.g. Firefox). %2$@ is replaced by the tappable 'Learn more' link, in the Report a Website Issue form."
+            )
+            public static let LearnMore = MZLocalizedString(
+                key: "WebCompatReporter.AdditionalInfo.LearnMore.v154",
+                tableName: "WebCompatReporter",
+                value: "Learn more",
+                comment: "Tappable link at the end of the Additional Info caption that opens a page explaining how the report data is used, in the Report a Website Issue form."
+            )
+        }
+        public enum SendButton {
+            public static let Title = MZLocalizedString(
+                key: "WebCompatReporter.SendButton.Title.v154",
+                tableName: "WebCompatReporter",
+                value: "Send Report",
+                comment: "Title of the button that submits the website issue report, in the Report a Website Issue form."
+            )
+        }
+        public enum Preview {
+            public static let Title = MZLocalizedString(
+                key: "WebCompatReporter.Preview.Title.v154",
+                tableName: "WebCompatReporter",
+                value: "Report Preview",
+                comment: "Title of the Report Preview screen, which shows the data that will be sent with a website issue report."
+            )
+            public static let ScreenshotAccessibilityLabel = MZLocalizedString(
+                key: "WebCompatReporter.Preview.ScreenshotAccessibilityLabel.v154",
+                tableName: "WebCompatReporter",
+                value: "Screenshot of the page you are reporting. Double tap to view full screen.",
+                comment: "Accessibility label for the page screenshot thumbnail on the Report Preview screen."
+            )
+            public static let ScreenshotCloseAccessibilityLabel = MZLocalizedString(
+                key: "WebCompatReporter.Preview.ScreenshotCloseAccessibilityLabel.v154",
+                tableName: "WebCompatReporter",
+                value: "Close",
+                comment: "Accessibility label for the button that closes the full-screen screenshot viewer on the Report Preview screen."
+            )
+            public static let TechnicalData = MZLocalizedString(
+                key: "WebCompatReporter.Preview.TechnicalData.v155",
+                tableName: "WebCompatReporter",
+                value: "Technical Data",
+                comment: "Row on the Report Preview screen that opens the Technical Data screen, and that screen's title."
+            )
+            /// One bullet per field the report can carry, in plain language. A bullet is shown only
+            /// when the report actually carries that field.
+            public enum Data {
+                public static let PageURL = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.PageURL.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Page URL",
+                    comment: "Bullet on the Report Preview screen. The reported page's address is shown underneath it."
+                )
+                public static let IssueAndDescription = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.IssueAndDescription.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Issue type you selected and any description you added",
+                    comment: "Bullet on the Report Preview screen, for the problem picked and the details typed."
+                )
+                public static let IsTablet = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.IsTablet.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Whether or not your device is a tablet",
+                    comment: "Bullet on the Report Preview screen. Only tablet or not is sent, no device make or model."
+                )
+                public static let UserAgent = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.UserAgent.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Your browser’s user agent, which includes your iOS version, %@ version, and browser engine version",
+                    comment: "Bullet on the Report Preview screen. Those three versions are only ever sent as tokens inside the user agent, never as fields of their own. %@ is the app name (e.g. Firefox)."
+                )
+                public static let TrackingProtectionSetting = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.TrackingProtectionSetting.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Enhanced Tracking Protection setting for this site",
+                    comment: "Bullet on the Report Preview screen, for the tracking protection strength the user has chosen."
+                )
+                public static let BlockedTrackers = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.BlockedTrackers.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Hostnames of trackers blocked on this page",
+                    comment: "Bullet on the Report Preview screen, for trackers blocked on the reported page."
+                )
+                public static let PrivateBrowsingStatus = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.PrivateBrowsingStatus.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Private browsing status: on or off",
+                    comment: "Bullet on the Report Preview screen, for whether the page was open in private browsing."
+                )
+                public static let AvailableMemory = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.AvailableMemory.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Your device’s available memory",
+                    comment: "Bullet on the Report Preview screen, for the amount of memory the device has."
+                )
+                public static let PixelDensity = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.PixelDensity.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Your screen’s pixel density",
+                    comment: "Bullet on the Report Preview screen, for the screen's physical pixels per layout point."
+                )
+                public static let HasTouchscreen = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.HasTouchscreen.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Whether your device has a touchscreen",
+                    comment: "Bullet on the Report Preview screen, for whether the device has a touchscreen."
+                )
+                public static let PageLanguages = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.PageLanguages.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Language preferences sent to this page",
+                    comment: "Bullet on the Report Preview screen, for a list of the user's preferred languages for websites as they were communicated by the browser to the page"
+                )
+                public static let DeviceLocale = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.DeviceLocale.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Primary language and country of your device",
+                    comment: "Bullet on the Report Preview screen, for the device's own language and region settings."
+                )
+                public static let PageElements = MZLocalizedString(
+                    key: "WebCompatReporter.Preview.Data.PageElements.v155",
+                    tableName: "WebCompatReporter",
+                    value: "Information about page elements that have been known to cause site issues",
+                    comment: "Bullet on the Report Preview screen, for web frameworks known to break mobile pages."
+                )
+            }
+        }
+        public enum Toast {
+            public static let ReportSent = MZLocalizedString(
+                key: "WebCompatReporter.Toast.ReportSent.v155",
+                tableName: "WebCompatReporter",
+                value: "Report sent",
+                comment: "Message of the toast shown after the user successfully submits a website issue report."
+            )
+        }
+    }
+}
+
 // MARK: - What's New
 extension String {
     /// The localizations for the custom implemented content on the WebView
-    public struct WebView {
+    public enum WebView {
         public static let DocumentLoadingLabel = MZLocalizedString(
             key: "WebView.DocumentLoadingLabel.v137",
             tableName: "WebView",
@@ -4713,6 +6477,26 @@ extension String {
             value: "Loading Document",
             comment: "The accessibility label read when loading a document in the web view's custom document loading UI."
         )
+    }
+}
+
+// MARK: - Google Lens
+extension String {
+    public enum GoogleLens {
+        /// The full-screen interstitial shown while a Google Lens image search is loading.
+        public enum Interstitial {
+            public static let LoadingLabel = MZLocalizedString(
+                key: "GoogleLens.Interstitial.LoadingLabel.v156",
+                tableName: "GoogleLens",
+                value: "Finding Image Results…",
+                comment: "Label shown next to a loading spinner on the full screen state that appears while an image is being searched with Google Lens.")
+
+            public static let CancelButtonTitle = MZLocalizedString(
+                key: "GoogleLens.Interstitial.CancelButtonTitle.v156",
+                tableName: "GoogleLens",
+                value: "Cancel",
+                comment: "Title of the button that stops an in-progress Google Lens image search and returns the user to what they were looking at before.")
+        }
     }
 }
 
@@ -5718,6 +7502,22 @@ extension String {
         tableName: nil,
         value: "Copy Image Link",
         comment: "Context menu item for copying an image URL to the clipboard")
+    public static let ContextMenuGoogleLens = MZLocalizedString(
+        key: "ContextMenu.GoogleLensButtonTitle.v153",
+        tableName: "WebContextMenu",
+        value: "Search Image with Google Lens",
+        comment: "Context menu item to search for an image using Google Lens")
+}
+
+// MARK: - Camera access
+extension String {
+    public enum CameraAccess {
+        public static let DisabledAlertMessage = MZLocalizedString(
+            key: "CameraAccess.DisabledAlertMessage.v153",
+            tableName: "Camera",
+            value: "Go to Settings > %@ on your device to allow Firefox to use your camera.",
+            comment: "Message shown in an alert when camera access is disabled in iOS Settings. The %@ is replaced with the app name. This is used by features that require camera access, such as QR code scanning and Google Lens.")
+    }
 }
 
 // MARK: - Photo Library access
@@ -5781,7 +7581,7 @@ extension String {
 
 // MARK: - Engagement notification
 extension String {
-    public struct EngagementNotification {
+    public enum EngagementNotification {
         public static let Title = MZLocalizedString(
             key: "Engagement.Notification.Title.v112",
             tableName: "EngagementNotification",
@@ -5795,9 +7595,50 @@ extension String {
     }
 }
 
+// MARK: - Wallpapers
+extension String {
+    public enum Wallpapers {
+        public static let EngagementSheetTitle = MZLocalizedString(
+            key: "Wallpapers.EngagementSheet.Title.v161",
+            tableName: "Wallpapers",
+            value: "Try New Wallpapers to Make %@ Yours",
+            comment: "New wallpapers bottom banner: Title of the banner announcing new designs so users can personalize their experience. %@ is the app name (e.g. Firefox).")
+        public static let EngagementSheetButton = MZLocalizedString(
+            key: "Wallpapers.EngagementSheet.Button.v161",
+            tableName: "Wallpapers",
+            value: "Explore Wallpapers",
+            comment: "New wallpapers bottom banner: Primary button - tapping it opens the wallpaper settings screen.")
+        public static let EditorConfirmA11yLabel = MZLocalizedString(
+            key: "Wallpapers.Editor.Confirm.A11yLabel.v162",
+            tableName: "Wallpapers",
+            value: "Set Wallpaper",
+            comment: "Custom wallpaper editor: Accessibility label of the checkmark button that confirms the positioned photo as the wallpaper.")
+        public static let AddPhotoA11yLabel = MZLocalizedString(
+            key: "Wallpapers.AddPhoto.A11yLabel.v162",
+            tableName: "Wallpapers",
+            value: "Add an image",
+            comment: "Wallpaper settings: Accessibility label of the navigation bar button that lets the user pick an image from their library to use as a custom wallpaper.")
+        public static let PhotoLoadErrorTitle = MZLocalizedString(
+            key: "Wallpapers.PhotoLoadError.Title.v162",
+            tableName: "Wallpapers",
+            value: "Couldn’t Load Image",
+            comment: "Custom wallpaper: Title of the alert shown when the image picked from the library can't be loaded.")
+        public static let PhotoLoadErrorMessage = MZLocalizedString(
+            key: "Wallpapers.PhotoLoadError.Message.v162",
+            tableName: "Wallpapers",
+            value: "Try using a different image.",
+            comment: "Custom wallpaper: Message of the alert shown when the image picked from the library can't be loaded.")
+        public static let DeleteCustomWallpaper = MZLocalizedString(
+            key: "Wallpapers.DeleteCustomWallpaper.v162",
+            tableName: "Wallpapers",
+            value: "Delete",
+            comment: "Wallpaper settings: Title of the context menu action shown when long pressing the custom photo wallpaper. Deletes the photo and resets the wallpaper to none.")
+    }
+}
+
 // MARK: - Notification
 extension String {
-    public struct Notification {
+    public enum Notification {
         public static let FallbackTitle = MZLocalizedString(
             key: "Notification.Fallback.Title.v113",
             tableName: "Notification",
@@ -5897,8 +7738,8 @@ extension String {
 
 // MARK: - Main Menu
 extension String {
-    public struct MainMenu {
-        public struct AccessibilityLabels {
+    public enum MainMenu {
+        public enum AccessibilityLabels {
             public static let CloseButton = MZLocalizedString(
                 key: "MainMenu.AccessibilityLabels.CloseButton.142",
                 tableName: "MainMenu",
@@ -5911,7 +7752,12 @@ extension String {
                 comment: "The accessibility label for the dismiss button, for header banner, on top of the menu.")
         }
 
-        public struct SiteProtection {
+        public enum SiteProtection {
+            public static let ReaderModeSubtitle = MZLocalizedString(
+                key: "MainMenu.SiteProtection.Protections.ReaderModeSubtitle.v162",
+                tableName: "MainMenu",
+                value: "Reader View",
+                comment: "On the main menu, this is the subtitle shown under the site title when the current page is displayed in Reader Mode.")
             public static let Protections = MZLocalizedString(
                 key: "MainMenu.SiteProtection.Protections.Title.v153",
                 tableName: "MainMenu",
@@ -5922,6 +7768,11 @@ extension String {
                 tableName: "MainMenu",
                 value: "Ad Blocker",
                 comment: "On the main menu, at the top, title for a badge next to Protections that opens the ad blocker setting.")
+            public static let VPN = MZLocalizedString(
+                key: "MainMenu.SiteProtection.VPN.Title.v162",
+                tableName: "MainMenu",
+                value: "VPN",
+                comment: "On the main menu, at the top, title for a badge next to Protections that opens the VPN settings.")
             public static let ProtectionsOn = MZLocalizedString(
                 key: "MainMenu.SiteProtection.ProtectionsOn.Title.v141",
                 tableName: "MainMenu",
@@ -5939,7 +7790,7 @@ extension String {
                 comment: "On the main menu, at the top, title for a button that open site protection settings. State of the button indicate that the connection is not secure.")
         }
 
-        public struct HeaderBanner {
+        public enum HeaderBanner {
             public static let Title = MZLocalizedString(
                 key: "MainMenu.HeaderBanner.Title.v142",
                 tableName: "MainMenu",
@@ -5950,7 +7801,7 @@ extension String {
                 tableName: "MainMenu",
                 value: "Takes seconds. Change anytime.",
                 comment: "On the main menu, at the top, subtitle for the banner which suggest user can set Firefox as default browser.")
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let CloseButton = MZLocalizedString(
                     key: "MainMenu.Account.AccessibilityLabels.CloseButton.v142",
                     tableName: "MainMenu",
@@ -5959,7 +7810,7 @@ extension String {
             }
         }
 
-        public struct Account {
+        public enum Account {
             public static let SignedOutTitle = MZLocalizedString(
                 key: "MainMenu.Account.SignedOut.Title.v131",
                 tableName: "MainMenu",
@@ -5975,6 +7826,11 @@ extension String {
                 tableName: "MainMenu",
                 value: "Manage what you back up and sync",
                 comment: "On the main menu, when the user is signed in.")
+            public static let SigningOutTitle = MZLocalizedString(
+                key: "MainMenu.Account.SigningOut.Title.v154",
+                tableName: "MainMenu",
+                value: "Signing out…",
+                comment: "On the main menu account header, shown transiently while the user is being signed out of their account.")
             public static let SyncErrorTitle = MZLocalizedString(
                 key: "MainMenu.Account.SyncError.Title.v131",
                 tableName: "MainMenu",
@@ -5986,7 +7842,7 @@ extension String {
                 value: "Syncing paused",
                 comment: "On the main menu, at the top, when the user is signed in but there was an error syncing. The description subtitle for the sync error state.")
 
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let MainButton = MZLocalizedString(
                     key: "MainMenu.Account.AccessibilityLabels.MainButton.v132",
                     tableName: "MainMenu",
@@ -5995,8 +7851,8 @@ extension String {
             }
         }
 
-        public struct TabsSection {
-            public struct AccessibilityLabels {
+        public enum TabsSection {
+            public enum AccessibilityLabels {
                 public static let MainMenu = MZLocalizedString(
                     key: "MainMenu.TabsSection.AccessibilityLabels.MainMenu.v132",
                     tableName: "MainMenu",
@@ -6005,7 +7861,7 @@ extension String {
             }
         }
 
-        public struct ToolsSection {
+        public enum ToolsSection {
             public static let DesktopSite = MZLocalizedString(
                 key: "MainMenu.ToolsSection.DesktopSite.Title.v141",
                 tableName: "MainMenu",
@@ -6064,8 +7920,13 @@ extension String {
                 value: "Off",
                 comment: "On the main menu, the label for the action that indicates that Reader view is turned off."
             )
+            public static let ReportBrokenSite = MZLocalizedString(
+                key: "MainMenu.ToolsSection.ReportBrokenSite.Title.v154",
+                tableName: "MainMenu",
+                value: "Report Broken Site",
+                comment: "On the main menu, the title for the action that lets the user report that the current website is broken or not working correctly.")
 
-            public struct Translation {
+            public enum Translation {
                 public static let TranslatePageTitle = MZLocalizedString(
                     key: "MainMenu.ToolsSection.Translation.Title.v145",
                     tableName: "MainMenu",
@@ -6096,7 +7957,7 @@ extension String {
                     value: "Off",
                     comment: "On the main menu, the badge shown on the Translate Page item when translation is inactive.")
             }
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let DesktopSite = MZLocalizedString(
                     key: "MainMenu.ToolsSection.AccessibilityLabels.DesktopSite.Title.v141",
                     tableName: "MainMenu",
@@ -6142,7 +8003,12 @@ extension String {
                     tableName: "MainMenu",
                     value: "Summarize Page",
                     comment: "On the main menu, the accessibility label for the action that will summarize the content of the webpage.")
-                public struct Translation {
+                public static let ReportBrokenSite = MZLocalizedString(
+                    key: "MainMenu.ToolsSection.AccessibilityLabels.ReportBrokenSite.v154",
+                    tableName: "MainMenu",
+                    value: "Report Broken Site",
+                    comment: "On the main menu, the accessibility label for the action that lets the user report that the current website is broken or not working correctly.")
+                public enum Translation {
                     public static let TranslatedPageTitle = MZLocalizedString(
                         key: "MainMenu.ToolsSection.Translation.AccessibilityLabels.TranslatedPage.v145",
                         tableName: "MainMenu",
@@ -6168,7 +8034,7 @@ extension String {
             }
         }
 
-        public struct PanelLinkSection {
+        public enum PanelLinkSection {
             public static let Bookmarks = MZLocalizedString(
                 key: "MainMenu.PanelLinkSection.Bookmarks.Title.v131",
                 tableName: "MainMenu",
@@ -6190,7 +8056,7 @@ extension String {
                 value: "Passwords",
                 comment: "On the main menu, the title for the action that will take the user to the Passwords panel in the settings screen.")
 
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let Bookmarks = MZLocalizedString(
                     key: "MainMenu.PanelLinkSection.AccessibilityLabels.Bookmarks.v132",
                     tableName: "MainMenu",
@@ -6214,14 +8080,14 @@ extension String {
             }
         }
 
-        public struct OtherToolsSection {
+        public enum OtherToolsSection {
             public static let Settings = MZLocalizedString(
                 key: "MainMenu.SettingsSection.Settings.Title.v131",
                 tableName: "MainMenu",
                 value: "Settings",
                 comment: "On the main menu, the title for the action that will take the user to the Settings menu.")
 
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let Settings = MZLocalizedString(
                     key: "MainMenu.SettingsSection.AccessibilityLabels.Settings.v132",
                     tableName: "MainMenu",
@@ -6230,8 +8096,8 @@ extension String {
             }
         }
 
-        public struct Submenus {
-            public struct Tools {
+        public enum Submenus {
+            public enum Tools {
                 public static let PageZoom = MZLocalizedString(
                     key: "MainMenu.Submenus.Tools.PageZoomV2.Title.v141",
                     tableName: "MainMenu",
@@ -6285,7 +8151,7 @@ extension String {
                     value: "Share",
                     comment: "On the main menu, the title for the action that will take the user to the Share module in the application.")
 
-                public struct AccessibilityLabels {
+                public enum AccessibilityLabels {
                     public static let NightModeOn = MZLocalizedString(
                         key: "MainMenu.Submenus.Tools.AccessibilityLabels.NightMode.On.Title.v132",
                         tableName: "MainMenu",
@@ -6309,7 +8175,7 @@ extension String {
                 }
             }
 
-            public struct Save {
+            public enum Save {
                 public static let BookmarkPage = MZLocalizedString(
                     key: "MainMenu.BookmarkPage.Title.v141",
                     tableName: "MainMenu",
@@ -6336,7 +8202,7 @@ extension String {
                     value: "Save as PDF",
                     comment: "On the main menu, in the Save submenu, the title for the menu component that allows the user to use the Save to PDF tool.")
 
-                public struct AccessibilityLabels {
+                public enum AccessibilityLabels {
                     public static let BookmarkPage = MZLocalizedString(
                         key: "MainMenu.AccessibilityLabels.BookmarkPage.Title.v41",
                         tableName: "MainMenu",
@@ -6368,15 +8234,15 @@ extension String {
     }
 
     // MARK: - Unified Search
-    public struct UnifiedSearch {
-        public struct SearchEngineSelection {
+    public enum UnifiedSearch {
+        public enum SearchEngineSelection {
             public static let SearchSettings = MZLocalizedString(
                 key: "UnifiedSearch.SearchEngineSelection.SearchSettings.Title.v133",
                 tableName: "SearchEngineSelection",
                 value: "Search Settings",
                 comment: "When the user taps the search engine icon in the toolbar, a sheet with a list of alternative search engines appears. This string is the label for the button at the bottom of the list. When this row is tapped, the app's search settings screen appears.")
 
-            public struct AccessibilityLabels {
+            public enum AccessibilityLabels {
                 public static let SearchSettingsLabel = MZLocalizedString(
                     key: "UnifiedSearch.SearchEngineSelection.AccessibilityLabels.SearchSettings.Label.v133",
                     tableName: "SearchEngineSelection",
@@ -6394,8 +8260,8 @@ extension String {
 
     // MARK: - Sent from Firefox / Share Link Experiment
     // NOTE: FXIOS-12736 These can be removed if we do not resume a similar experiment in the remainder of 2025
-    public struct SentFromFirefox {
-        public struct SocialMediaApp {
+    public enum SentFromFirefox {
+        public enum SocialMediaApp {
             public static let WhatsApp = MZLocalizedString(
                 key: "SentFromFirefox.SocialMediaApp.WhatsApp.Title.v134",
                 tableName: "SocialMediaApp",
@@ -6403,7 +8269,7 @@ extension String {
                 comment: "The name of WhatsApp, a popular instant messaging and video calling app.")
         }
 
-        public struct SocialShare {
+        public enum SocialShare {
             public static let ShareMessageA = MZLocalizedString(
                 key: "SentFromFirefox.SocialShare.ShareMessageA.Title.v137",
                 tableName: "SocialShare",
@@ -6432,7 +8298,7 @@ extension String {
 
     // MARK: - LegacyAppMenu
     // These strings may still be in use, thus have not been moved to the `OldStrings` struct
-    public struct LegacyAppMenu {
+    public enum LegacyAppMenu {
         public static let AppMenuViewDesktopSiteTitleString = MZLocalizedString(
             key: "Menu.ViewDekstopSiteAction.Title",
             tableName: "Menu",
@@ -6513,6 +8379,13 @@ extension String {
             value: "Removed from Reading List",
             comment: "Toast displayed to confirm to the user that his reading list item was correctly removed.")
 
+        // Tracking Protection
+        public static let TrackingProtectionLevelFooter = MZLocalizedString(
+            key: "Settings.TrackingProtection.ProtectionLevel.Footer.Lock",
+            tableName: nil,
+            value: "If a site doesn’t work as expected, tap the lock in the address bar and turn off Enhanced Tracking Protection for that page.",
+            comment: "Footer information for tracker protection level.")
+
         // ZoomPageBar
         public static let ZoomPageCloseAccessibilityLabel = MZLocalizedString(
             key: "Menu.ZoomPage.Close.AccessibilityLabel.v113",
@@ -6536,7 +8409,7 @@ extension String {
             comment: "Accessibility label for current zoom level in Zoom Page Bar. %@ represents the zoom level")
 
         // Toolbar
-        public struct Toolbar {
+        public enum Toolbar {
             public static let MenuButtonAccessibilityLabel = MZLocalizedString(
                 key: "Toolbar.Menu.AccessibilityLabel",
                 tableName: nil,
@@ -6550,7 +8423,7 @@ extension String {
         }
 
         // 3D TouchActions
-        public struct TouchActions {
+        public enum TouchActions {
             public static let SendToDeviceTitle = MZLocalizedString(
                 key: "Send to Device",
                 tableName: "3DTouchActions",
@@ -6595,9 +8468,9 @@ extension String {
 
 // MARK: Enhanced Tracking Protection/Unified Trust Panel
 extension String {
-    public struct Menu {
-        public struct EnhancedTrackingProtection {
-            public struct AccessibilityLabels {
+    public enum Menu {
+        public enum EnhancedTrackingProtection {
+            public enum AccessibilityLabels {
                 public static let CloseButton = MZLocalizedString(
                     key: "MainMenu.Account.AccessibilityLabels.CloseButton.v137",
                     tableName: "EnhancedTrackingProtection",
@@ -6919,10 +8792,10 @@ extension String {
         tableName: nil,
         value: "Blocks more trackers, ads, and popups. Pages load faster, but some functionality may not work.",
         comment: "Description for strict level tracker protection")
-    public static let TrackingProtectionLevelFooter = MZLocalizedString(
-        key: "Settings.TrackingProtection.ProtectionLevel.Footer.Lock",
+    public static let TrackingProtectionLevelFooterStrict = MZLocalizedString(
+        key: "Settings.TrackingProtection.ProtectionLevel.Footer.Strict.v161",
         tableName: nil,
-        value: "If a site doesn’t work as expected, tap the lock in the address bar and turn off Enhanced Tracking Protection for that page.",
+        value: "If a site isn’t working, open the menu and try turning Enhanced Tracking Protection off.",
         comment: "Footer information for tracker protection level.")
     public static let TrackerProtectionLearnMore = MZLocalizedString(
         key: "Settings.TrackingProtection.LearnMore",
@@ -6933,17 +8806,6 @@ extension String {
 
 // MARK: - Tracking Protection menu
 extension String {
-    public static let ETPOn = MZLocalizedString(
-        key: "Menu.EnhancedTrackingProtectionOn.Title",
-        tableName: nil,
-        value: "Protections are ON for this site",
-        comment: "A switch to enable enhanced tracking protection inside the menu.")
-    public static let ETPOff = MZLocalizedString(
-        key: "Menu.EnhancedTrackingProtectionOff.Title",
-        tableName: nil,
-        value: "Protections are OFF for this site",
-        comment: "A switch to disable enhanced tracking protection inside the menu.")
-
     // Category Titles
     public static let TPCryptominersBlocked = MZLocalizedString(
         key: "Menu.TrackingProtectionCryptominersBlocked.Title",
@@ -7267,11 +9129,6 @@ extension String {
 
 // MARK: - Display Theme
 extension String {
-    public static let SettingsDisplayThemeTitle = MZLocalizedString(
-        key: "Settings.DisplayTheme.Title.v2",
-        tableName: nil,
-        value: "Theme",
-        comment: "Title in main app settings for Theme settings")
     public static let SettingsAppearanceTitle = MZLocalizedString(
         key: "Settings.Appearance.Title.v137",
         tableName: nil,
@@ -7566,6 +9423,11 @@ extension String {
         tableName: "3DTouchActions",
         value: nil,
         comment: "String describing the action of opening the last added bookmark from the home screen Quick Actions via 3D Touch")
+    public static let QuickActionsCombineWindowsTitle = MZLocalizedString(
+        key: "QuickActions.CombineWindows.Title.v155",
+        tableName: "3DTouchActions",
+        value: "Combine Windows",
+        comment: "On iPad, label for the home screen Quick Action (long-press the app icon) that combines the tabs from all other open Firefox windows into the current window and closes those other windows.")
 }
 
 // MARK: - ClearPrivateDataAlert
@@ -7632,6 +9494,24 @@ extension String {
 
 // MARK: - DeleteLoginAlert
 extension String {
+    public enum DeleteLoginAlert {
+        public static let Title = MZLocalizedString(
+            key: "DeleteLoginAlert.Title.v162",
+            tableName: "LoginManager",
+            value: "Delete Password?",
+            comment: "Title of the confirmation dialog shown when the user deletes a saved password.")
+        public static let SyncedMessage = MZLocalizedString(
+            key: "DeleteLoginAlert.Message.Synced.v162",
+            tableName: "LoginManager",
+            value: "This will delete the password from %@ on all of your synced devices.",
+            comment: "Message in the password deletion confirmation dialog when the user has a sync account. %@ is the app name (e.g. Firefox). Deleting the password also deletes it from the user's synced devices.")
+        public static let DeleteButtonTitle = MZLocalizedString(
+            key: "DeleteLoginAlert.DeleteButton.Title.v162",
+            tableName: "LoginManager",
+            value: "Delete",
+            comment: "Primary button in the password deletion confirmation dialog. Tapping it deletes the saved password.")
+    }
+
     public static let DeleteLoginAlertTitle = MZLocalizedString(
         key: "DeleteLoginsAlert.Title.v122",
         tableName: "LoginManager",
@@ -7768,7 +9648,7 @@ extension String {
         tableName: nil,
         value: nil,
         comment: "Name for button removing current article from reading list in reader mode")
-    public struct ReaderModeBar {
+    public enum ReaderModeBar {
         public static let SummarizeButtonAccessibilityLabel = MZLocalizedString(
             key: "ReaderModeBar.SummarizeButtonAccessibilityLabel.v150",
             tableName: "ReaderModeBar",
@@ -7889,7 +9769,7 @@ extension String {
 }
 
 extension String {
-    public struct Toolbars {
+    public enum Toolbars {
         public static let NewTabButton = MZLocalizedString(
             key: "Toolbar.NewTab.Button.v130",
             tableName: "Toolbar",
@@ -7906,7 +9786,7 @@ extension String {
             value: "Reader View. Page summary available.",
             comment: "Accessibility label for the reader view button with a bottom badge that indicates that the summary is available for the page. The button is displayed in the address bar.")
 
-        public struct Translation {
+        public enum Translation {
             public static let ButtonInactiveAccessibilityLabel = MZLocalizedString(
                 key: "Toolbar.Translation.ButtonInactive.AccessibilityLabel.v145",
                 tableName: "Toolbar",
@@ -7948,17 +9828,33 @@ extension String {
             value: "Main Menu",
             comment: "Accessibility label for the Main Menu button in the toolbar, specifying that the button will open Main Menu")
 
-        public struct TabToolbarLongPressActionsMenu {
+        public enum TabToolbarLongPressActionsMenu {
             public static let CloseThisTabButton = MZLocalizedString(
                 key: "Toolbar.Tab.CloseThisTab.Button.v130",
                 tableName: "Toolbar",
                 value: "Close This Tab",
                 comment: "Label for button on action sheet, accessed via long pressing tab toolbar button, that closes the current tab when pressed"
             )
+
+            public static let SwitchTabGroups = MZLocalizedString(
+                key: "TabGroups.SwitchTabGroups.v163",
+                tableName: "TabGroups",
+                value: "Switch Tab Groups",
+                comment: "Toolbar menu item. Opens a secondary menu that allows the user to quickly navigate and switch between tab groups.")
+            public static let MoveToTabGroup = MZLocalizedString(
+                key: "TabGroups.MoveToTabGroup.v163",
+                tableName: "TabGroups",
+                value: "Move to Tab Group",
+                comment: "Toolbar menu item. Opens a secondary menu that allows the user to move the current tab into another tab group.")
+            public static let MoveToNewTabGroup = MZLocalizedString(
+                key: "TabGroups.MoveToNewTabGroup.v163",
+                tableName: "TabGroups",
+                value: "Move to New Tab Group…",
+                comment: "Toolbar menu item. Displayed when there are no existing tab groups. Opens the panel to create a new group and moves the current tab into it.")
         }
     }
 
-    public struct AddressToolbar {
+    public enum AddressToolbar {
         public static let LocationPlaceholder = MZLocalizedString(
             key: "AddressToolbar.Location.Placeholder.v128",
             tableName: "AddressToolbar",
@@ -7982,6 +9878,28 @@ extension String {
             tableName: "AddressToolbar",
             value: "Cancel",
             comment: "Label for button in the address toolbar, that cancels editing the address field when tapped.")
+
+        public enum GoogleLens {
+            public static let A11yLabel = MZLocalizedString(
+                key: "AddressToolbar.GoogleLens.A11yLabel.v153.v2",
+                tableName: "AddressToolbar",
+                value: "Search image with Google Lens",
+                comment: "Accessibility label describing the Google Lens button on the address toolbar that prompts a menu to allow the user to take a new photo or select an existing photo from their photo library to search with Google Lens.")
+
+            public enum ContextMenu {
+                public static let TakePhotoActionTitle = MZLocalizedString(
+                    key: "AddressToolbar.GoogleLens.ContextMenu.TakePhotoActionTitle.v153",
+                    tableName: "AddressToolbar",
+                    value: "Take Photo",
+                    comment: "Action title in the Google Lens address toolbar context menu. Opens the camera so the user can take a new photo to search with Google Lens.")
+
+                public static let PhotoLibraryActionTitle = MZLocalizedString(
+                    key: "AddressToolbar.GoogleLens.ContextMenu.PhotoLibraryActionTitle.v153",
+                    tableName: "AddressToolbar",
+                    value: "Photo Library",
+                    comment: "Action title in the Google Lens address toolbar context menu. Opens the photo library picker so the user can choose an existing photo to search with Google Lens.")
+            }
+        }
     }
 }
 
@@ -8606,7 +10524,7 @@ extension String {
 
 // MARK: - Relay Masks
 extension String {
-    public struct RelayMask {
+    public enum RelayMask {
         public static let UseRelayEmailMaskFromKeyboard = MZLocalizedString(
             key: "RelayMask.UseRelayEmailMaskFromKeyboard.v146",
             tableName: "RelayMask",
@@ -8662,7 +10580,7 @@ extension String {
 
 // MARK: - Password autofill
 extension String {
-    public struct PasswordAutofill {
+    public enum PasswordAutofill {
         public static let UseSavedPasswordFromKeyboard = MZLocalizedString(
             key: "PasswordAutofill.UseSavedPasswordFromKeyboard.v124",
             tableName: "PasswordAutofill",
@@ -8693,7 +10611,7 @@ extension String {
 
 // MARK: - Password generator
 extension String {
-    public struct PasswordGenerator {
+    public enum PasswordGenerator {
         public static let Title = MZLocalizedString(
             key: "PasswordGenerator.Title.v132",
             tableName: "PasswordGenerator",
@@ -8739,8 +10657,8 @@ extension String {
 
 // MARK: - Live Activity
 extension String {
-    public struct LiveActivity {
-        public struct Downloads {
+    public enum LiveActivity {
+        public enum Downloads {
             public static let FileNameText = MZLocalizedString(
                 key: "LiveActivity.Downloads.FileNameText.v138",
                 tableName: "LiveActivity",
@@ -8774,377 +10692,12 @@ extension String {
         comment: "Title for the inactive tabs section. This section groups all tabs that haven't been used in a while.")
 }
 
-// MARK: - v36 Strings
-extension String {
-    public static let ProtectionStatusSecure = MZLocalizedString(
-        key: "ProtectionStatus.Secure",
-        tableName: nil,
-        value: "Connection is secure",
-        comment: "This is the value for a label that indicates if a user is on a secure https connection.")
-    public static let ProtectionStatusNotSecure = MZLocalizedString(
-        key: "ProtectionStatus.NotSecure",
-        tableName: nil,
-        value: "Connection is not secure",
-        comment: "This is the value for a label that indicates if a user is on an unencrypted website.")
-}
-
 // MARK: - Strings to be removed
 extension String {
     /// For more detailed information on how to use this struct, please see
     /// https://github.com/mozilla-mobile/firefox-ios/wiki/How-to-add-and-modify-Strings#oldstrings-struct
     /// periphery:ignore - These strings are getting removed every couple of months
-    struct OldStrings {
-        struct v147 {
-            public static let TabsTrayInactiveTabsSectionClosedAccessibilityTitle = MZLocalizedString(
-                key: "TabsTray.InactiveTabs.SectionTitle.Closed.Accessibility.v103",
-                tableName: nil,
-                value: "View Inactive Tabs",
-                comment: "Accessibility title for the inactive tabs section button when section is closed. This section groups all tabs that haven't been used in a while.")
-            public static let TabsTrayInactiveTabsSectionOpenedAccessibilityTitle = MZLocalizedString(
-                key: "TabsTray.InactiveTabs.SectionTitle.Opened.Accessibility.v103",
-                tableName: nil,
-                value: "Hide Inactive Tabs",
-                comment: "Accessibility title for the inactive tabs section button when section is open. This section groups all tabs that haven't been used in a while.")
-            public static let CloseAllInactiveTabsButton = MZLocalizedString(
-                key: "InactiveTabs.TabTray.CloseButtonTitle",
-                tableName: nil,
-                value: "Close All Inactive Tabs",
-                comment: "In the Tabs Tray, in the Inactive Tabs section, this is the button the user must tap in order to close all inactive tabs.")
-            public static let CloseInactiveTabSwipeActionTitle = MZLocalizedString(
-                key: "InactiveTabs.TabTray.CloseSwipeActionTitle.v115",
-                tableName: "TabsTray",
-                value: "Close",
-                comment: "This is the swipe action title for closing an inactive tab by swiping, located in the Inactive Tabs section of the Tabs Tray")
-        }
-        struct v148 {
-            public static let ButtonTitle = MZLocalizedString(
-                key: "FirefoxHome.CustomizeHomeButton.Title",
-                tableName: nil,
-                value: "Customize Homepage",
-                comment: "A button at bottom of the Firefox homepage that, when clicked, takes users straight to the settings options, where they can customize the Firefox Home page")
-            public static let SectionTitle = MZLocalizedString(
-                key: "FirefoxHome.Stories.SectionTitle.v140",
-                tableName: "FirefoxHomepage",
-                value: "Stories",
-                comment: "This is the title of the Stories section on Firefox Homepage.")
-            public static let Title = MZLocalizedString(
-                key: "Onboarding.Modern.BrandRefresh.Welcome.Title.v148",
-                tableName: "Onboarding",
-                value: "Say goodbye to creepy trackers",
-                comment: "Title for the welcome card in the v148 brand refresh onboarding flow.")
-        }
-        struct v149 {
-            public static let PickerButtonAccessibilityLabel = MZLocalizedString(
-                key: "Settings.Summarize.LanguageSection.PickerButtonAccessibilityLabel.v149",
-                tableName: "Settings",
-                value: "Pick a language",
-                comment: "The accessibility label for the language picker button in the Summarize settings."
-            )
-            public static let PreferredAppLanguageLabel = MZLocalizedString(
-                key: "Settings.Summarize.LanguageSection.PreferredAppLanguageLabel.v149",
-                tableName: "Settings",
-                value: "Preferred App Language",
-                comment: "The label for the picker option to select the preferred app language for the summarizer inside the Summarize settings. The preferred app language refers to the language that the user has selected to use for the app in the app settings."
-            )
-            public static let PopularTodaySectionTitle = MZLocalizedString(
-                key: "FirefoxHome.Stories.PopularTodaySectionTitle.v145",
-                tableName: "FirefoxHomepage",
-                value: "Popular Today",
-                comment: "This is the title of the stories section on Firefox Homepage, which displays a collection of trending news articles")
-            public static let AllStoriesButtonTitle = MZLocalizedString(
-                key: "FirefoxHome.Stories.AllStoriesButtonTitle.v145",
-                tableName: "FirefoxHomepage",
-                value: "All Stories",
-                comment: "This is the title for the button next to the stories section title on Firefox Homepage that, when tapped, transitions you to the Top Stories view which displays a collection of trending news articles."
-            )
-            public static let AllStoriesViewTitle = MZLocalizedString(
-                key: "FirefoxHome.Stories.AllStoriesViewTitle.v145",
-                tableName: "FirefoxHomepage",
-                value: "All Stories",
-                comment: "This is the title that appears in the navigation bar for the All Stories view, a screen that displays a collection of trending news articles"
-            )
-            public static let StoriesWebviewReloadPageAccessibilityLabel = MZLocalizedString(
-                key: "FirefoxHomepage.Pocket.StoriesWebview.ReloadPageAccessibilityLabel.v146",
-                tableName: "FirefoxHomepage",
-                value: "Reload page",
-                comment: "Accessibility label for the page reload button in the navigation toolbar of the stories webview"
-            )
-            public static let AddBookmark = MZLocalizedString(
-                key: "Menu.AddBookmark.Label.v99",
-                tableName: nil,
-                value: "Add",
-                comment: "Label for the add bookmark button in the menu. Pressing this button bookmarks the current page. Please keep the text as short as possible for this label."
-            )
-            public static let Bookmarks = MZLocalizedString(
-                key: "Menu.Bookmarks.Label",
-                tableName: nil,
-                value: "Bookmarks",
-                comment: "Label for the button, displayed in the menu, takes you to bookmarks screen when pressed."
-            )
-            public static let RemoveBookmark = MZLocalizedString(
-                key: "Menu.RemoveBookmark.Label.v99",
-                tableName: nil,
-                value: "Remove",
-                comment: "Label for the remove bookmark button in the menu. Pressing this button remove the current page from the bookmarks. Please keep the text as short as possible for this label."
-            )
-            public static let EditBookmarkLabel = MZLocalizedString(
-                key: "Menu.EditBookmark.Label.v135",
-                tableName: "Menu",
-                value: "Edit",
-                comment: "Label for the edit bookmark button in the legacy menu. Pressing this button opens the bookmark editing screen for the current page's bookmark. Please keep the text as short as possible for this label."
-            )
-            public static let RemoveFromShortcuts = MZLocalizedString(
-                key: "Menu.RemovedFromShortcuts.v99",
-                tableName: nil,
-                value: "Remove from Shortcuts",
-                comment: "Label for the remove from shortcuts button in the menu. Pressing this button removes the current website from the shortcut pins on the home page."
-            )
-            public static let AppMenuPasswords = MZLocalizedString(
-                key: "Menu.Passwords.Label",
-                tableName: nil,
-                value: "Passwords",
-                comment: "Label for the button, displayed in the menu, takes you to passwords screen when pressed."
-            )
-            public static let RemoveReadingList = MZLocalizedString(
-                key: "Menu.RemoveReadingList.Label.v99",
-                tableName: nil,
-                value: "Remove",
-                comment: "Label for the remove from reading list button in the menu. Pressing this button removes the current page from the reading list. Please keep the text as short as possible for this label."
-            )
-            public static let AddReadingList = MZLocalizedString(
-                key: "Menu.AddReadingList.Label.v99",
-                tableName: nil,
-                value: "Add",
-                comment: "Label for the add to reading list button in the menu. Pressing this button adds the current page to the reading list. Please keep the text as short as possible for this label."
-            )
-            public static let ReadingList = MZLocalizedString(
-                key: "Menu.ReadingList.Label",
-                tableName: nil,
-                value: "Reading List",
-                comment: "Label for the button, displayed in the menu, takes you to Reading List screen when pressed."
-            )
-            public static let AppMenuSharePageTitleString = MZLocalizedString(
-                key: "Menu.SharePageAction.Title",
-                tableName: "Menu",
-                value: "Share Page With…",
-                comment: "Label for the button, displayed in the menu, used to open the share dialog."
-            )
-            public static let WhatsNewString = MZLocalizedString(
-                key: "Menu.WhatsNew.Title",
-                tableName: nil,
-                value: "What’s New",
-                comment: "The title for the option to view the What's new page."
-            )
-            public static let SyncAndSaveData = MZLocalizedString(
-                key: "Menu.SyncAndSaveData.v103",
-                tableName: nil,
-                value: "Sync and Save Data",
-                comment: "Label for the Firefox Sync button in the menu page. Pressing this button open the sign in to Firefox page service to sync and save data."
-            )
-            public static let AppMenuTurnOnNightMode = MZLocalizedString(
-                key: "Menu.NightModeTurnOn.Label2",
-                tableName: nil,
-                value: "Turn on Night Mode",
-                comment: "Label for the button, displayed in the menu, turns on night mode."
-            )
-            public static let AppMenuTurnOffNightMode = MZLocalizedString(
-                key: "Menu.NightModeTurnOff.Label2",
-                tableName: nil,
-                value: "Turn off Night Mode",
-                comment: "Label for the button, displayed in the menu, turns off night mode."
-            )
-            public static let AppMenuSettingsTitleString = MZLocalizedString(
-                key: "Menu.OpenSettingsAction.Title",
-                tableName: "Menu",
-                value: "Settings",
-                comment: "Label for the button, displayed in the menu, used to open the Settings menu."
-            )
-            public static let CustomizeHomePage = MZLocalizedString(
-                key: "Menu.CustomizeHomePage.v99",
-                tableName: nil,
-                value: "Customize Homepage",
-                comment: "Label for the customize homepage button in the menu page. Pressing this button takes users to the settings options, where they can customize the Firefox Home page"
-            )
-            public static let AppMenuReportSiteIssueTitleString = MZLocalizedString(
-                key: "Menu.ReportSiteIssueAction.Title",
-                tableName: "Menu",
-                value: "Report Site Issue",
-                comment: "Label for the button, displayed in the menu, used to report a compatibility issue with the current page."
-            )
-            public static let SendLinkToDeviceTitle = MZLocalizedString(
-                key: "Menu.SendLinkToDevice",
-                tableName: "3DTouchActions",
-                value: "Send Link to Device",
-                comment: "Label for preview action on Tab Tray Tab to send the current link to another device"
-            )
-            public static let AppMenuCopyLinkTitleString = MZLocalizedString(
-                key: "Menu.CopyLink.Title",
-                tableName: "Menu",
-                value: "Copy Link",
-                comment: "Label for the button, displayed in the menu, used to copy the current page link to the clipboard."
-            )
-            public static let AppMenuFindInPageTitleString = MZLocalizedString(
-                key: "Menu.FindInPageAction.Title",
-                tableName: "Menu",
-                value: "Find in Page",
-                comment: "Label for the button, displayed in the menu, used to open the toolbar to search for text within the current page."
-            )
-            public static let ZoomPageTitle = MZLocalizedString(
-                key: "Menu.ZoomPage.Title.v113",
-                tableName: nil,
-                value: "Zoom (%@)",
-                comment: "Label for the zoom page button in the menu, used to show the Zoom Page bar. %@ shows the current zoom level in percent."
-            )
-            public static let AppMenuHistory = MZLocalizedString(
-                key: "Menu.History.Label",
-                tableName: nil,
-                value: "History",
-                comment: "Label for the button, displayed in the menu, takes you to History screen when pressed."
-            )
-            public static let NewTab = MZLocalizedString(
-                key: "Menu.NewTab.v99",
-                tableName: nil,
-                value: "New Tab",
-                comment: "Label for the new tab button in the menu page. Pressing this button opens a new tab."
-            )
-            public static let NewPrivateTab = MZLocalizedString(
-                key: "Menu.NewPrivateTab.Label",
-                tableName: nil,
-                value: "New Private Tab",
-                comment: "Label for the new private tab button in the menu page. Pressing this button opens a new private tab."
-            )
-            public static let AppMenuDownloadPDF = MZLocalizedString(
-                key: "Menu.DownloadPDF.Label.v129",
-                tableName: "Menu",
-                value: "Download PDF",
-                comment: "Label for the button, displayed in the menu, downloads a pdf when pressed."
-            )
-            public static let AppMenuDownloadPDFConfirmMessage = MZLocalizedString(
-                key: "Menu.DownloadPDF.Confirm.v129",
-                tableName: "Menu",
-                value: "Successfully Downloaded PDF",
-                comment: "Toast displayed to user after download pdf was pressed."
-            )
-            public static let Help = MZLocalizedString(
-                key: "Menu.Help.v99",
-                tableName: nil,
-                value: "Help",
-                comment: "Label for the help button in the menu page. Pressing this button opens the support page https://support.mozilla.org/en-US/products/ios"
-            )
-            public static let Share = MZLocalizedString(
-                key: "Menu.Share.v99",
-                tableName: nil,
-                value: "Share",
-                comment: "Label for the share button in the menu page. Pressing this button open the share menu to share the current website."
-            )
-            public static let AddToShortcuts = MZLocalizedString(
-                key: "Menu.AddToShortcuts.v99",
-                tableName: nil,
-                value: "Add to Shortcuts",
-                comment: "Label for the add to shortcuts button in the menu. Pressing this button pins the current website as a shortcut on the home page."
-            )
-            public static let BookmarksButtonAccessibilityLabel = MZLocalizedString(
-                key: "Menu.Toolbar.Bookmarks.AccessibilityLabel.v99",
-                tableName: nil,
-                value: "Bookmarks",
-                comment: "Accessibility label for the Bookmark button on the toolbar. Pressing this button opens the bookmarks menu"
-            )
-            public static let WebsiteDarkModeOn = MZLocalizedString(
-                key: "MainMenu.Submenus.Tools.WebsiteDarkMode.On.Title.v137",
-                tableName: "MainMenu",
-                value: "Turn on Website Dark Mode",
-                comment: "On the main menu, the title for the action that will turn Website's Dark Mode on in the application."
-            )
-            public static let WebsiteDarkModeOff = MZLocalizedString(
-                key: "MainMenu.Submenus.Tools.WebsiteDarkMode.Off.Title.v137",
-                tableName: "MainMenu",
-                value: "Turn off Website Dark Mode",
-                comment: "On the main menu, the title for the action that will turn Website's Dark Mode off in the application."
-            )
-            public static let SettingToShowLoginsInAppMenu = MZLocalizedString(
-                key: "Settings.ShowLoginsInAppMenu.Title",
-                tableName: nil,
-                value: "Show in Application Menu",
-                comment: "Setting to show Logins & Passwords quick access in the application menu"
-            )
-        }
-        struct v150 {
-            public static let ContextualHintsFeltDeletionBody = MZLocalizedString(
-                key: "ContextualHints.FeltDeletion.Body.v122",
-                tableName: "ContextualHints",
-                value: "Tap here to start a fresh private session. Delete your history, cookies — everything.",
-                comment: "Contextual hints are little popups that appear for the users informing them of new features. This is a call to action for the popup that appears to educate users about what the fire button in the toolbar does, when in private mode."
-            )
-            public static let TabToolbarDataClearanceAccessibilityLabel = MZLocalizedString(
-                key: "TabToolbar.Accessibility.DataClearance.v122",
-                tableName: "TabToolbar",
-                value: "Data Clearance",
-                comment: "Accessibility label for the tab toolbar fire button in private mode, used to provide users a way to end and delete their private session data."
-            )
-            public static let FeltDeletionTitle = MZLocalizedString(
-                key: "Alerts.FeltDeletion.Title.v122",
-                tableName: "Alerts",
-                value: "End your private session?",
-                comment: "When tapping the fire icon in private mode, an alert comes up asking to confirm if you want to delete all browsing data and end your private session. This is the title for the alert."
-            )
-            public static let FeltDeletionBody = MZLocalizedString(
-                key: "Alerts.FeltDeletion.Body.v122",
-                tableName: "Alerts",
-                value: "Close all private tabs and delete history, cookies, and all other site data.",
-                comment: "When tapping the fire icon in private mode, an alert comes up asking to confirm if you want to delete all browsing data and end your private session. This is the body text for the alert."
-            )
-            public static let FeltDeletionConfirmButton = MZLocalizedString(
-                key: "Alerts.FeltDeletion.Button.Confirm.v122",
-                tableName: "Alerts",
-                value: "Delete session data",
-                comment: "When tapping the fire icon in private mode, an alert comes up asking to confirm if you want to delete all browsing data and end your private session. This is the affirmative action for the alert, confirming that you do want to do that."
-            )
-            public static let FeltDeletionCancelButton = MZLocalizedString(
-                key: "Alerts.FeltDeletion.Button.Cancel.v122",
-                tableName: "Alerts",
-                value: "Cancel",
-                comment: "When tapping the fire icon in private mode, an alert comes up asking to confirm if you want to delete all browsing data and end your private session. This is the cancel action for the alert, cancelling ending your session."
-            )
-            public static let FeltDeletionToastTitle = MZLocalizedString(
-                key: "FirefoxHomepage.FeltDeletion.Link.v122",
-                tableName: "FirefoxHomepage",
-                value: "Private Browsing Data Erased",
-                comment: "When the user ends their private session, they are returned to the private mode homepage, and a toastbar popups confirming that their data has been erased. This is the label for that toast."
-            )
-            public static let TabTrayCloseTabsToastTitle = MZLocalizedString(
-                key: "CloseTabsToast.Title.v113",
-                tableName: "TabsTray",
-                value: "Tabs Closed: %d",
-                comment: "When the user closes tabs in the tab tray, a popup will appear informing them how many tabs were closed. This is the text for the popup. %d is the number of tabs. ")
-            public static let ToolbarUpdateTitle = MZLocalizedString(
-                key: "ContextualHints.Toolbar.Update.Title.v139",
-                tableName: "ToolbarLocation",
-                value: "We moved a few things",
-                comment: "Contextual hints are little popups that appear for the users informing them of new features. This is the title of one that points the user to the new toolbar layout.")
-            public static let ToolbarUpdateBody = MZLocalizedString(
-                key: "ContextualHints.Toolbar.Update.Description.v139",
-                tableName: "ToolbarLocation",
-                value: "Tabs and menu have switched places for easier access as you browse.",
-                comment: "Contextual hints are little popups that appear for the users informing them of new features. This is the description of one that points the user to the new toolbar layout.")
-        }
-        struct v151 {
-            public static let BlockedStatusDescription = MZLocalizedString(
-                key: "Settings.AIControls.AIPoweredFeaturesSection.BlockedStatusDescription.v151",
-                tableName: "Settings",
-                value: "**Blocked**: you won’t see and can’t use the feature. For on-device AI, any downloaded models are removed.",
-                comment: "In the AI Controls settings, in the AI powered features section, this is the text that what the blocked status means. The content between the ** ** is bolded. Please do not remove these in translation."
-            )
-            public static let DoneButtonTitle = MZLocalizedString(
-                key: "WorldCup.CountryPicker.DoneButtonTitle.v151",
-                tableName: "WorldCup",
-                value: "Done",
-                comment: "Label for the done button on the country picker for the World Cup widget. This allows users to confirm their selection of a team to follow for the World Cup event.")
-            public static let FullTimePenaltiesLabel = MZLocalizedString(
-                key: "WorldCup.HomepageWidget.RoundPhase.FullTimePenaltiesLabel.v151",
-                tableName: "WorldCup",
-                value: "Full time • Penalties",
-                comment: "The label indicating the displaying match has ended after penalties.")
-        }
+    enum OldStrings {
     }
 }
 

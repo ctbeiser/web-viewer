@@ -22,15 +22,6 @@ enum RemoteDataType: String, Codable {
     case passwordRules
     case contentBlockingLists
 
-    var type: any RemoteDataTypeRecord.Type {
-        switch self {
-        case .passwordRules:
-            return PasswordRuleRecord.self
-        case .contentBlockingLists:
-            return ContentBlockingListRecord.self
-        }
-    }
-
     var fileNames: [String] {
         switch self {
         case .passwordRules:
@@ -84,8 +75,7 @@ enum RemoteDataType: String, Codable {
         let url = URL(fileURLWithPath: path)
 
         do {
-            let data = try Data(contentsOf: url)
-            return data
+            return try Data(contentsOf: url)
         } catch {
             throw RemoteDataTypeError.decodingError(fileName: fileName, error: error)
         }

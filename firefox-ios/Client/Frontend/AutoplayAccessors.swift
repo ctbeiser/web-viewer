@@ -7,15 +7,14 @@ import Shared
 import WebKit
 
 /// Accessors to find what should happen when the user opens a web page with media that will autoplay.
-struct AutoplayAccessors {
+enum AutoplayAccessors {
     static let autoplayPrefKey = PrefsKeys.AutoplayMediaKey
     static let defaultSetting = AutoplayAction.allowAudioAndVideo
 
     static func getAutoplayAction(_ prefs: Prefs?) -> AutoplayAction {
         guard let raw = prefs?.stringForKey(autoplayPrefKey) else { return defaultSetting }
 
-        let option = AutoplayAction(rawValue: raw) ?? defaultSetting
-        return option
+        return AutoplayAction(rawValue: raw) ?? defaultSetting
     }
 
     static func getMediaTypesRequiringUserActionForPlayback(_ prefs: Prefs?) -> WKAudiovisualMediaTypes {

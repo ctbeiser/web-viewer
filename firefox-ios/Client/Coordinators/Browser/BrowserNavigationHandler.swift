@@ -3,9 +3,12 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Foundation
+import Glean
 import Storage
+import UIKit
 import WebKit
 import SummarizeKit
+import QuickAnswersKit
 
 import struct MozillaAppServices.CreditCard
 import enum MozillaAppServices.VisitType
@@ -22,6 +25,10 @@ protocol BrowserNavigationHandler: AnyObject, QRCodeNavigationHandler {
     /// enhancedTrackingProtection page or a child page
     @MainActor
     func showEnhancedTrackingProtection(sourceView: UIView)
+
+    /// Presents the tracker blocker modal half sheet from the homepage tracker blocker view.
+    @MainActor
+    func showTrackerBlockerSheet()
 
     /// Shows the specified section of the home panel.
     ///
@@ -122,10 +129,42 @@ protocol BrowserNavigationHandler: AnyObject, QRCodeNavigationHandler {
     func showShortcutsLibrary()
 
     @MainActor
-    func showWorldCupCountryPicker()
+    func showGoogleLensPhotoPicker()
 
     @MainActor
-    func showQuickAnswers()
+    func showGoogleLensCamera()
+
+    /// Shows the alert for a VPN failure over whatever is currently presented in this window.
+    @MainActor
+    func showVPNFailureAlert()
+
+    /// Shows the alert for reaching the monthly VPN data limit in this window.
+    @MainActor
+    func showVPNDataLimitAlert(dataLimitBytes: Int64)
+
+    @MainActor
+    func showVPNLocationUnavailableAlert()
+
+    @MainActor
+    func showVPNConnectionFailedAlert()
+
+    /// Shows the alert for a failed VPN reconnect at launch. Browsing stays blocked until an option is picked.
+    @MainActor
+    func showVPNLaunchReconnectFailedAlert()
+
+    @MainActor
+    func presentVPNSettings()
+
+    @MainActor
+    func searchGoogleLens(with image: UIImage,
+                          source: GoogleLensTelemetry.Source,
+                          searchTimerId: GleanTimerId?)
+
+    @MainActor
+    func showQuickAnswers(transitionType: QuickAnswersTransitionType)
+
+    @MainActor
+    func showFoxDash()
 
     @MainActor
     func showPrivacyNoticeLink(url: URL)
@@ -134,7 +173,7 @@ protocol BrowserNavigationHandler: AnyObject, QRCodeNavigationHandler {
     func showTermsOfUse(context: TriggerContext)
 
     @MainActor
-    func showCertificatesFromErrorPage(errorPageURL: URL, originalURL: URL, title: String)
+    func showCertificatesFromErrorPage(errorPageURL: URL, originalURL: URL)
 
     @MainActor
     func openLearnMoreFromNativeErrorPage(url: URL)

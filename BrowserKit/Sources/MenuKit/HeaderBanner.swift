@@ -8,7 +8,7 @@ import SiteImageView
 import ComponentLibrary
 
 public final class HeaderBanner: UIView, ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let headerLabelDistance: CGFloat = 4
         static let horizontalMargin: CGFloat = 16
         static let verticalMargin: CGFloat = 2
@@ -79,16 +79,18 @@ public final class HeaderBanner: UIView, ThemeApplicable {
     private func setupViews() {
         addSubviews(headerView)
         headerView.addSubview(headerLabelsContainer)
-        headerView.addSubview(closeButton)
         headerView.addSubview(foxImage)
+        headerView.addSubview(closeButton)
         headerLabelsContainer.addArrangedSubview(titleLabel)
         headerLabelsContainer.addArrangedSubview(subtitleLabel)
 
         NSLayoutConstraint.activate([
-            headerView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: UX.horizontalMargin),
+            headerView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor,
+                                                constant: UX.horizontalMargin),
             headerView.topAnchor.constraint(equalTo: topAnchor),
             headerView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            headerView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -UX.horizontalMargin),
+            headerView.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor,
+                                                 constant: -UX.horizontalMargin),
 
             headerLabelsContainer.leadingAnchor.constraint(
                 equalTo: headerView.leadingAnchor,
@@ -148,7 +150,14 @@ public final class HeaderBanner: UIView, ThemeApplicable {
         headerLabelsContainer.backgroundColor = .clear
         titleLabel.textColor = theme.colors.textPrimary
         subtitleLabel.textColor = theme.colors.textSecondary
-        closeButton.tintColor = theme.colors.iconSecondary
+        closeButton.tintColor = theme.isNova ? theme.colors.textSecondary : theme.colors.iconSecondary
         closeButton.backgroundColor = .clear
+        if theme.isNova, #available(iOS 26.0, *) {
+            var config = UIButton.Configuration.plain()
+            config.image = UIImage(named: UX.crossLarge)?.withRenderingMode(.alwaysTemplate)
+            config.background.backgroundColor = .clear
+            config.background.strokeColor = .clear
+            closeButton.configuration = config
+        }
     }
 }

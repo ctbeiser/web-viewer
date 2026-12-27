@@ -3,9 +3,10 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Foundation
-import Storage
 import Common
 import WebEngine
+
+import struct Storage.PageMetadata
 
 /// A handler can be a plain old swift object. It does not need to extend any
 /// other object, but can.
@@ -173,7 +174,7 @@ extension TabEvent {
 ////////////////////////////////////////////////////////////////////////////////////////
 private let center = NotificationCenter()
 
-private struct AssociatedKeys {
+private enum AssociatedKeys {
     // This property's address will be used as a unique address for the associated object's handle
     // TODO: FXIOS-12595 This global property is not concurrency safe
     nonisolated(unsafe) static var observers: UInt8 = 0

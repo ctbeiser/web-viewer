@@ -22,10 +22,6 @@ final class WallpaperManagerMock: WallpaperManagerInterface, @unchecked Sendable
     var setCurrentWallpaperCallCount = 0
     var setCurrentWallpaperResult: Result<Void, Error> = .success(())
 
-    func canOnboardingBeShown(using: Profile) -> Bool { return true }
-
-    func onboardingSeen() {}
-
     func setCurrentWallpaper(
         to wallpaper: Wallpaper,
         completion: @escaping (Result<Void, Error>) -> Void
@@ -43,9 +39,9 @@ final class WallpaperManagerMock: WallpaperManagerInterface, @unchecked Sendable
         completion(fetchResult)
     }
 
-    func removeUnusedAssets() {}
+    var removeUnusedAssetsCallCount = 0
 
-    func checkForUpdates() {}
-
-    func migrateLegacyAssets() {}
+    func removeUnusedAssets() {
+        removeUnusedAssetsCallCount += 1
+    }
 }

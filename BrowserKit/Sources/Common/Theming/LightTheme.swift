@@ -48,10 +48,12 @@ private struct LightColourPalette: ThemeColourPalette {
     var layerSurfaceMedium = FXColors.White
     var layerSurfaceMediumAlpha = FXColors.White.withAlphaComponent(0.8)
     var layerSurfaceMediumAlt = FXColors.LightGrey40
+    var layerSurfaceMediumAltGlass = FXColors.LightGrey40
     var layerGradientSummary = Gradient(colors: [
         FXColors.Red70,
         FXColors.Orange50
     ])
+    var layerToolbarGlass: UIColor = FXColors.LightGrey10
 
     // MARK: - Actions
     var actionPrimary: UIColor = FXColors.Blue50
@@ -122,4 +124,52 @@ private struct LightColourPalette: ThemeColourPalette {
     var gradientAIStrongStop3: UIColor = FXColors.Yellow50
 
     var shadowBorder: UIColor = FXColors.DarkGrey50.withAlphaComponent(0.50)
+
+    var faviconLetterColorSet: FaviconLetterColorSet = StandardFaviconColorSet()
+
+    // MARK: - Nova tokens
+    var layerAccentSubtle: UIColor { NovaMissingToken.color("layerAccentSubtle") }
+    var layerInverse: UIColor { NovaMissingToken.color("layerInverse") }
+    var layerGlassTintNova: UIColor { NovaMissingToken.color("layerGlassTintNova") }
+    var layerTabGroupGlassTint: UIColor { NovaMissingToken.color("layerTabGroupGlassTint") }
+    var layerGlassSelectedFill: UIColor { NovaMissingToken.color("layerGlassSelectedFill") }
+    var textToast: UIColor { NovaMissingToken.color("textToast") }
+    var iconInverted: UIColor { NovaMissingToken.color("iconInverted") }
+    var iconOnColorDisabled: UIColor { NovaMissingToken.color("iconOnColorDisabled") }
+    var iconPrivate: UIColor { NovaMissingToken.color("iconPrivate") }
+    var borderStrong: UIColor { NovaMissingToken.color("borderStrong") }
+    var borderAccentToast: UIColor { NovaMissingToken.color("borderAccentToast") }
+    var borderRadioButtonDefault: UIColor { NovaMissingToken.color("borderRadioButtonDefault") }
+    var gradient: Gradient { NovaMissingToken.gradient("gradient") }
+    var gradientAccent: Gradient { NovaMissingToken.gradient("gradientAccent") }
+    var gradientAccentSubtle: Gradient { NovaMissingToken.gradient("gradientAccentSubtle") }
+    var gradientAIStrong: Gradient { NovaMissingToken.gradient("gradientAIStrong") }
+    var gradientBorder: Gradient { NovaMissingToken.gradient("gradientBorder") }
+    var gradientTabBorderYellow: Gradient { NovaMissingToken.gradient("gradientTabBorderYellow") }
+    var gradientTabBorderOrange: Gradient { NovaMissingToken.gradient("gradientTabBorderOrange") }
+    var gradientTabBorderRed: Gradient { NovaMissingToken.gradient("gradientTabBorderRed") }
+    var gradientTabBorderPink: Gradient { NovaMissingToken.gradient("gradientTabBorderPink") }
+    var gradientTabBorderPurple: Gradient { NovaMissingToken.gradient("gradientTabBorderPurple") }
+    var gradientTabBorderBlue: Gradient { NovaMissingToken.gradient("gradientTabBorderBlue") }
+    var gradientTabBorderCyan: Gradient { NovaMissingToken.gradient("gradientTabBorderCyan") }
+    var gradientTabBorderGreen: Gradient { NovaMissingToken.gradient("gradientTabBorderGreen") }
+    var gradientTabBorderGrey: Gradient { NovaMissingToken.gradient("gradientTabBorderGrey") }
+    var gradientTabBorderNoColor: Gradient { NovaMissingToken.gradient("gradientTabBorderNoColor") }
+    var gradientPrivacy: Gradient { NovaMissingToken.gradient("gradientPrivacy") }
+    var gradientPrivacyMask: Gradient { NovaMissingToken.gradient("gradientPrivacyMask") }
+    var gradientWidgetSurface: Gradient { NovaMissingToken.gradient("gradientWidgetSurface") }
+    var gradientWidgetSurfaceStandard: Gradient { NovaMissingToken.gradient("gradientWidgetSurfaceStandard") }
+    var gradientWidgetSurfacePrivate: Gradient { NovaMissingToken.gradient("gradientWidgetSurfacePrivate") }
+
+    // MARK: - Tab Group
+    var tabGroupYellow: UIColor { NovaMissingToken.color("tabGroupYellow") }
+    var tabGroupOrange: UIColor { NovaMissingToken.color("tabGroupOrange") }
+    var tabGroupRed: UIColor { NovaMissingToken.color("tabGroupRed") }
+    var tabGroupPink: UIColor { NovaMissingToken.color("tabGroupPink") }
+    var tabGroupPurple: UIColor { NovaMissingToken.color("tabGroupPurple") }
+    var tabGroupBlue: UIColor { NovaMissingToken.color("tabGroupBlue") }
+    var tabGroupCyan: UIColor { NovaMissingToken.color("tabGroupCyan") }
+    var tabGroupGreen: UIColor { NovaMissingToken.color("tabGroupGreen") }
+    var tabGroupGrey: UIColor { NovaMissingToken.color("tabGroupGrey") }
+    var tabGroupNoColor: UIColor { NovaMissingToken.color("tabGroupNoColor") }
 }

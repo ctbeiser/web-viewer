@@ -14,11 +14,16 @@ class ToolbarButton: UIButton,
                      ThemeApplicable,
                      UIGestureRecognizerDelegate,
                      Notifiable {
-    private struct UX {
+    private enum UX {
         static let verticalInset: CGFloat = 10
         static let horizontalInset: CGFloat = 10
         static let horizontalTextInset: CGFloat = 5
         static let badgeIconSize = CGSize(width: 20, height: 20)
+        static let bottomLeadingBadgeSize: CGFloat = 18
+        static let bottomLeadingBadgeInset: CGFloat = 5
+        static let bottomLeadingBadgeAngle: CGFloat = 2 * .pi / 180
+        static let bottomLeadingBadgeShadowOffset = CGSize(width: 2, height: 2)
+        static let bottomLeadingBadgeShadowRadius: CGFloat = 2.25
         static let bottomBadgeIconSize = CGSize(width: 10, height: 10)
         static let defaultMinimumPressDuration: TimeInterval = 0.5
         static let minimumPressDurationWithLargeContentViewer: TimeInterval = 1.5
@@ -34,6 +39,7 @@ class ToolbarButton: UIButton,
     private var badgeImageView: UIImageView?
     private var maskImageView: UIImageView?
     private var bottomBadgeImageView: UIImageView?
+    private var bottomLeadingBadgeImageView: UIImageView?
 
     private var longPressRecognizer: UILongPressGestureRecognizer?
     private var onLongPress: ((UIButton) -> Void)?
@@ -49,7 +55,7 @@ class ToolbarButton: UIButton,
     // Cache the current element to avoid unnecessary reconfiguration.
     private var currentElement: ToolbarElement?
 
-    override init(frame: CGRect) {
+    override required init(frame: CGRect) {
         super.init(frame: frame)
 
         configuration = UIButton.Configuration.plain()
@@ -115,13 +121,19 @@ class ToolbarButton: UIButton,
         accessibilityLabel = element.a11yLabel
         accessibilityHint = element.a11yHint
 
-        // Remove all existing actions for .touchUpInside before adding the new one
-        // This ensures that we do not accumulate multiple actions for the same event,
-        // which can cause the action to be called multiple times when the button is tapped.
-        // By removing all existing actions first, we guarantee that only the new action
-        // will be associated with the .touchUpInside event.
+        // Remove all existing actions before adding the new one. This ensures that we do
+        // not accumulate multiple actions for the same event, which can cause the action to
+        // be called multiple times when the button is tapped. A button uses either
+        // .touchUpInside (regular buttons) or .menuActionTriggered (menu buttons), so we
+        // clear both to guarantee that only the new action remains.
         removeTarget(nil, action: nil, for: .touchUpInside)
-        addAction(action, for: .touchUpInside)
+        removeTarget(nil, action: nil, for: .menuActionTriggered)
+        configureMenuIfNeeded(for: element)
+        if element.menuElements.isEmpty {
+            addAction(action, for: .touchUpInside)
+        } else {
+            addAction(action, for: .menuActionTriggered)
+        }
 
         showsLargeContentViewer = true
         largeContentTitle = element.a11yLabel
@@ -142,11 +154,21 @@ class ToolbarButton: UIButton,
             }
         }
 
+        if let image = element.bottomLeadingBadgeImage {
+            addBottomLeadingBadge(image, hasShadow: element.bottomLeadingBadgeShadowColor != nil)
+        }
         layoutIfNeeded()
     }
 
     public required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let badge = bottomLeadingBadgeImageView {
+            badge.layer.shadowPath = UIBezierPath(ovalIn: badge.bounds).cgPath
+        }
     }
 
     override public func updateConfiguration() {
@@ -188,6 +210,26 @@ class ToolbarButton: UIButton,
         ])
     }
 
+    private func addBottomLeadingBadge(_ image: UIImage, hasShadow: Bool) {
+        let badge = UIImageView(image: image)
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.contentMode = .scaleAspectFit
+        badge.isAccessibilityElement = false
+        badge.clipsToBounds = false
+        badge.transform = CGAffineTransform(rotationAngle: UX.bottomLeadingBadgeAngle)
+        badge.layer.shadowOffset = UX.bottomLeadingBadgeShadowOffset
+        badge.layer.shadowRadius = UX.bottomLeadingBadgeShadowRadius
+        badge.layer.shadowOpacity = hasShadow ? 0.5 : 0
+        addSubview(badge)
+        bottomLeadingBadgeImageView = badge
+        NSLayoutConstraint.activate([
+            badge.leadingAnchor.constraint(equalTo: leadingAnchor, constant: UX.bottomLeadingBadgeInset),
+            badge.bottomAnchor.constraint(equalTo: bottomAnchor),
+            badge.widthAnchor.constraint(equalToConstant: UX.bottomLeadingBadgeSize),
+            badge.heightAnchor.constraint(equalToConstant: UX.bottomLeadingBadgeSize)
+        ])
+    }
+
     private func addBadgeIcon(imageName: String) {
         badgeImageView = .build(nil) { UIImageView(image: UIImage(named: imageName)) }
         guard let badgeImageView else { return }
@@ -221,8 +263,8 @@ class ToolbarButton: UIButton,
 
     private func configureLongPressGestureRecognizerIfNeeded(for element: ToolbarElement,
                                                              notificationCenter: NotificationProtocol) {
-        guard element.onLongPress != nil else { return }
-        onLongPress = element.onLongPress
+        guard case let .action(action) = element.longPressBehavior else { return }
+        onLongPress = action
         let longPressRecognizer = UILongPressGestureRecognizer(
             target: self,
             action: #selector(handleLongPress)
@@ -253,13 +295,75 @@ class ToolbarButton: UIButton,
         accessibilityCustomActions = [a11yAction]
     }
 
+    private func configureMenuIfNeeded(for element: ToolbarElement) {
+        // 1. Long press menu action handling
+        if case .menu = element.longPressBehavior {
+            menu = nil
+            showsMenuAsPrimaryAction = false
+            isContextMenuInteractionEnabled = true
+            return
+        }
+
+        guard !element.menuElements.isEmpty else {
+            showsMenuAsPrimaryAction = false
+            menu = nil
+            isContextMenuInteractionEnabled = false
+            return
+        }
+
+        // 2. Primary action menu handling
+        let actions: [UIMenuElement] = element.menuElements.map { menuElement in
+            let action = UIAction(
+                title: menuElement.title,
+                image: menuElement.imageName.flatMap {
+                    UIImage(named: $0)?.withRenderingMode(.alwaysTemplate)
+                },
+                handler: { [weak self] _ in
+                    guard let self else { return }
+                    menuElement.onSelected?(self)
+                }
+            )
+            action.accessibilityIdentifier = menuElement.a11yIdentifier
+            return action
+        }
+
+        menu = UIMenu(children: actions)
+        showsMenuAsPrimaryAction = true
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard case let .menu(provider) = currentElement?.longPressBehavior else {
+            return super.contextMenuInteraction(interaction, configurationForMenuAtLocation: location)
+        }
+        guard let menu = provider(), !menu.children.isEmpty else { return nil }
+        let configuration = UIContextMenuConfiguration(actionProvider: { _ in
+            return menu
+        })
+        configuration.preferredMenuElementOrder = .fixed
+        return configuration
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        willDisplayMenuFor configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        guard case .menu = currentElement?.longPressBehavior else { return }
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+    }
+
     private func imageConfiguredForRTL(for element: ToolbarElement) -> UIImage? {
         // Avoid creating a new image if existing image exists and the icon name is the same
         if element.iconName == lastIconName, let existingImage = configuration?.image {
             return existingImage
         }
 
-        guard let iconName = element.iconName, let baseImage = UIImage(named: iconName) else {
+        guard let iconName = element.iconName,
+              let baseImage = UIImage(named: iconName) else {
             return nil
         }
         let image = element.templateModeForImage
@@ -278,10 +382,12 @@ class ToolbarButton: UIButton,
 
     private func removeBadgeAndMaskFromSuperview() {
         bottomBadgeImageView?.removeFromSuperview()
+        bottomLeadingBadgeImageView?.removeFromSuperview()
         badgeImageView?.removeFromSuperview()
         maskImageView?.removeFromSuperview()
         badgeImageView = nil
         bottomBadgeImageView = nil
+        bottomLeadingBadgeImageView = nil
         maskImageView = nil
     }
 
@@ -374,9 +480,18 @@ class ToolbarButton: UIButton,
 
         badgeImageView?.layer.borderColor = colors.layer1.cgColor
         badgeImageView?.backgroundColor = maskImageView == nil ? colors.layer1 : .clear
-        badgeImageView?.tintColor = maskImageView == nil ? .clear : colors.actionInformation
+        badgeImageView?.tintColor = maskImageView == nil ?
+                                    .clear : (theme.isNova ? colors.iconPrivate : colors.actionInformation)
         maskImageView?.tintColor = colors.layer1
+        applyBottomLeadingBadgeTheme(theme)
         setNeedsUpdateConfiguration()
+    }
+
+    /// Resolves the bottom leading badge's shadow color for the theme's light or dark style.
+    func applyBottomLeadingBadgeTheme(_ theme: Theme) {
+        let traits = UITraitCollection(userInterfaceStyle: theme.type.getInterfaceStyle())
+        bottomLeadingBadgeImageView?.layer.shadowColor = currentElement?.bottomLeadingBadgeShadowColor?
+            .resolvedColor(with: traits).cgColor
     }
 
     // MARK: - UIGestureRecognizerDelegate

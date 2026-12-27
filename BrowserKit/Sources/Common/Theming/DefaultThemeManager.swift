@@ -11,7 +11,6 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
     enum ThemeKeys {
         static let themeName = "prefKeyThemeName"
         static let systemThemeIsOn = "prefKeySystemThemeSwitchOnOff"
-        static let hasMigratedToNewAppearanceMenu = "prefKeyhasMigratedToNewAppearanceMenu"
 
         enum AutomaticBrightness {
             static let isOn = "prefKeyAutomaticSwitchOnOff"
@@ -25,6 +24,15 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
 
     // MARK: - Variables
 
+    /// A single instance is used for the appearance proxies so their value never changes on a theme switch.
+    /// Below iOS 26, changing the proxy tint while the system find navigator exists makes the keyboard
+    /// re-apply it on every render config update and recurse until the stack overflows.
+    private static let novaSelectedTextTint: UIColor = {
+        let light = NovaLightTheme().colors.actionPrimary
+        let dark = NovaDarkTheme().colors.actionPrimary
+        return UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light }
+    }()
+
     private var windows: [WindowUUID: UIWindow] = [:]
     private var privateBrowsingState: [WindowUUID: Bool] = [:]
     private var allWindowUUIDs: [WindowUUID] { return Array(windows.keys) }
@@ -34,7 +42,8 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
     private var mainQueue: DispatchQueueInterface
     private var sharedContainerIdentifier: String
 
-    private var isNewAppearanceMenuOnClosure: () -> Bool
+    private var isNovaDesignOnClosure: () -> Bool
+    private var isPrivateThemeOverrideEnabledClosure: () -> Bool
 
     private var nightModeIsOn: Bool {
         return userDefaults.bool(forKey: ThemeKeys.NightMode.isOn)
@@ -52,12 +61,12 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
         return userDefaults.float(forKey: ThemeKeys.AutomaticBrightness.thresholdValue)
     }
 
-    public var isNewAppearanceMenuOn: Bool {
-        return isNewAppearanceMenuOnClosure()
+    public var isNovaDesignOn: Bool {
+        return isNovaDesignOnClosure()
     }
 
-    public var hasMigratedToNewAppearanceMenu: Bool {
-        return userDefaults.bool(forKey: ThemeKeys.hasMigratedToNewAppearanceMenu)
+    public var isPrivateThemeOverrideEnabled: Bool {
+        return isPrivateThemeOverrideEnabledClosure()
     }
 
     // MARK: - Initializers
@@ -67,13 +76,15 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
         notificationCenter: NotificationProtocol = NotificationCenter.default,
         mainQueue: DispatchQueueInterface = DispatchQueue.main,
         sharedContainerIdentifier: String,
-        isNewAppearanceMenuOnClosure: @escaping () -> Bool = { false }
+        isNovaDesignOnClosure: @escaping () -> Bool = { false },
+        isPrivateThemeOverrideEnabledClosure: @escaping () -> Bool = { false }
     ) {
         self.userDefaults = userDefaults
         self.notificationCenter = notificationCenter
         self.mainQueue = mainQueue
         self.sharedContainerIdentifier = sharedContainerIdentifier
-        self.isNewAppearanceMenuOnClosure = isNewAppearanceMenuOnClosure
+        self.isNovaDesignOnClosure = isNovaDesignOnClosure
+        self.isPrivateThemeOverrideEnabledClosure = isPrivateThemeOverrideEnabledClosure
 
         self.userDefaults.register(defaults: [
             ThemeKeys.systemThemeIsOn: true,
@@ -100,7 +111,7 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
     }
 
     public func resolvedTheme(with shouldShowPrivateTheme: Bool) -> Theme {
-        return shouldShowPrivateTheme ? PrivateModeTheme() : getThemeFrom(type: determineUserTheme())
+        return getThemeFrom(type: shouldShowPrivateTheme ? .privateMode : determineUserTheme(for: nil))
     }
 
     @MainActor
@@ -108,6 +119,17 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
         allWindowUUIDs.forEach { windowUUID in
             applyThemeChanges(for: windowUUID, using: determineThemeType(for: windowUUID))
         }
+    }
+
+    /// Skipped while the scene is in the background, where iOS flips its appearance to take app switcher snapshots.
+    /// `didBecomeActiveNotification` reapplies the theme on return.
+    @MainActor
+    public func systemAppearanceDidChange(for window: WindowUUID) {
+        guard systemThemeIsOn,
+              let windowScene = windows[window]?.windowScene,
+              windowScene.activationState != .background
+        else { return }
+        applyThemeChanges(for: window, using: determineThemeType(for: window))
     }
 
     // MARK: - Manual theme functions
@@ -130,8 +152,9 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
         applyThemeUpdatesToWindows()
     }
 
-    private func getThemeTypeBasedOnSystem() -> ThemeType {
-        return UIScreen.main.traitCollection.userInterfaceStyle == .dark ? ThemeType.dark : ThemeType.light
+    private func getThemeTypeBasedOnSystem(for window: WindowUUID? = nil) -> ThemeType {
+        let traitCollection = windowScene(for: window)?.traitCollection ?? UITraitCollection.current
+        return traitCollection.userInterfaceStyle == .dark ? ThemeType.dark : ThemeType.light
     }
 
     // MARK: - Private theme functions
@@ -157,15 +180,16 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
         applyThemeUpdatesToWindows()
     }
 
-    private func getThemeTypeBasedOnBrightness() -> ThemeType {
-        return Float(UIScreen.main.brightness) < automaticBrightnessValue ? .dark : .light
+    private func getThemeTypeBasedOnBrightness(for window: WindowUUID?) -> ThemeType {
+        guard let screen = windowScene(for: window)?.screen else { return getUserManualTheme() }
+        return Float(screen.brightness) < automaticBrightnessValue ? .dark : .light
     }
 
     // MARK: - Window specific functions
     public func windowNonspecificTheme() -> Theme {
         switch getUserManualTheme() {
-        case .dark, .nightMode, .privateMode: return DarkTheme()
-        case .light: return LightTheme()
+        case .dark, .nightMode, .privateMode: return getThemeFrom(type: .dark)
+        case .light: return getThemeFrom(type: .light)
         }
     }
 
@@ -177,9 +201,18 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
         windows[uuid] = window
         updateSavedTheme(to: getUserManualTheme())
         applyThemeChanges(for: uuid, using: determineThemeType(for: uuid))
+        observeSystemAppearanceChanges(of: window.windowScene, for: uuid)
     }
 
     // MARK: - Private helper methods
+
+    /// Windows pin `overrideUserInterfaceStyle`, so only their scene's traits follow the system appearance.
+    private func observeSystemAppearanceChanges(of windowScene: UIWindowScene?, for window: WindowUUID) {
+        guard let windowScene else { return }
+        windowScene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIWindowScene, _) in
+            self?.systemAppearanceDidChange(for: window)
+        }
+    }
 
     private func updateSavedTheme(to newTheme: ThemeType) {
         userDefaults.set(newTheme.rawValue, forKey: ThemeKeys.themeName)
@@ -189,8 +222,13 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
     private func applyThemeChanges(for window: WindowUUID, using newTheme: ThemeType) {
         // Overwrite the user interface style on the window attached to our scene
         // once we have multiple scenes we need to update all of them
-        let style = self.getCurrentTheme(for: window).type.getInterfaceStyle()
+        let theme = self.getCurrentTheme(for: window)
+        let style = theme.type.getInterfaceStyle()
         self.windows[window]?.overrideUserInterfaceStyle = style
+        // Nova only: highlighted text purple tint.
+        let selectedTextTint = theme.isNova ? Self.novaSelectedTextTint : nil
+        UITextField.appearance().tintColor = selectedTextTint
+        UITextView.appearance().tintColor = selectedTextTint
         notifyCurrentThemeDidChange(for: window)
     }
 
@@ -204,22 +242,27 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
 
     private func determineThemeType(for window: WindowUUID) -> ThemeType {
         if getPrivateThemeIsOn(for: window) { return .privateMode }
-        return determineUserTheme()
+        return determineUserTheme(for: window)
     }
 
-    private func determineUserTheme() -> ThemeType {
-        // Check if a migration override should be applied. This is mainly done because the new behaviour splits
-        // dark theme appearance of the app and web content. Once FXIOS-11655, both this check and nightMode
-        // in general will be removed.
-        if let migratedTheme = migratedTheme() { return migratedTheme }
-        if !isNewAppearanceMenuOn && nightModeIsOn { return .nightMode }
-        if systemThemeIsOn { return getThemeTypeBasedOnSystem() }
-        if automaticBrightnessIsOn { return getThemeTypeBasedOnBrightness() }
+    private func determineUserTheme(for window: WindowUUID?) -> ThemeType {
+        if systemThemeIsOn { return getThemeTypeBasedOnSystem(for: window) }
+        if automaticBrightnessIsOn { return getThemeTypeBasedOnBrightness(for: window) }
 
         return getUserManualTheme()
     }
 
+    /// Returns the scene of the given window, or of any tracked window if that one is unknown or nil.
+    private func windowScene(for window: WindowUUID?) -> UIWindowScene? {
+        if let window, let scene = windows[window]?.windowScene { return scene }
+        return windows.values.lazy.compactMap { $0.windowScene }.first
+    }
+
     private func getThemeFrom(type: ThemeType) -> Theme {
+        if isNovaDesignOn, let novaTheme = novaTheme(for: type) {
+            return novaTheme
+        }
+
         switch type {
         case .light:
             return LightTheme()
@@ -229,6 +272,19 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
             return NightModeTheme()
         case .privateMode:
             return PrivateModeTheme()
+        }
+    }
+
+    private func novaTheme(for type: ThemeType) -> Theme? {
+        switch type {
+        case .light:
+            return NovaLightTheme()
+        case .dark:
+            return NovaDarkTheme()
+        case .nightMode:
+            return NovaNightModeTheme()
+        case .privateMode:
+            return NovaPrivateTheme()
         }
     }
 
@@ -244,34 +300,5 @@ public final class DefaultThemeManager: ThemeManager, Notifiable {
         default:
             return
         }
-    }
-
-    /// Checks if theme migration should override the current theme selection.
-    /// Returns:
-    /// - .dark if migration conditions are met and NightMode is active.
-    /// - nil otherwise.
-    /// NOTE(FXIOS-11655): This code will be removed once the new appearance menu experiment ends.
-    @MainActor
-    private func migratedTheme() -> ThemeType? {
-        if isNewAppearanceMenuOn && !hasMigratedToNewAppearanceMenu {
-            // Mark that migration has been performed to avoid repeating the process.
-            userDefaults.set(true, forKey: ThemeKeys.hasMigratedToNewAppearanceMenu)
-            if nightModeIsOn {
-                // If nightMode was on, force dark mode in the new UI and update all other themes.
-                updateSavedTheme(to: .dark)
-                setSystemTheme(isOn: false)
-                setAutomaticBrightness(isOn: false)
-                return .dark
-            } else if automaticBrightnessIsOn {
-                // If automaticBrightness was on, apply the computed theme.
-                updateSavedTheme(to: getThemeTypeBasedOnBrightness())
-                setSystemTheme(isOn: false)
-                setAutomaticBrightness(isOn: false)
-            }
-        } else if !isNewAppearanceMenuOn && hasMigratedToNewAppearanceMenu {
-            // Reset the migration flag (mostly for debugging or rare cases).
-            userDefaults.set(false, forKey: ThemeKeys.hasMigratedToNewAppearanceMenu)
-        }
-        return nil
     }
 }

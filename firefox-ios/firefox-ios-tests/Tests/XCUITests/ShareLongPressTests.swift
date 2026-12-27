@@ -6,22 +6,36 @@ import Foundation
 import Common
 
 class ShareLongPressTests: FeatureFlaggedTestBase {
+    private var topSitesScreen: TopSitesScreen!
+    private var readingListScreen: ReadingListScreen!
+    private var historyScreen: HistoryScreen!
+    private var browserScreen: BrowserScreen!
+    private var libraryScreen: LibraryScreen!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        topSitesScreen = TopSitesScreen(app: app)
+        readingListScreen = ReadingListScreen(app: app)
+        historyScreen = HistoryScreen(app: app)
+        browserScreen = BrowserScreen(app: app)
+        libraryScreen = LibraryScreen(app: app)
+    }
+
     // https://mozilla.testrail.io/index.php?/cases/view/2864317
     func testShareNormalWebsiteTabReminders() {
         app.launch()
-        if #available(iOS 17, *) {
-            longPressTopSitesAndReachShareOptions(option: "Reminders")
-            // The URL of the website is added in a new reminder
-            waitForElementsToExist(
-                [
-                    app.navigationBars["Reminders"],
-                    app.links.elementContainingText("https://")
-                ]
-            )
-        }
+        longPressTopSitesAndReachShareOptions(option: "Reminders")
+        // The URL of the website is added in a new reminder
+        waitForElementsToExist(
+            [
+                app.navigationBars["Reminders"],
+                app.links.elementContainingText("https://")
+            ]
+        )
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864324
+    // Regression
     func testShareNormalWebsiteSendLinkToDevice() {
         app.launch()
         longPressTopSitesAndReachShareOptions(option: "Send Link to Device")
@@ -35,28 +49,34 @@ class ShareLongPressTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864323
+    // Regression
     func testShareNormalWebsiteCopyUrl() {
         app.launch()
         longPressTopSitesAndReachShareOptions(option: "Copy")
         app.collectionViews["FxCollectionView"].links.element(boundBy: 0).waitAndTap()
-        if #available(iOS 16, *) {
-            openNewTabAndValidateURLisPaste(url: "https://")
-        }
+        openNewTabAndValidateURLisPaste(url: "https://")
+    }
+
+    // Regression
+    // https://mozilla.testrail.io/index.php?/cases/view/2864326
+    func testShareNormalWebsitePrintNotAvailable() {
+        app.launch()
+        reachShareSheetFromTopSitesLongPress()
+        // Sharing a website link from the homepage context menu must not offer a Print option
+        assertShareSheetOptionNotAvailable(option: "Print")
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864380
     func testBookmarksShareNormalWebsiteReminders() {
         app.launch()
-        if #available(iOS 17, *) {
-            longPressBookmarkAndReachShareOptions(option: "Reminders")
-            // The URL of the website is added in a new reminder
-            waitForElementsToExist(
-                [
-                    app.navigationBars["Reminders"],
-                    app.links.elementContainingText(url_1)
-                ]
-            )
-        }
+        longPressBookmarkAndReachShareOptions(option: "Reminders")
+        // The URL of the website is added in a new reminder
+        waitForElementsToExist(
+            [
+                app.navigationBars["Reminders"],
+                app.links.elementContainingText(url_1)
+            ]
+        )
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864387
@@ -83,16 +103,14 @@ class ShareLongPressTests: FeatureFlaggedTestBase {
     // https://mozilla.testrail.io/index.php?/cases/view/2864396
     func testHistoryShareNormalWebsiteReminders() {
         app.launch()
-        if #available(iOS 17, *) {
-            longPressHistoryAndReachShareOptions(option: "Reminders")
-            // The URL of the website is added in a new reminder
-            waitForElementsToExist(
-                [
-                    app.navigationBars["Reminders"],
-                    app.links.elementContainingText("https://www.mozilla.org/")
-                ]
-            )
-        }
+        longPressHistoryAndReachShareOptions(option: "Reminders")
+        // The URL of the website is added in a new reminder
+        waitForElementsToExist(
+            [
+                app.navigationBars["Reminders"],
+                app.links.elementContainingText("https://www.mozilla.org/")
+            ]
+        )
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864403
@@ -122,16 +140,14 @@ class ShareLongPressTests: FeatureFlaggedTestBase {
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
         app.launchArguments.append(LaunchArguments.SkipAppleIntelligence)
         app.launch()
-        if #available(iOS 17, *) {
-            longPressReadingListAndReachShareOptions(option: "Reminders")
-            // The URL of the website is added in a new reminder
-            waitForElementsToExist(
-                [
-                    app.navigationBars["Reminders"],
-                    app.links.elementContainingText("test-mozilla-book.html")
-                ]
-            )
-        }
+        longPressReadingListAndReachShareOptions(option: "Reminders")
+        // The URL of the website is added in a new reminder
+        waitForElementsToExist(
+            [
+                app.navigationBars["Reminders"],
+                app.links.elementContainingText(TestPages.mozillaBook)
+            ]
+        )
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864419
@@ -158,47 +174,46 @@ class ShareLongPressTests: FeatureFlaggedTestBase {
         app.launch()
         longPressReadingListAndReachShareOptions(option: "Copy")
         app.buttons["Done"].waitAndTap()
-        openNewTabAndValidateURLisPaste(url: "test-mozilla-book.html")
+        openNewTabAndValidateURLisPaste(url: TestPages.mozillaBook)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864476
     func testShareViaLongPressLinkReminders() {
         app.launch()
-        if #available(iOS 17, *) {
-            longPressLinkAndSelectShareOption(option: "Reminders")
-            // The URL of the website is added in a new reminder
-            waitForElementsToExist(
-                [
-                    app.navigationBars["Reminders"],
-                    app.links.elementContainingText("example")
-                ]
-            )
-        }
+        longPressLinkAndSelectShareOption(option: "Reminders")
+        // The URL of the website is added in a new reminder
+        waitForElementsToExist(
+            [
+                app.navigationBars["Reminders"],
+                app.links.elementContainingText("example")
+            ]
+        )
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2864482
+    // Regression
     func testShareViaLongPressLinkCopy() {
         app.launch()
         longPressLinkAndSelectShareOption(option: "Copy")
+        // The toolbar has no hit point until the share sheet has finished dismissing
+        app.buttons[AccessibilityIdentifiers.Toolbar.addNewTabButton].waitUntilHittable()
         openNewTabAndValidateURLisPaste(url: "example")
     }
 
     private func longPressLinkAndSelectShareOption(option: String) {
-        navigator.openURL(path(forTestPage: "test-example.html"))
+        navigator.openURL(path(forTestPage: TestPages.exampleHTML))
         waitUntilPageLoad()
         app.webViews[AccessibilityIdentifiers.Browser.WebView.contentView].links.element(boundBy: 0).press(forDuration: 1.5)
         mozWaitForElementToExist(app.buttons["Open in New Tab"])
         app.buttons["Share Link"].waitAndTap()
-        if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells[option])
-            app.collectionViews.cells[option].waitAndTap()
-        } else {
-            app.buttons[option].waitAndTap()
-        }
+        let optionCell = app.collectionViews.cells[option]
+        mozWaitForElementToExist(optionCell)
+        optionCell.waitForFrameToSettle()
+        optionCell.waitAndTap()
     }
 
     private func longPressReadingListAndReachShareOptions(option: String) {
-        navigator.openURL(path(forTestPage: "test-mozilla-book.html"))
+        navigator.openURL(path(forTestPage: TestPages.mozillaBook))
         waitUntilPageLoad()
         navigator.nowAt(BrowserTab)
         mozWaitForElementToNotExist(app.staticTexts["Fennec pasted from XCUITests-Runner"])
@@ -209,33 +224,30 @@ class ShareLongPressTests: FeatureFlaggedTestBase {
         // Long-press on a website
         app.tables.cells.staticTexts.firstMatch.press(forDuration: 1.0)
         // Tap the Share button in the context menu
-        app.tables["Context Menu"].buttons["shareLarge"].waitAndTap()
+        readingListScreen.tapShareOption()
         // Tap the Reminders button in the menu
-        if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells[option])
-            app.collectionViews.cells[option].tapOnApp()
-        } else {
-            app.buttons[option].waitAndTap()
-        }
+        let optionCell = app.collectionViews.cells[option]
+        mozWaitForElementToExist(optionCell)
+        optionCell.waitForFrameToSettle()
+        optionCell.tapOnApp()
     }
 
     private func longPressHistoryAndReachShareOptions(option: String) {
         // Go to a webpage and navigate to history
         navigator.openURL("mozilla.org")
         waitUntilPageLoad()
+        browserScreen.assertAddressBarContains(value: "mozilla.org", timeout: TIMEOUT_LONG)
         navigator.nowAt(BrowserTab)
-        navigator.goto(HistoryRecentlyClosed)
+        navigator.goto(LibraryPanel_History)
         // Long-press on a website
-        app.tables.cells.staticTexts.element(boundBy: 1).press(forDuration: 1.0)
+        historyScreen.longPressMozillaEntry()
         // Tap the Share button in the context menu
-        app.tables["Context Menu"].buttons["shareLarge"].waitAndTap()
+        historyScreen.tapShareOption()
         // Tap the Reminders button in the menu
-        if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells[option])
-            app.collectionViews.cells[option].tapOnApp()
-        } else {
-            app.buttons[option].waitAndTap()
-        }
+        let optionCell = app.collectionViews.cells[option]
+        mozWaitForElementToExist(optionCell)
+        optionCell.waitForFrameToSettle()
+        optionCell.tapOnApp()
     }
 
     private func longPressBookmarkAndReachShareOptions(option: String) {
@@ -247,31 +259,44 @@ class ShareLongPressTests: FeatureFlaggedTestBase {
         waitForTabsButton()
         navigator.goto(LibraryPanel_Bookmarks)
         // Long-press on a bookmarked website
-        let contextMenu = app.tables["Context Menu"]
-        app.tables.cells.staticTexts["Example Domain"].pressWithRetry(duration: 1.5, element: contextMenu)
+        libraryScreen.longPressBookmarkInList(name: TestLabels.exampleDomain)
         // Tap the Share button in the context menu
-        contextMenu.buttons["shareLarge"].waitAndTap()
+        libraryScreen.tapShareOption()
         // Tap the Reminders button in the menu
-        if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells[option])
-            mozWaitElementHittable(element: app.collectionViews.cells[option], timeout: 10)
-            app.collectionViews.cells[option].tapOnApp()
-        } else {
-            app.buttons[option].waitAndTap()
-        }
+        let optionCell = app.collectionViews.cells[option]
+        mozWaitForElementToExist(optionCell)
+        mozWaitElementHittable(element: optionCell, timeout: 10)
+        optionCell.waitForFrameToSettle()
+        optionCell.tapOnApp()
+    }
+
+    private func reachShareSheetFromTopSitesLongPress() {
+        navigator.goto(NewTabScreen)
+        topSitesScreen.longPressOnFirstSite()
+        topSitesScreen.tapShare()
     }
 
     private func longPressTopSitesAndReachShareOptions(option: String) {
-        navigator.goto(NewTabScreen)
-        // Long tap on the first Pocket element
-        app.collectionViews["FxCollectionView"].links.element(boundBy: 0).press(forDuration: 1.5)
-        app.tables["Context Menu"].buttons["shareLarge"].waitAndTap()
-        if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells[option])
-            mozWaitElementHittable(element: app.collectionViews.cells[option], timeout: 10)
-            app.collectionViews.cells[option].tapOnApp()
-        } else {
-            app.buttons[option].waitAndTap()
+        reachShareSheetFromTopSitesLongPress()
+        let optionCell = app.collectionViews.cells[option]
+        mozWaitForElementToExist(optionCell)
+        mozWaitElementHittable(element: optionCell, timeout: 10)
+        optionCell.waitForFrameToSettle()
+        optionCell.tapOnApp()
+    }
+
+    // Confirms a share-sheet option is not offered. Expands "View More" first (iOS 26) so hidden
+    // actions are included, then asserts the option is absent both as a cell and a button.
+    private func assertShareSheetOptionNotAvailable(option: String) {
+        // Anchor on "Copy", which is always offered when sharing a URL, to know the sheet is loaded.
+        mozWaitForElementToExist(app.collectionViews.cells["Copy"], timeout: TIMEOUT_LONG)
+        if #available(iOS 26, *) {
+            let viewMore = app.scrollViews.cells["View More"]
+            if viewMore.exists {
+                viewMore.waitAndTap(timeout: 10)
+            }
         }
+        mozWaitForElementToNotExist(app.collectionViews.cells[option])
+        mozWaitForElementToNotExist(app.buttons[option])
     }
 }

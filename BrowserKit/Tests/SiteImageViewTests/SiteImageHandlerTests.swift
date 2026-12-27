@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Common
+import Network
 import XCTest
 @testable import SiteImageView
 
@@ -19,6 +21,7 @@ final class SiteImageHandlerTests: XCTestCase {
     override func tearDown() async throws {
         self.urlHandler = nil
         self.imageHandler = nil
+        VPNProxySessionProvider.shared.update([])
         try await super.tearDown()
     }
 
@@ -108,6 +111,35 @@ final class SiteImageHandlerTests: XCTestCase {
         XCTAssertEqual(imageHandler.fetchFaviconCalledCount, 1, "fetchFavicon should be called once as fallback")
     }
 
+    func testGetImage_heroImage_noHeroImage_fallsBackWithFaviconModel() async {
+        let siteURL = URL(string: "https://www.mozilla.com/some/page")!
+        let subject = createSubject(urlHandler: urlHandler, imageHandler: imageHandler)
+        let model = SiteImageModel(id: UUID(),
+                                   imageType: .heroImage,
+                                   siteURL: siteURL)
+
+        _ = await subject.getImage(model: model)
+
+        let faviconModel = imageHandler.fetchFaviconImageModel
+        XCTAssertEqual(faviconModel?.imageType, .favicon, "Fallback must not be cached as a hero image")
+        XCTAssertEqual(faviconModel?.cacheKey, SiteImageModel.generateCacheKey(siteURL: siteURL, type: .favicon))
+        XCTAssertEqual(faviconModel?.id, model.id)
+    }
+
+    func testGetImage_heroImage_vpnProxyActive_fetchesHeroImage() async throws {
+        VPNProxySessionProvider.shared.update([makeProxyConfiguration()])
+        imageHandler.heroImage = UIImage()
+        let subject = createSubject(urlHandler: urlHandler, imageHandler: imageHandler)
+        let model = SiteImageModel(id: UUID(),
+                                   imageType: .heroImage,
+                                   siteURL: URL(string: "https://www.mozilla.com")!)
+
+        _ = await subject.getImage(model: model)
+
+        XCTAssertEqual(imageHandler.fetchHeroImageCalled, 1, "fetchHeroImage should be called while proxied")
+        XCTAssertEqual(imageHandler.fetchFaviconCalledCount, 0, "fetchFavicon should not be called")
+    }
+
     // Test cache
     func testCacheFavicon() {
         let subject = createSubject(urlHandler: urlHandler, imageHandler: imageHandler)
@@ -193,6 +225,13 @@ final class SiteImageHandlerTests: XCTestCase {
         trackForMemoryLeaks(subject, file: file, line: line)
         return subject
     }
+
+    private func makeProxyConfiguration() -> ProxyConfiguration {
+        let hop = ProxyConfiguration.RelayHop(
+            http2RelayEndpoint: .url(URL(string: "https://proxy.example.invalid/")!)
+        )
+        return ProxyConfiguration(relayHops: [hop])
+    }
 }
 
 // MARK: - MockFaviconURLHandler
@@ -235,12 +274,22 @@ private final class MockImageHandler: ImageHandler, @unchecked Sendable {
     var faviconImage = UIImage()
     var heroImage: UIImage?
     var fetchFaviconCalledCount = 0
+    var fetchFaviconImageModel: SiteImageModel?
     var fetchHeroImageCalled = 0
     var clearCacheCalledCount = 0
 
+    var memoryFaviconImage: UIImage?
+    var fetchFaviconFromMemoryCalledCount = 0
+
     func fetchFavicon(imageModel: SiteImageModel) async -> UIImage {
         fetchFaviconCalledCount += 1
+        fetchFaviconImageModel = imageModel
         return faviconImage
+    }
+
+    func fetchFaviconFromMemory(imageModel: SiteImageModel) -> UIImage? {
+        fetchFaviconFromMemoryCalledCount += 1
+        return memoryFaviconImage
     }
 
     func fetchHeroImage(imageModel: SiteImageModel) async throws -> UIImage {

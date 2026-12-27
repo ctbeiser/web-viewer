@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import AppAttestKit
 import Foundation
 import Shared
 import Common
@@ -42,11 +43,11 @@ public struct MLPAAppAttestServer: AppAttestRemoteServerProtocol {
         ]
 
         guard let url = components?.url else {
-            throw AppAttestServiceError.invalidKeyID
+            throw AppAttestServiceError.invalidURL(description: "challengeURL")
         }
 
         let (data, response) = try await urlSession.data(from: url)
-        try Self.validate(response: response, data: data)
+        try AppAttestServiceError.validate(response: response, data: data)
         return try JSONDecoder().decode(ChallengeResponse.self, from: data).challenge
     }
 
@@ -81,14 +82,6 @@ public struct MLPAAppAttestServer: AppAttestRemoteServerProtocol {
         /// request.setValue("true", forHTTPHeaderField: "use-qa-certificates")
 
         let (data, response) = try await urlSession.data(from: request)
-        try Self.validate(response: response, data: data)
-    }
-
-    private static func validate(response: URLResponse, data: Data) throws {
-        guard let http = response as? HTTPURLResponse else { return }
-        guard (200..<300).contains(http.statusCode) else {
-            let message = String(data: data, encoding: .utf8) ?? "Unknown server error"
-            throw AppAttestServiceError.serverError(description: "\(http.statusCode): \(message)")
-        }
+        try AppAttestServiceError.validate(response: response, data: data)
     }
 }

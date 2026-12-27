@@ -12,7 +12,7 @@ final class TermsOfUseViewController: UIViewController,
                                       UITextViewDelegate,
                                       StoreSubscriber,
                                       PreventsDismissal {
-    private struct UX {
+    private enum UX {
         static let cornerRadius: CGFloat = 20
         static let stackSpacing: CGFloat = 16
         static let stackSidePadding: CGFloat = 24
@@ -133,6 +133,10 @@ final class TermsOfUseViewController: UIViewController,
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [UITraitHorizontalSizeClass.self, UITraitPreferredContentSizeCategory.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         UIAccessibility.post(notification: .announcement, argument:
                             TermsOfUseStrings.termsOfUseHasOpenedNotification)
         titleLabel.text = strings.titleText
@@ -159,10 +163,11 @@ final class TermsOfUseViewController: UIViewController,
                                      actionType: ComponentActionType.addComponent,
                                      component: .termsOfUse)
         store.dispatch(action)
+        let uuid = windowUUID
         store.subscribe(self) {
             $0.select { appState in
-                appState.componentState(TermsOfUseState.self, for: .termsOfUse, window: self.windowUUID)
-                ?? TermsOfUseState(windowUUID: self.windowUUID)
+                appState.componentState(TermsOfUseState.self, for: .termsOfUse, window: uuid)
+                ?? TermsOfUseState(windowUUID: uuid)
             }
         }
     }
@@ -175,13 +180,12 @@ final class TermsOfUseViewController: UIViewController,
         // Note: actual `store.unsubscribe()` is not strictly needed; Redux uses weak subscribers
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        if previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass {
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
+        if previousTraitCollection.horizontalSizeClass != traitCollection.horizontalSizeClass {
             setupConstraints()
             view.layoutIfNeeded()
         }
-        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+        if previousTraitCollection.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             configureTextViewScrolling()
             descriptionTextView.attributedText = makeAttributedDescription()
             view.setNeedsLayout()
@@ -253,10 +257,13 @@ final class TermsOfUseViewController: UIViewController,
             grabberView.widthAnchor.constraint(equalToConstant: UX.grabberWidth),
             grabberHeight,
 
-            stackView.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor, constant: UX.stackSidePadding),
-            stackView.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor, constant: -UX.stackSidePadding),
+            stackView.leadingAnchor.constraint(equalTo: sheetContainer.safeAreaLayoutGuide.leadingAnchor,
+                                               constant: UX.stackSidePadding),
+            stackView.trailingAnchor.constraint(equalTo: sheetContainer.safeAreaLayoutGuide.trailingAnchor,
+                                                constant: -UX.stackSidePadding),
             stackView.topAnchor.constraint(equalTo: grabberView.bottomAnchor, constant: UX.stackSpacing),
-            stackView.bottomAnchor.constraint(equalTo: sheetContainer.bottomAnchor, constant: -UX.stackSidePadding)
+            stackView.bottomAnchor.constraint(equalTo: sheetContainer.safeAreaLayoutGuide.bottomAnchor,
+                                              constant: -UX.stackSidePadding)
         ])
     }
 
@@ -379,15 +386,21 @@ final class TermsOfUseViewController: UIViewController,
 
     // MARK: TextView Delegate
 
-    func textView(_ textView: UITextView,
-                  shouldInteractWith url: URL,
-                  in characterRange: NSRange,
-                  interaction: UITextItemInteraction) -> Bool {
-        guard interaction == .invokeDefaultAction else { return true }
+    func textView(
+        _ textView: UITextView,
+        primaryActionFor textItem: UITextItem,
+        defaultAction: UIAction
+    ) -> UIAction? {
+        guard case let .link(url) = textItem.content else { return defaultAction }
+        return UIAction { [weak self] _ in
+            self?.handleLinkTap(url: url)
+        }
+    }
+
+    func handleLinkTap(url: URL) {
         if let linkType = TermsOfUseLinkType.linkType(for: url) {
             store.dispatch(TermsOfUseAction(windowUUID: windowUUID, actionType: linkType.actionType))
         }
         coordinator?.showTermsLink(url: url)
-        return false
     }
 }

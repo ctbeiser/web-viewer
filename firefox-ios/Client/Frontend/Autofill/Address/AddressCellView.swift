@@ -23,6 +23,8 @@ struct AddressCellView: View {
     // MARK: - Properties
 
     let windowUUID: WindowUUID
+    var shouldUsePrivateOverride = false
+    var shouldBeInPrivateTheme = false
     @Environment(\.themeManager)
     var themeManager
 
@@ -75,7 +77,7 @@ struct AddressCellView: View {
         }
         .contentShape(Rectangle())
         // This animation mimics List row selection behavior to animate the entire cell (notably in landscape mode).
-        .onChange(of: isPressing) { pressing in
+        .onChange(of: isPressing) { _, pressing in
             if pressing {
                 isHighlighted = true
             } else {
@@ -100,11 +102,15 @@ struct AddressCellView: View {
         )
         .listRowSeparator(.hidden)
         .onAppear {
-            applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+            applyTheme(theme: themeManager.resolveTheme(for: windowUUID,
+                                                        shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                                        shouldBeInPrivateTheme: shouldBeInPrivateTheme))
         }
         .onReceive(NotificationCenter.default.publisher(for: .ThemeDidChange)) { notification in
             guard let uuid = notification.windowUUID, uuid == windowUUID else { return }
-            applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+            applyTheme(theme: themeManager.resolveTheme(for: windowUUID,
+                                                        shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                                        shouldBeInPrivateTheme: shouldBeInPrivateTheme))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             isLandscape = UIDevice.current.orientation.isLandscape
@@ -125,7 +131,7 @@ struct AddressCellView: View {
         textColor = Color(color.textPrimary)
         customLightGray = Color(color.textSecondary)
         iconPrimary = Color(color.iconPrimary)
-        backgroundColor = Color(color.layer2)
+        backgroundColor = Color(theme.isNova ? color.layerSurfaceMedium : color.layer2)
         highlightColor = Color(color.layer5Hover)
     }
 }

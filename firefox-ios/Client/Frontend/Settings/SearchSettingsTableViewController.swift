@@ -18,7 +18,7 @@ protocol SearchEnginePickerDelegate: AnyObject {
 final class SearchSettingsTableViewController: ThemedTableViewController,
                                                FeatureFlaggable,
                                                UserFeaturePreferenceProvider {
-    private struct UX {
+    private enum UX {
         static let imageViewCornerRadius: CGFloat = 4
         static let textLabelMinimumScaleFactor: CGFloat = 0.5
         static let textLabelLinesLimit = 0
@@ -29,6 +29,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         case defaultEngine
         case alternateEngines
         case preSearch
+        case googleLens
         case searchEnginesSuggestions
         case firefoxSuggestSettings
 
@@ -43,6 +44,8 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
                 // to introduce a new term such as pre-search for users.
                 // There should be some rework of the search settings in the future
                 // so that cross-platform we're more in sync.
+                return ""
+            case .googleLens:
                 return ""
             case .searchEnginesSuggestions:
                 return .Settings.Search.EnginesSuggestionsTitle
@@ -74,6 +77,15 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
 
     var isRecentSearchesEnabled: Bool {
         return featureFlagsProvider.isEnabled(.recentSearches)
+    }
+
+    private var shouldShowGoogleLensSetting: Bool {
+        guard featureFlagsProvider.isEnabled(.googleLens),
+              let defaultEngine = model.defaultEngine,
+              !defaultEngine.isCustomEngine
+        else { return false }
+
+        return defaultEngine.isGoogleEngine
     }
 
     private var isFirefoxSuggestFeatureEnabled: Bool {
@@ -126,21 +138,25 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         return defaultEngine.isCustomEngine ? customEngineCount > 1 : customEngineCount > 0
     }
 
-    private var currentTheme: Theme {
-        return themeManager.getCurrentTheme(for: windowUUID)
-    }
+    /// Keep the private theme override just for Settings, since this is also presented from the
+    /// address bar's "manage search engines" action.
+    private let _shouldUsePrivateOverride: Bool
+    override var shouldUsePrivateOverride: Bool { return _shouldUsePrivateOverride }
+    override var shouldBeInPrivateTheme: Bool { return false }
 
     init(profile: Profile,
          searchEnginesManager: SearchEnginesManager = AppContainer.shared.resolve(),
          featureFlagsProvider: FeatureFlagProviding = AppContainer.shared.resolve(),
          userPreferences: UserFeaturePreferring = AppContainer.shared.resolve(),
          windowUUID: WindowUUID,
-         logger: Logger = DefaultLogger.shared) {
+         logger: Logger = DefaultLogger.shared,
+         shouldUsePrivateOverride: Bool = true) {
         self.profile = profile
         self.logger = logger
         self.featureFlagsProvider = featureFlagsProvider
         self.userPreferences = userPreferences
         model = searchEnginesManager
+        self._shouldUsePrivateOverride = shouldUsePrivateOverride
 
         super.init(windowUUID: windowUUID)
     }
@@ -174,7 +190,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
                 action: #selector(self.dismissAnimated)
             )
             if #available(iOS 26.0, *) {
-                let textColor = currentTheme.colors.textPrimary
+                let textColor = currentTheme().colors.textPrimary
                 self.navigationItem.leftBarButtonItem?.tintColor = textColor
             }
         }
@@ -206,9 +222,10 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
             withIdentifier: ThemedSubtitleTableViewCell.cellIdentifier,
             for: indexPath
         ) as? ThemedSubtitleTableViewCell else {
-            logger.log("Failed to dequeue ThemedSubtitleTableViewCell at indexPath: \(indexPath)",
+            logger.log("Failed to dequeue ThemedSubtitleTableViewCell",
                        level: .fatal,
-                       category: .lifecycle)
+                       category: .lifecycle,
+                       extra: ["indexPath": "\(indexPath)"])
             return UITableViewCell()
         }
 
@@ -230,6 +247,9 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
             case .recentSearches:
                 configureCellForRecentSearchesAction(cell: cell)
             }
+
+        case .googleLens:
+            configureCellForGoogleLensAction(cell: cell)
 
         case .searchEnginesSuggestions:
             switch indexPath.item {
@@ -296,7 +316,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         cell.imageView?.image = engine.image.createScaled(IconSize)
         cell.imageView?.layer.cornerRadius = UX.imageViewCornerRadius
         cell.imageView?.layer.masksToBounds = true
-        cell.applyTheme(theme: currentTheme)
+        cell.applyTheme(theme: currentTheme())
     }
 
     private func configureCellForAlternateEnginesAction(cell: ThemedSubtitleTableViewCell, indexPath: IndexPath) {
@@ -307,7 +327,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
             cell.showsReorderControl = true
 
             let toggle = ThemedSwitch()
-            toggle.applyTheme(theme: currentTheme)
+            toggle.applyTheme(theme: currentTheme())
             // This is an easy way to get from the toggle control to the corresponding index.
             toggle.tag = index
             toggle.addTarget(self, action: #selector(didToggleEngine), for: .valueChanged)
@@ -322,14 +342,37 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
             cell.imageView?.layer.cornerRadius = UX.imageViewCornerRadius
             cell.imageView?.layer.masksToBounds = true
             cell.selectionStyle = .none
-            cell.applyTheme(theme: currentTheme)
+            cell.applyTheme(theme: currentTheme())
         } else {
             cell.editingAccessoryType = .disclosureIndicator
             cell.accessibilityLabel = .SettingsAddCustomEngineTitle
             cell.accessibilityIdentifier = AccessibilityIdentifiers.Settings.Search.customEngineViewButton
             cell.textLabel?.text = .SettingsAddCustomEngine
-            cell.applyTheme(theme: currentTheme)
+            cell.applyTheme(theme: currentTheme())
         }
+    }
+
+    private func configureCellForGoogleLensAction(cell: ThemedSubtitleTableViewCell) {
+        // Backed by the `.googleLens` feature-flag user preference (defaults to on while the feature is enabled).
+        let setting = BoolSetting(
+            with: .googleLens,
+            titleText: NSAttributedString(
+                string: .Settings.Search.GoogleLens.Title,
+                attributes: [NSAttributedString.Key.foregroundColor: currentTheme().colors.textPrimary]
+            ),
+            statusText: NSAttributedString(
+                string: .Settings.Search.GoogleLens.Description,
+                attributes: [NSAttributedString.Key.foregroundColor: currentTheme().colors.textSecondary]
+            )
+        )
+        setting.onConfigureCell(cell, theme: currentTheme())
+        setting.control.switchView.addTarget(
+            self,
+            action: #selector(didToggleGoogleLens),
+            for: .valueChanged
+        )
+        cell.editingAccessoryView = setting.control
+        cell.selectionStyle = .none
     }
 
     private func configureCellForDefaultSuggestionsAction(cell: ThemedSubtitleTableViewCell) {
@@ -473,7 +516,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         cell.imageView?.layer.cornerRadius = UX.imageViewCornerRadius
         cell.imageView?.layer.masksToBounds = true
         cell.selectionStyle = .none
-        cell.applyTheme(theme: currentTheme)
+        cell.applyTheme(theme: currentTheme())
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int {
@@ -485,6 +528,10 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         ]
         if isTrendingSearchesEnabled || isRecentSearchesEnabled {
             sectionsToDisplay.insert(.preSearch, at: 2)
+        }
+        if shouldShowGoogleLensSetting,
+           let alternateEnginesIndex = sectionsToDisplay.firstIndex(of: .alternateEngines) {
+            sectionsToDisplay.insert(.googleLens, at: alternateEnginesIndex)
         }
         return sectionsToDisplay.count
     }
@@ -500,6 +547,8 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
             return model.orderedEngines.count
         case .preSearch:
             return visiblePreSearchItems.count
+        case .googleLens:
+            return 1
         case .searchEnginesSuggestions:
             return SearchSuggestItem.allCases.count
         case .firefoxSuggestSettings:
@@ -513,7 +562,10 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         switch section {
         case .defaultEngine:
             guard indexPath.item == 0 else { return nil }
-            let searchEnginePicker = SearchEnginePicker(windowUUID: windowUUID)
+            let searchEnginePicker = SearchEnginePicker(
+                windowUUID: windowUUID,
+                shouldUsePrivateOverride: shouldUsePrivateOverride
+            )
             // Order alphabetically, so that picker is always consistently ordered.
             // Every engine is a valid choice for the default engine, even the current default engine.
             searchEnginePicker.engines = model.orderedEngines.sorted { e, f in e.shortName < f.shortName }
@@ -523,14 +575,21 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         case .alternateEngines:
             let isLastItem = indexPath.item + 1 == model.orderedEngines.count
             guard isLastItem else { return nil }
-            let customSearchEngineForm = CustomSearchViewController(windowUUID: windowUUID)
+            let customSearchEngineForm = CustomSearchViewController(
+                windowUUID: windowUUID,
+                shouldUsePrivateOverride: shouldUsePrivateOverride
+            )
             customSearchEngineForm.profile = self.profile
             navigationController?.pushViewController(customSearchEngineForm, animated: true)
-        case .searchEnginesSuggestions, .preSearch:
+        case .searchEnginesSuggestions, .preSearch, .googleLens:
             return nil
         case .firefoxSuggestSettings:
             guard indexPath.item == FirefoxSuggestItem.suggestionLearnMore.rawValue else { return nil }
-            let viewController = SettingsContentViewController(windowUUID: windowUUID)
+            let viewController = SettingsContentViewController(
+                windowUUID: windowUUID,
+                shouldUsePrivateOverride: shouldUsePrivateOverride,
+                shouldBeInPrivateTheme: false
+            )
             viewController.url = SupportUtils.URLForTopic("search-suggestions-firefox")
             navigationController?.pushViewController(viewController, animated: true)
         }
@@ -539,7 +598,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
 
     private func showPlainToast() {
         let viewModel = PlainToastViewModel(labelText: .ThirdPartySearchEngineAdded)
-        let toast = PlainToast(viewModel: viewModel, theme: currentTheme)
+        let toast = PlainToast(viewModel: viewModel, theme: currentTheme())
         toast.showToast(viewController: self,
                         delay: Toast.UX.toastDelayBefore,
                         duration: Toast.UX.toastDismissAfter) { toast in
@@ -560,7 +619,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
     ) -> UITableViewCell.EditingStyle {
         let section = Section(rawValue: sectionsToDisplay[indexPath.section].rawValue) ?? .defaultEngine
         switch section {
-        case .defaultEngine, .preSearch, .searchEnginesSuggestions, .firefoxSuggestSettings:
+        case .defaultEngine, .preSearch, .googleLens, .searchEnginesSuggestions, .firefoxSuggestSettings:
             return UITableViewCell.EditingStyle.none
         case .alternateEngines:
             let isLastItem = indexPath.item + 1 == model.orderedEngines.count
@@ -597,7 +656,8 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
     }
 
     override func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
-        return 0
+        let section = Section(rawValue: sectionsToDisplay[section].rawValue) ?? .defaultEngine
+        return section == .googleLens ? UITableView.automaticDimension : 0
     }
 
     override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -611,10 +671,23 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         return headerView
     }
 
+    override func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        let sectionType = Section(rawValue: sectionsToDisplay[section].rawValue) ?? .defaultEngine
+        guard sectionType == .googleLens,
+              let footerView = super.tableView(
+                tableView,
+                viewForFooterInSection: section
+              ) as? ThemedTableSectionHeaderFooterView else { return nil }
+        footerView.titleLabel.text = .Settings.Search.GoogleLens.Footnote
+        footerView.titleAlignment = .top
+
+        return footerView
+    }
+
     override func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool {
         let section = Section(rawValue: sectionsToDisplay[indexPath.section].rawValue) ?? .defaultEngine
         switch section {
-        case .defaultEngine, .preSearch, .searchEnginesSuggestions, .firefoxSuggestSettings:
+        case .defaultEngine, .preSearch, .googleLens, .searchEnginesSuggestions, .firefoxSuggestSettings:
             return false
         case .alternateEngines:
             let isLastItem = indexPath.item + 1 == model.orderedEngines.count
@@ -642,7 +715,10 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         toProposedIndexPath proposedDestinationIndexPath: IndexPath
     ) -> IndexPath {
         // Make drag or drop available only for alternateEngines section
-        guard proposedDestinationIndexPath.section == Section.alternateEngines.rawValue else {
+        let proposedDestinationSection = Section(
+            rawValue: sectionsToDisplay[proposedDestinationIndexPath.section].rawValue
+        ) ?? .defaultEngine
+        guard proposedDestinationSection == .alternateEngines else {
             return sourceIndexPath
         }
 
@@ -664,8 +740,8 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
             let index = indexPath.item + 1
             let engine = model.orderedEngines[index]
 
-            model.deleteCustomEngine(engine) {
-                ensureMainThread { [weak self] in
+            model.deleteCustomEngine(engine) { [weak self] in
+                ensureMainThread {
                     self?.tableView.deleteRows(at: [indexPath], with: .right)
 
                     // Change navigationItem's right button item title to Edit and disable the edit button
@@ -687,7 +763,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
         showDeletion = editing
         UIView.performWithoutAnimation {
             self.navigationItem.rightBarButtonItem?.title = editing ? .SettingsSearchDoneButton : .SettingsSearchEditButton
-            let theme = currentTheme
+            let theme = currentTheme()
             let textColor = editing ? theme.colors.textAccent : theme.colors.textPrimary
             self.navigationItem.rightBarButtonItem?.tintColor = textColor
         }
@@ -708,13 +784,13 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
     ) {
         let setting = BoolSetting(
             prefs: profile.prefs,
-            theme: currentTheme,
+            theme: currentTheme(),
             prefKey: prefKey,
             defaultValue: defaultValue,
             titleText: titleText,
             statusText: statusText
         )
-        setting.onConfigureCell(cell, theme: currentTheme)
+        setting.onConfigureCell(cell, theme: currentTheme())
         setting.control.switchView.addTarget(
             self,
             action: selector,
@@ -773,7 +849,7 @@ final class SearchSettingsTableViewController: ThemedTableViewController,
     // MARK: - Theming System
     override func applyTheme() {
         super.applyTheme()
-        tableView.separatorColor = currentTheme.colors.borderPrimary
+        tableView.separatorColor = currentTheme().colors.borderPrimary
     }
 }
 
@@ -793,6 +869,12 @@ extension SearchSettingsTableViewController {
     func didToggleSearchSuggestions(_ toggle: ThemedSwitch) {
         // Setting the value in settings dismisses any opt-in.
         model.shouldShowSearchSuggestions = toggle.isOn
+    }
+
+    @objc
+    func didToggleGoogleLens(_ toggle: ThemedSwitch) {
+        userPreferences.setPreferenceFor(.googleLens, to: toggle.isOn)
+        store.dispatch(SearchSettingsModernAction.googleLensSettingDidChange, forWindowUUID: windowUUID)
     }
 
     @objc

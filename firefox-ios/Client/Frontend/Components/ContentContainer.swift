@@ -51,15 +51,14 @@ class ContentContainer: UIView {
     /// - Returns: True when we can add the view controller to the container
     func canAdd(content: ContentContainable) -> Bool {
         switch type {
-        case .nativeErrorPage:
-            return !(content is NativeErrorPageViewController)
         case .homepage:
             return !(content is HomepageViewController)
         case .privateHomepage:
             return !(content is PrivateHomepageViewController)
         case .webview:
             return !(content is WebviewViewController)
-        case .none:
+        case .nativeErrorPage, .none:
+            // A new error page replaces the current one, the coordinator skips duplicates
             return true
         }
     }
@@ -79,6 +78,17 @@ class ContentContainer: UIView {
     func update(content: ContentContainable) {
         removePreviousContent()
         saveContentType(content: content)
+    }
+
+    /// Removes the current content view controller (including the webview) and drops the reference to it.
+    /// Used when an iPad window is closing so the container doesn't keep its content, and everything the
+    /// content references, alive after the BrowserViewController is gone.
+    func removeContent() {
+        contentController?.willMove(toParent: nil)
+        contentController?.view.removeFromSuperview()
+        contentController?.removeFromParent()
+        contentController = nil
+        type = nil
     }
 
     // MARK: - Private

@@ -6,7 +6,7 @@ import Common
 import UIKit
 
 public final class MenuMainView: UIView, ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let headerTopMargin: CGFloat = 24
         static let headerTopMarginWithButton: CGFloat = 8
     }
@@ -37,9 +37,31 @@ public final class MenuMainView: UIView, ThemeApplicable {
     private var menuData: [MenuSection] = []
 
     // MARK: - UI Setup
+    override public init(frame: CGRect) {
+        super.init(frame: frame)
+        let traits: [UITrait] = [UITraitPreferredContentSizeCategory.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
     override public func layoutSubviews() {
         super.layoutSubviews()
         updateMenuHeight(for: menuData)
+    }
+
+    func handleTraitChange(previousTraitCollection: UITraitCollection) {
+        // The horizontal tabs are laid out differently at accessibility text sizes,
+        // so the menu is reloaded and resized when the text size changes.
+        guard previousTraitCollection.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+        else { return }
+        tableView.reloadTableView(with: menuData, isBannerVisible: isBannerVisible)
+        setNeedsLayout()
+        layoutIfNeeded()
     }
 
     private func setupView(with data: [MenuSection], isHeaderBanner: Bool = true) {
@@ -99,6 +121,7 @@ public final class MenuMainView: UIView, ThemeApplicable {
                                               siteProtectionHeaderIdentifier: String,
                                               headerBannerCloseButtonA11yIdentifier: String,
                                               headerBannerCloseButtonA11yLabel: String) {
+        tableView.setupAccessibilityIdentifiers(menuA11yId: menuA11yId, menuA11yLabel: menuA11yLabel)
         headerBanner.setupAccessibility(closeButtonA11yLabel: headerBannerCloseButtonA11yLabel,
                                         closeButtonA11yId: headerBannerCloseButtonA11yIdentifier)
         siteProtectionHeader.setupAccessibility(closeButtonA11yLabel: closeButtonA11yLabel,
@@ -130,9 +153,12 @@ public final class MenuMainView: UIView, ThemeApplicable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             UIAccessibility.post(notification: .announcement, argument: expandedHint)
 
-            guard let section = self?.menuData.first,
+            // The index is an index into the section options, so it has to be resolved against the
+            // table rows. Indexing `visibleCells` with it traps whenever fewer cells fit on screen.
+            guard let self,
+               let section = menuData.first,
                let optionalElementIndex = section.options.firstIndex(where: { $0.isOptional }),
-               let firstCell = self?.tableView.tableView.visibleCells[optionalElementIndex]
+               let firstCell = tableView.tableView.cellForRow(at: IndexPath(row: optionalElementIndex, section: 0))
             else { return }
 
             UIAccessibility.post(notification: .layoutChanged, argument: firstCell)
@@ -193,11 +219,6 @@ public final class MenuMainView: UIView, ThemeApplicable {
     }
 
     // MARK: - Callbacks
-    @objc
-    private func closeTapped() {
-        closeButtonCallback?()
-    }
-
     @objc
     private func bannerButtonTapped() {
         bannerButtonCallback?()

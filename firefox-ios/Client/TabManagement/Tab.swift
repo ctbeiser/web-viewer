@@ -4,12 +4,13 @@
 
 import Common
 import Foundation
-import Storage
 import Shared
 import SiteImageView
 import WebKit
 import WebEngine
 import TabDataStore
+
+import struct Storage.PageMetadata
 
 #if DEBUG
 private var debugTabCount = 0
@@ -66,12 +67,6 @@ protocol LegacyTabDelegate: AnyObject {
     func tab(_ tab: Tab, willDeleteWebView webView: WKWebView)
 }
 
-struct TabState {
-    var isPrivate = false
-    var url: URL?
-    var title: String?
-}
-
 enum TabUrlType: String {
     case regular
     case search
@@ -82,6 +77,7 @@ enum TabUrlType: String {
 }
 
 typealias TabUUID = String
+typealias TabGroupID = UUID
 
 @MainActor
 class Tab: NSObject,
@@ -91,6 +87,8 @@ class Tab: NSObject,
            ContentBlockerTab,
            TabWebViewDelegate,
            UIGestureRecognizerDelegate {
+    var groupID: TabGroupID?
+
     private var _isPrivate = false
     private(set) var isPrivate: Bool {
         get {
@@ -113,10 +111,6 @@ class Tab: NSObject,
     let windowUUID: WindowUUID
 
     var urlType: TabUrlType = .regular
-
-    var tabState: TabState {
-        return TabState(isPrivate: _isPrivate, url: url, title: displayTitle)
-    }
 
     // PageMetadata is derived from the page content itself, and as such lags behind the
     // rest of the tab.
@@ -357,6 +351,8 @@ class Tab: NSObject,
 
     var mimeType: String?
     var isEditing = false
+    // TODO: [FXIOS-15182] We can remove this HTTP auth credential once the refactors to TemporaryDocument are implemented
+    var httpAuthCredential: (host: String, credential: URLCredential)?
     // When viewing a non-HTML content type in the webview (like a PDF document), this URL will
     // point to a tempfile containing the content so it can be shared to external applications.
     var temporaryDocument: TemporaryDocument?
@@ -382,7 +378,9 @@ class Tab: NSObject,
             UserScriptManager.shared.injectUserScriptsIntoWebView(
                 webView,
                 nightMode: nightMode,
-                noImageMode: noImageMode
+                noImageMode: noImageMode,
+                backgroundAudio: featureFlagsProvider.isEnabled(.backgroundAudio)
+                    && BackgroundAudioHelper.isEnabled(profile.prefs)
             )
         }
     }
@@ -390,7 +388,7 @@ class Tab: NSObject,
     var nightMode: Bool {
         didSet {
             guard nightMode != oldValue else { return }
-            webView?.isOpaque = !nightMode
+            webView?.updateBackgroundForNightMode(nightMode)
             webView?.evaluateJavascriptInCustomContentWorld(
                 NightModeHelper.jsCallbackBuilder(nightMode),
                 in: .world(name: NightModeHelper.name())
@@ -398,7 +396,9 @@ class Tab: NSObject,
             UserScriptManager.shared.injectUserScriptsIntoWebView(
                 webView,
                 nightMode: nightMode,
-                noImageMode: noImageMode
+                noImageMode: noImageMode,
+                backgroundAudio: featureFlagsProvider.isEnabled(.backgroundAudio)
+                    && BackgroundAudioHelper.isEnabled(profile.prefs)
             )
         }
     }
@@ -449,6 +449,13 @@ class Tab: NSObject,
         }
     }
 
+    var isSecure: Bool {
+        if url?.isReaderModeURL == true {
+            return true
+        }
+        return currentWebView()?.hasOnlySecureContent ?? false
+    }
+
     fileprivate(set) var screenshot: UIImage?
 
     // If this tab has been opened from another, its parent will point to the tab from which it was opened
@@ -466,6 +473,7 @@ class Tab: NSObject,
 
     var onWebViewLoadingStateChanged: (@MainActor () -> Void)?
     private var webViewLoadingObserver: NSKeyValueObservation?
+    private var blankLoadDelegate: BlankPageNavigationDelegate?
 
     private var temporaryDocumentsSession: TemporaryDocumentSession = [:]
 
@@ -480,6 +488,7 @@ class Tab: NSObject,
 
     init(profile: Profile,
          isPrivate: Bool = false,
+         groupID: TabGroupID? = nil,
          windowUUID: WindowUUID,
          faviconHelper: SiteImageHandler = DefaultSiteImageHandler.factory(),
          tabCreatedTime: Date = Date(),
@@ -487,6 +496,7 @@ class Tab: NSObject,
          logger: Logger = DefaultLogger.shared,
          documentLogger: DocumentLogger = AppContainer.shared.resolve(),
          dispatchQueue: DispatchQueueInterface = DispatchQueue.global(qos: .background)) {
+        self.groupID = isPrivate ? nil : groupID
         self.nightMode = false
         self.windowUUID = windowUUID
         self.noImageMode = false
@@ -539,16 +549,17 @@ class Tab: NSObject,
             requiredConfiguration.defaultWebpagePreferences = pagePrefs
         }
 
-        let webView = TabWebView(frame: .zero, configuration: requiredConfiguration, windowUUID: windowUUID)
+        let webView = TabWebView(frame: .zero,
+                                 configuration: requiredConfiguration,
+                                 windowUUID: windowUUID,
+                                 certStore: profile.certStore)
         webView.configure(delegate: self, navigationDelegate: navigationDelegate)
         webView.accessibilityLabel = .WebViewAccessibilityLabel
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsLinkPreview = true
 
         // Allow Safari Web Inspector (requires toggle in Settings > Safari > Advanced).
-        if #available(iOS 16.4, *) {
-            webView.isInspectable = true
-        }
+        webView.isInspectable = true
 
         // Turning off masking allows the web content to flow outside of the scrollView's frame
         // which allows the content appear beneath the toolbars in the BrowserViewController
@@ -563,7 +574,9 @@ class Tab: NSObject,
         UserScriptManager.shared.injectUserScriptsIntoWebView(
             webView,
             nightMode: nightMode,
-            noImageMode: noImageMode
+            noImageMode: noImageMode,
+            backgroundAudio: featureFlagsProvider.isEnabled(.backgroundAudio)
+                && BackgroundAudioHelper.isEnabled(profile.prefs)
         )
 
         tabDelegate?.tab(self, didCreateWebView: webView)
@@ -578,13 +591,12 @@ class Tab: NSObject,
     func restore(_ webView: WKWebView, interactionState: Data? = nil) {
         if let url = url {
             if let internalURL = InternalURL(url),
-               internalURL.isAboutHomeURL {
+               internalURL.isAboutHomeURL || url.isReaderModeURL {
                 webView.load(PrivilegedRequest(url: url) as URLRequest)
             } else {
                 webView.load(URLRequest(url: url))
             }
         }
-
         if let interactionState = interactionState {
             webView.interactionState = interactionState
         }
@@ -662,6 +674,33 @@ class Tab: NSObject,
         await close()
     }
 
+    /// Navigates to `about:blank` and waits for the navigation to finish.
+    /// Callers must persist any session data they need first, since this replaces the tab's
+    /// interaction state.
+    ///
+    /// ⚠️⚠️⚠️ Takes over `navigationDelegate` for the duration, so the usual delegate never sees the
+    /// blank navigation and doesn't update the address bar or history for it. That makes this
+    /// only safe on a webview which is about to be discarded.
+    func loadBlankPage() async {
+        guard let webView, let blankURL = URL(string: "about:blank") else { return }
+
+        // The BVC's URL KVO can still overwrite `url` with about:blank (e.g. for internal:// home tabs)
+        let previousURL = url
+        let previousDelegate = webView.navigationDelegate
+        await withCheckedContinuation { continuation in
+            let delegate = BlankPageNavigationDelegate(continuation: continuation)
+            // `navigationDelegate` is weak, so the delegate needs an owner for the duration.
+            blankLoadDelegate = delegate
+            webView.navigationDelegate = delegate
+            // Cancels any provisional load in another web process, which `load` alone does not.
+            webView.stopLoading()
+            delegate.beginAwaiting(webView.load(URLRequest(url: blankURL)))
+        }
+        webView.navigationDelegate = previousDelegate
+        blankLoadDelegate = nil
+        url = previousURL
+    }
+
     func goBack() {
         // if the file was cancelled then return and avoid calling webView.goBack
         // since the previous page is already there
@@ -689,12 +728,13 @@ class Tab: NSObject,
             if let url = request.url,
                let syncedReaderModeURL = url.decodeReaderModeURL,
                let localReaderModeURL = syncedReaderModeURL.encodeReaderModeURL(
-                WebServer.sharedInstance.baseReaderModeURL()
+                ReaderModeSchemeHandler.currentBaseURL
                ) {
                 let readerModeRequest = PrivilegedRequest(url: localReaderModeURL) as URLRequest
                 lastRequest = readerModeRequest
                 return webView.load(readerModeRequest)
             }
+            let request = requestInCurrentAppContainer(request)
             lastRequest = request
             if let url = request.url, url.isFileURL, request.isPrivileged {
                 return webView.loadFileURL(url, allowingReadAccessTo: url)
@@ -704,19 +744,40 @@ class Tab: NSObject,
         return nil
     }
 
+    /// A file URL saved before an app update, like a bookmark to a file in Downloads, still has the old
+    /// app container in its path. When that file is gone but the same file exists in the current container,
+    /// load it from there.
+    private func requestInCurrentAppContainer(_ request: URLRequest) -> URLRequest {
+        let homeDirectory = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        guard let url = request.url,
+              url.isFileURL,
+              !fileManager.fileExists(atPath: url.path),
+              let relocatedURL = AppContainerFileHelper.relocatedURL(for: url, inAppContainer: homeDirectory),
+              fileManager.fileExists(atPath: relocatedURL.path)
+        else { return request }
+
+        var relocatedRequest = request
+        relocatedRequest.url = relocatedURL
+        return relocatedRequest
+    }
+
     func stop() {
         webView?.stopLoading()
         cancelTemporaryDocumentDownload()
+    }
+
+    /// The error code of the error page currently shown, or nil if the tab isn't showing one.
+    var errorPageCode: Int? {
+        return InternalURL(webView?.url)?.errorPageCode
     }
 
     func reload(bypassCache: Bool = false) {
         if cancelTemporaryDocumentDownload() {
             return
         }
-        // If the current page is an error page, and the reload button is tapped, load the original URL
+        // If the current page is an error page, replace it with the original URL so retrying doesn't add entries
         if let url = webView?.url, let internalUrl = InternalURL(url), let page = internalUrl.originalURLFromErrorPage {
-            let request = URLRequest(url: page, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
-            webView?.load(request)
+            webView?.replaceLocation(with: page)
             return
         }
 
@@ -734,18 +795,11 @@ class Tab: NSObject,
         }
 
         if let webView, webView.url != nil {
-            // FXIOS-14783: Experimentation on removing the isAboutHome check
-            // isAboutHome: Do not reload from origin for homepage internal URLs should not be needed anymore
-            let isAboutHome = InternalURL(url)?.isAboutHomeURL ?? false
-            let experimentEnabled = featureFlagsProvider.isEnabled(.needsReloadRefactor)
-
-            if experimentEnabled || !isAboutHome {
-                webView.reloadFromOrigin()
-                logger.log("Reloaded zombified tab from origin",
-                           level: .debug,
-                           category: .tabs)
-                return
-            }
+            webView.reloadFromOrigin()
+            logger.log("Reloaded zombified tab from origin",
+                       level: .debug,
+                       category: .tabs)
+            return
         }
 
         if let webView = self.webView {
@@ -794,17 +848,10 @@ class Tab: NSObject,
         }
     }
 
-    func setFindInPage(isBottomSearchBar: Bool, doesFindInPageBarExist: Bool) {
-        if #available(iOS 16, *) {
-            guard let webView = self.webView,
-                  let findInteraction = webView.findInteraction else { return }
-            isFindInPageMode = findInteraction.isFindNavigatorVisible && isBottomSearchBar
-            // Restore the keyboard dismiss mode to its default behavior (.onDrag) after find-in-page mode ends,
-            // allowing normal keyboard dismissal patterns to resume for regular web browsing interactions.
-            webView.scrollView.keyboardDismissMode = .onDrag
-        } else {
-            isFindInPageMode = doesFindInPageBarExist && isBottomSearchBar
-        }
+    func setFindInPage(isBottomSearchBar: Bool) {
+        guard let webView = self.webView,
+              let findInteraction = webView.findInteraction else { return }
+        isFindInPageMode = findInteraction.isFindNavigatorVisible && isBottomSearchBar
     }
 
     func setScreenshot(_ screenshot: UIImage?) {
@@ -856,12 +903,11 @@ class Tab: NSObject,
     func applyTheme(theme: Theme) {
         UITextField.appearance().keyboardAppearance = theme.type.keyboardAppearence(isPrivate: isPrivate)
         webView?.applyTheme(theme: theme)
-        /// Configures the web view's background to prevent a white flash during initial load in night mode.
-        /// Note: Background colors are only visible when `isOpaque` is false — setting them while it's true has no effect.
+        // Keep the themed backing color for transparent web content in night mode.
         webView?.backgroundColor =  theme.colors.layer1
-        webView?.scrollView.backgroundColor = theme.colors.layer1
-        webView?.isOpaque = !nightMode
-        webView?.underPageBackgroundColor = nightMode ? .black : nil
+        // Let WebKit manage the scroll background as the page and opacity change.
+        webView?.scrollView.backgroundColor = nil
+        webView?.updateBackgroundForNightMode(nightMode)
     }
 
     // MARK: - Static Helpers
@@ -1057,6 +1103,10 @@ class Tab: NSObject,
         return mimeType != MIMEType.PDF
     }
 
+    func tabWebViewShouldShowSelectionMenuItems(_ tabWebView: TabWebView) -> Bool {
+        return mimeType != MIMEType.PDF
+    }
+
     // MARK: - ContentBlockerTab
 
     func currentURL() -> URL? {
@@ -1081,7 +1131,7 @@ class Tab: NSObject,
         class TAB_LEAK_DETECTED: UIButton { }
 
         guard let root = keyWindow.rootViewController else { fatalError() }
-        let uiTestScreen = UIScreen.main.bounds
+        let uiTestScreen = keyWindow.bounds
         let viewFrame = CGRect(x: uiTestScreen.width / 2.0,
                                y: uiTestScreen.height / 2.0,
                                width: 5,

@@ -9,12 +9,6 @@ import UniformTypeIdentifiers
 import Common
 
 class ShareManager: NSObject, FeatureFlaggable {
-    private struct ActivityIdentifiers {
-        static let pocketIconExtension = "com.ideashower.ReadItLaterPro.AddToPocketExtension"
-        static let pocketActionExtension = "com.ideashower.ReadItLaterPro.Action-Extension"
-        static let whatsApp = "net.whatsapp.WhatsApp.ShareExtension"
-    }
-
     // Black list for activities to which we don't want to share
     private static let excludingActivities: [UIActivity.ActivityType] = [
         UIActivity.ActivityType.addToReadingList
@@ -86,7 +80,11 @@ class ShareManager: NSObject, FeatureFlaggable {
 
             // Only show the print activity if the tab's webview is loaded
             if tab.webView != nil {
+                let printInfo = UIPrintInfo(dictionary: nil)
+                printInfo.jobName = tab.displayTitle
+                printInfo.outputType = .general
                 let viewPrintFormatter = tab.webView?.viewPrintFormatter()
+                activityItems.append(printInfo)
                 activityItems.append(
                     TabPrintPageRenderer(
                         tabDisplayTitle: tab.displayTitle,
@@ -97,7 +95,7 @@ class ShareManager: NSObject, FeatureFlaggable {
             }
 
             // Add the webview for an option to add a website to the iOS home screen
-            if #available(iOS 16.4, *), let webView = tab.webView {
+            if let webView = tab.webView {
                 activityItems.append(HomePageActivity(url: webView.url,
                                                       title: webView.title))
             }

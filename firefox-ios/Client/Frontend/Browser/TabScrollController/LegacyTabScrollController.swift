@@ -3,7 +3,6 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import UIKit
-import SnapKit
 import Shared
 import Common
 
@@ -11,9 +10,14 @@ import Common
 protocol LegacyTabScrollProvider: TabScrollHandlerProtocol {
     var tab: Tab? { get set }
     var zoomPageBar: ZoomPageBar? { get set }
-    var headerTopConstraint: ConstraintReference? { get set }
-    var overKeyboardContainerConstraint: ConstraintReference? { get set }
-    var bottomContainerConstraint: ConstraintReference? { get set }
+    var headerTopConstraint: NSLayoutConstraint? { get set }
+    var overKeyboardContainerConstraint: NSLayoutConstraint? { get set }
+    var bottomContainerConstraint: NSLayoutConstraint? { get set }
+
+    /// `true` when the toolbars are collapsed because the user scrolled the page (not when the
+    /// address bar was minimized for the keyboard accessory). Lets the keyboard-dismiss path keep
+    /// the collapsed/pill state instead of forcing the address bar back to fully shown.
+    var isToolbarStateCollapsed: Bool { get }
 
     func configureToolbarViews(overKeyboardContainer: BaseAlphaStackView?,
                                bottomContainer: BaseAlphaStackView?,
@@ -28,7 +32,7 @@ final class LegacyTabScrollController: NSObject,
                                        SearchBarLocationProvider,
                                        LegacyTabScrollProvider,
                                        Notifiable {
-    private struct UX {
+    private enum UX {
         static let abruptScrollEventOffset: CGFloat = 200
         static let toolbarBaseAnimationDuration: CGFloat = 0.2
         static let minimalAddressBarAnimationDuration: CGFloat = 0.4
@@ -40,6 +44,8 @@ final class LegacyTabScrollController: NSObject,
     protocol Delegate: AnyObject {
         @MainActor
         func toolbarDisplayStateDidChange()
+        @MainActor
+        var isKeyboardShowingWithBottomAddressBar: Bool { get }
     }
 
     enum ScrollDirection {
@@ -63,7 +69,6 @@ final class LegacyTabScrollController: NSObject,
             assert(scrollView != nil, "Can't set the scrollView delegate if the webView.scrollView is nil")
             scrollView?.addGestureRecognizer(panGesture)
             scrollView?.delegate = self
-            scrollView?.keyboardDismissMode = .onDrag
             configureRefreshControl()
 
             tab?.onWebViewLoadingStateChanged = { [weak self] in
@@ -81,9 +86,9 @@ final class LegacyTabScrollController: NSObject,
     private weak var bottomContainer: BaseAlphaStackView?
 
     // Toolbar Constraints
-    var headerTopConstraint: ConstraintReference?
-    var overKeyboardContainerConstraint: ConstraintReference?
-    var bottomContainerConstraint: ConstraintReference?
+    var headerTopConstraint: NSLayoutConstraint?
+    var overKeyboardContainerConstraint: NSLayoutConstraint?
+    var bottomContainerConstraint: NSLayoutConstraint?
 
     weak var zoomPageBar: ZoomPageBar?
     private var observedScrollViews = WeakList<UIScrollView>()
@@ -91,7 +96,15 @@ final class LegacyTabScrollController: NSObject,
     private var lastPanTranslation: CGFloat = 0
     private var lastContentOffsetY: CGFloat = 0
     private var scrollDirection: ScrollDirection = .down
-    var toolbarState: ToolbarState = .visible
+    private var toolbarState: ToolbarState = .visible
+
+    var isToolbarStateCollapsed: Bool {
+        return toolbarState == .collapsed
+    }
+
+    var isToolbarFullyExpanded: Bool {
+        return toolbarState == .visible
+    }
 
     private let windowUUID: WindowUUID
     private let logger: Logger
@@ -110,7 +123,7 @@ final class LegacyTabScrollController: NSObject,
     // Top Toolbar offset updates related constraints
     private var headerTopOffset: CGFloat = 0 {
         didSet {
-            headerTopConstraint?.update(offset: headerTopOffset)
+            headerTopConstraint?.constant = headerTopOffset
             headerContainer?.superview?.setNeedsLayout()
         }
     }
@@ -121,6 +134,8 @@ final class LegacyTabScrollController: NSObject,
     /// The minimal address bar is enabled under these circumstances:
     /// - On iPad devices (all orientations).
     /// - On iPhone when the navigation toolbar is visible (portrait mode).
+    /// - When the system status bar is on the side of the screen (e.g. folded iPhone Duo).
+    /// - On an expanded iPhone Duo, where the tab strip below the address bar collapses as well.
     ///
     /// When minimal mode is active, an additional height offset is applied to provide
     /// space for displaying the minimized address bar with the domain/subdomain URL.
@@ -129,13 +144,17 @@ final class LegacyTabScrollController: NSObject,
         // We're using the height instead of `isBottomSearchBar` for edge case when the user rotates the device
         guard headerHeight > 0 else { return 0 }
 
-        let baseOffset = -headerHeight
+        let baseOffset = -(headerHeight - (headerContainer?.scrollCollapsibleHeight ?? 0))
         let isiPad = UIDevice.current.userInterfaceIdiom == .pad
         let isNavToolbarVisible = if let scrollView {
             ToolbarHelper().shouldShowNavigationToolbar(for: scrollView.traitCollection)
         } else { false }
 
-        guard isiPad || isNavToolbarVisible else {
+        // On a folded Duo the status bar sits on the side, so there is no status bar at the top.
+        let hasVerticalSystemBar = scrollView?.traitCollection.hasVerticalSystemBar == true
+        let isDuoExpanded = scrollView?.traitCollection.duoExpanded == true
+
+        guard isiPad || isNavToolbarVisible || hasVerticalSystemBar || isDuoExpanded else {
             return baseOffset
         }
 
@@ -145,14 +164,14 @@ final class LegacyTabScrollController: NSObject,
     // Bottom toolbar offset updates related constraints
     private var overKeyboardContainerOffset: CGFloat = 0 {
         didSet {
-            overKeyboardContainerConstraint?.update(offset: overKeyboardContainerOffset)
+            overKeyboardContainerConstraint?.constant = overKeyboardContainerOffset
             overKeyboardContainer?.superview?.setNeedsLayout()
         }
     }
 
     private var bottomContainerOffset: CGFloat = 0 {
         didSet {
-            bottomContainerConstraint?.update(offset: bottomContainerOffset)
+            bottomContainerConstraint?.constant = bottomContainerOffset
             bottomContainer?.superview?.setNeedsLayout()
         }
     }
@@ -174,24 +193,22 @@ final class LegacyTabScrollController: NSObject,
         // Devices with home indicator (newer iPhones) vs physical home button (older iPhones).
         let hasHomeIndicator = safeAreaInsets?.bottom ?? .zero > 0
         let topInset = safeAreaInsets?.top ?? .zero
-        let containerHeightAdjusted: CGFloat = if #available(iOS 26.0, *) {
+        return if #available(iOS 26.0, *) {
             .zero
         } else {
             hasHomeIndicator ? .zero : containerHeight - topInset
         }
-        return containerHeightAdjusted
     }
 
     private var overKeyboardScrollHeight: CGFloat {
         return calculateOverKeyboardScrollHeight(
             with: UIWindow.keyWindow?.safeAreaInsets,
-            isBottomSearchBar: isBottomSearchBar
+            isBottomSearchBar: isBottomAddressBar
         )
     }
 
     private var bottomContainerScrollHeight: CGFloat {
-        let bottomContainerHeight = bottomContainer?.frame.height ?? 0
-        return bottomContainerHeight
+        return bottomContainer?.frame.height ?? 0
     }
 
     private lazy var panGesture: UIPanGestureRecognizer = {
@@ -212,21 +229,27 @@ final class LegacyTabScrollController: NSObject,
     private var isAnimatingToolbar = false
     private var shouldRespondToScroll = false
 
+    /// The expanded iPhone Duo keeps the address bar at the top regardless of the user's search bar position preference.
+    private var isBottomAddressBar: Bool {
+        return isBottomSearchBar && scrollView?.traitCollection.duoExpanded != true
+    }
+
     var notificationCenter: any NotificationProtocol
     var currentWindowUUID: WindowUUID? {
         return windowUUID
     }
 
-    /// Returns true when the scrollview contentSize height is bigger than device height plus delta
-    /// and voice over is turned off
+    /// Returns true when the scrollview contentSize height is bigger than viewport height plus delta
+    /// and voice over is turned off and, with a bottom address bar, the keyboard is hidden.
     var shouldUpdateUIWhenScrolling: Bool {
         let voiceOverOff = !UIAccessibility.isVoiceOverRunning
-        return hasScrollableContent && voiceOverOff
+        let isKeyboardShowingWithBottomAddressBar = delegate?.isKeyboardShowingWithBottomAddressBar ?? false
+        return hasScrollableContent && voiceOverOff && !isKeyboardShowingWithBottomAddressBar
     }
 
     // If scrollview contentSize is bigger than scrollview height scroll is enabled
     var hasScrollableContent: Bool {
-        return (UIScreen.main.bounds.size.height + 2 * UIConstants.ToolbarHeight) <
+        return (scrollViewHeight + 2 * UIConstants.ToolbarHeight) <
             contentSize.height
     }
 
@@ -422,9 +445,13 @@ final class LegacyTabScrollController: NSObject,
     ) {
         if keyPath == "contentSize" {
             ensureMainThread { [weak self] in
-                guard let self, self.shouldUpdateUIWhenScrolling, self.toolbarsShowing else { return }
+                guard let self else { return }
 
-                self.showToolbars(animated: true)
+                // When the content is no longer scrollable example a page adds an overlay that shrinks the
+                // document, the user can't reveal the toolbars by scrolling, force them visible if collapsed.
+                if !self.hasScrollableContent, self.isToolbarStateCollapsed {
+                    self.showToolbars(animated: false)
+                }
             }
         }
     }
@@ -484,7 +511,7 @@ private extension LegacyTabScrollController {
     // That way we ensure animation has proper timing
     var showDurationRatio: CGFloat {
         var durationRatio: CGFloat
-        if isBottomSearchBar {
+        if isBottomAddressBar {
             durationRatio = UX.minimalAddressBarAnimationDuration
         } else {
             durationRatio = abs(headerTopOffset / headerHeight)
@@ -494,7 +521,7 @@ private extension LegacyTabScrollController {
 
     var hideDurationRation: CGFloat {
         var durationRatio: CGFloat
-        if isBottomSearchBar {
+        if isBottomAddressBar {
             durationRatio = abs((overKeyboardScrollHeight + overKeyboardContainerOffset) / overKeyboardScrollHeight)
         } else {
             durationRatio = abs((headerHeight + headerTopOffset) / headerHeight)
@@ -508,17 +535,6 @@ private extension LegacyTabScrollController {
 
     var isBottomRubberbanding: Bool {
         return contentOffset.y + scrollViewHeight > contentSize.height
-    }
-
-    // Scroll alpha is only for header views since status bar has an overlay
-    // Bottom content doesn't have alpha since it's completely hidden
-    // Besides the zoom bar, to hide the gradient
-    var scrollAlpha: CGFloat {
-        if zoomPageBar != nil,
-           isBottomSearchBar {
-            return 1 - abs(overKeyboardContainerOffset / overKeyboardScrollHeight)
-        }
-        return 1 - abs(headerTopOffset / headerHeight)
     }
 
     @objc
@@ -583,7 +599,7 @@ private extension LegacyTabScrollController {
     /// - `headerTopOffset` compared to `-topScrollHeight`
     /// - Returns: `true` if the toolbar is collapsed checks if isBottomSearchBar, `false`.
     func isToolbarCollapsed() -> Bool {
-        guard !isBottomSearchBar else {
+        guard !isBottomAddressBar else {
             // Checks if bottom containers are fully collapsed based on their offsets
             let bottomContainerCollapsed = bottomContainerOffset == bottomContainerScrollHeight
             let overKeyboardContainerCollapsed = overKeyboardContainerOffset == overKeyboardScrollHeight
@@ -591,9 +607,7 @@ private extension LegacyTabScrollController {
         }
 
         // top container
-        let headerContainerIsCollapsed = headerTopOffset == -headerHeight
-
-        return headerContainerIsCollapsed
+        return headerTopOffset == -headerHeight
     }
 
     func setToolbarState(state: ToolbarState) {
@@ -660,14 +674,10 @@ private extension LegacyTabScrollController {
             self.headerTopOffset = headerOffset
             self.bottomContainerOffset = bottomContainerOffset
 
-            if tab?.isFindInPageMode == false && tab?.url?.isReaderModeURL == false {
-                store.dispatch(
-                    ToolbarAction(
-                        scrollAlpha: Float(alpha),
-                        windowUUID: windowUUID,
-                        actionType: ToolbarActionType.scrollAlphaNeedsUpdate
-                    )
-                )
+            // A tab without a URL yet (new tab still loading) must also sync the minimized state.
+            if tab?.isFindInPageMode == false && tab?.url?.isReaderModeURL != true {
+                let isMinimized = alpha.isZero
+                store.dispatch(ToolbarModernAction.userDidScroll(minimizeAddressBar: isMinimized), forWindowUUID: windowUUID)
             }
 
             overKeyboardContainerOffset = overKeyboardOffset
@@ -678,7 +688,7 @@ private extension LegacyTabScrollController {
             zoomPageBar?.updateAlphaForSubviews(alpha)
             zoomPageBar?.superview?.layoutIfNeeded()
 
-            if isBottomSearchBar && overKeyboardOffset == 0 {
+            if isBottomAddressBar && overKeyboardOffset == 0 {
                 overKeyboardContainer?.updateAlphaForSubviews(alpha)
             }
         }

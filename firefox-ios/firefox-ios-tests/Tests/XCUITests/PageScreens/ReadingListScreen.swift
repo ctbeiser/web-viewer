@@ -32,6 +32,12 @@ final class ReadingListScreen {
         sel.DONE_BUTTON_READING_LIST.element(in: app).waitAndTap()
     }
 
+    /// Enters reader mode on the current page and saves it for later.
+    func addCurrentPageToReadingList() {
+        tapOnReaderView()
+        sel.ADD_TO_READING_LIST_BUTTON.element(in: app).waitAndTap()
+    }
+
     func checkReadingListNumberOfItems(items: Int) {
         BaseTestCase().mozWaitForElementToExist(sel.READING_TABLE.element(in: app))
         let list = sel.READING_TABLE.element(in: app).cells.count
@@ -43,8 +49,7 @@ final class ReadingListScreen {
         let table = sel.READING_TABLE.element(in: app)
         BaseTestCase().mozWaitForElementToExist(table)
 
-        let savedBook = table.cells.staticTexts[selZoom.BOOK_OF_MOZILLA_TEXT.value]
-        return savedBook
+        return table.cells.staticTexts[selZoom.BOOK_OF_MOZILLA_TEXT.value]
     }
 
     func openReaderModeSettings() {
@@ -65,6 +70,18 @@ final class ReadingListScreen {
         removeButton.tap(force: true)
     }
 
+    func tapOpenInNewTabOption() {
+        selectContextMenuOption(sel.OPEN_IN_NEW_TAB_OPTION)
+    }
+
+    func tapRemoveOption() {
+        selectContextMenuOption(sel.REMOVE_OPTION)
+    }
+
+    func tapShareOption() {
+        selectContextMenuOption(sel.SHARE_OPTION)
+    }
+
     // WAITS
     func waitForSavedBook() {
         let bookElement = getSavedBookElement()
@@ -74,8 +91,8 @@ final class ReadingListScreen {
     func waitForReadingListsPanel() {
         BaseTestCase().waitForElementsToExist(
             [sel.EMPTY_READING_LIST_1.element(in: app),
-            sel.EMPTY_READING_LIST_2.element(in: app),
-            sel.EMPTY_READING_LIST_3.element(in: app)]
+             sel.EMPTY_READING_LIST_2.element(in: app),
+             sel.EMPTY_READING_LIST_3.element(in: app)]
         )
     }
     func waitForArticle(_ title: String) {
@@ -111,6 +128,10 @@ final class ReadingListScreen {
         BaseTestCase().mozWaitForElementToExist(readerViewButton)
     }
 
+    func assertReaderButtonDoesNotExist() {
+        BaseTestCase().mozWaitForElementToNotExist(readerViewButton)
+    }
+
     func assertReaderButtonIsSelected() {
         XCTAssertTrue(readerViewButton.isSelected)
     }
@@ -124,5 +145,11 @@ final class ReadingListScreen {
             sel.MARK_AS_UNREAD_BUTTON.element(in: app),
             sel.REMOVE_BUTTON.element(in: app)
         ])
+    }
+
+    private func selectContextMenuOption(_ selector: Selector) {
+        let button = selector.element(in: app)
+        button.waitAndTap()
+        BaseTestCase().mozWaitForElementToNotExist(button)
     }
 }

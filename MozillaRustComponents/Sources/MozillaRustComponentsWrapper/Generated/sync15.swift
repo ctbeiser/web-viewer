@@ -39,6 +39,52 @@ fileprivate extension ForeignBytes {
     init(bufferPointer: UnsafeBufferPointer<UInt8>) {
         self.init(len: Int32(bufferPointer.count), data: bufferPointer.baseAddress)
     }
+
+    init(rawBufferPointer: UnsafeRawBufferPointer) {
+        self.init(
+            len: Int32(rawBufferPointer.count),
+            data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+}
+
+// Converter for `&[u8]` / `[ByRef] bytes` arguments.
+//
+// Conforms to `FfiConverter` so the compiler enforces the full converter
+// method set. Only the scope-bound `lower(_:_body:)` overload is sound —
+// zero-copy byte buffers only flow foreign -> Rust, and only in argument
+// position. The four protocol-witness methods (`lift`, `lower`, `read`,
+// `write`) `fatalError` at runtime if anyone reaches them.
+//
+// The scope-bound `lower` takes a closure because the `ForeignBytes`
+// pointer is only guaranteed valid for the duration of
+// `Data.withUnsafeBytes`. Callers must run the full FFI call inside
+// the closure body.
+fileprivate enum FfiConverterByRefBytes: FfiConverter {
+    typealias SwiftType = Data
+    typealias FfiType = ForeignBytes
+
+    static func lower<R>(_ value: Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeBytes { rawBuf in
+            try body(ForeignBytes(rawBufferPointer: rawBuf))
+        }
+    }
+
+    static func lower(_ value: Data) -> ForeignBytes {
+        fatalError("ByRef bytes cannot use the plain lower: returning ForeignBytes escapes the Data.withUnsafeBytes scope. Use the scope-bound lower(_:_body:) overload instead.")
+    }
+
+    static func lift(_ value: ForeignBytes) throws -> Data {
+        fatalError("ByRef bytes cannot be lifted: zero-copy &[u8] only flows foreign->Rust")
+    }
+
+    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        fatalError("ByRef bytes cannot be read from a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+
+    static func write(_ value: Data, into buf: inout [UInt8]) {
+        fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
 }
 
 // For every type used in the interface, we provide helper methods for conveniently
@@ -419,6 +465,30 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterBool : FfiConverter {
+    typealias FfiType = Int8
+    typealias SwiftType = Bool
+
+    public static func lift(_ value: Int8) throws -> Bool {
+        return value != 0
+    }
+
+    public static func lower(_ value: Bool) -> Int8 {
+        return value ? 1 : 0
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Bool {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Bool, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterString: FfiConverter {
     typealias SwiftType = String
     typealias FfiType = RustBuffer
@@ -431,7 +501,11 @@ fileprivate struct FfiConverterString: FfiConverter {
             return String()
         }
         let bytes = UnsafeBufferPointer<UInt8>(start: value.data!, count: Int(value.len))
-        return String(bytes: bytes, encoding: String.Encoding.utf8)!
+        // Use Swift's native UTF-8 decoder; `String(bytes:encoding:.utf8)` goes
+        // through Foundation's NSString and silently strips a leading U+FEFF BOM.
+        // Invalid UTF-8 substitutes U+FFFD instead of trapping (unreachable
+        // given Rust's `String` invariant).
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     public static func lower(_ value: String) -> RustBuffer {
@@ -447,7 +521,8 @@ fileprivate struct FfiConverterString: FfiConverter {
 
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> String {
         let len: Int32 = try readInt(&buf)
-        return String(bytes: try readBytes(&buf, count: Int(len)), encoding: String.Encoding.utf8)!
+        // See `lift` above for why we avoid Foundation's NSString-backed decoder here.
+        return String(decoding: try readBytes(&buf, count: Int(len)), as: UTF8.self)
     }
 
     public static func write(_ value: String, into buf: inout [UInt8]) {
@@ -457,8 +532,81 @@ fileprivate struct FfiConverterString: FfiConverter {
     }
 }
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+/**
+ * The account-wide engine choices, as recorded in `meta/global`,
+ * so apps using per-device choices can adopt them when desired.
+ */
+public struct AccountEngineChoices: Equatable, Hashable {
+    /**
+     * The engines in `meta/global`'s engines. Only engines this library
+     * supports are included, so apps can declare them as their choices.
+     */
+    public var enabled: [String]
+    /**
+     * The engines in `meta/global`'s declined, which are also limited to the
+     * engines this library supports.
+     */
+    public var declined: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The engines in `meta/global`'s engines. Only engines this library
+         * supports are included, so apps can declare them as their choices.
+         */enabled: [String], 
+        /**
+         * The engines in `meta/global`'s declined, which are also limited to the
+         * engines this library supports.
+         */declined: [String]) {
+        self.enabled = enabled
+        self.declined = declined
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountEngineChoices: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountEngineChoices: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountEngineChoices {
+        return
+            try AccountEngineChoices(
+                enabled: FfiConverterSequenceString.read(from: &buf), 
+                declined: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountEngineChoices, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.enabled, into: &buf)
+        FfiConverterSequenceString.write(value.declined, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountEngineChoices_lift(_ buf: RustBuffer) throws -> AccountEngineChoices {
+    return try FfiConverterTypeAccountEngineChoices.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountEngineChoices_lower(_ value: AccountEngineChoices) -> RustBuffer {
+    return FfiConverterTypeAccountEngineChoices.lower(value)
+}
+
+
 /**
  * Enumeration for the different types of device.
  *
@@ -577,6 +725,143 @@ public func FfiConverterTypeDeviceType_lower(_ value: DeviceType) -> RustBuffer 
     return FfiConverterTypeDeviceType.lower(value)
 }
 
+
+
+/**
+ * How the user's choice of engines to sync is modelled.
+ */
+
+public enum EngineChoicesModel: Equatable, Hashable {
+    
+    /**
+     * The legacy model: engine choices are shared by every device on the
+     * account, via meta/global's declined engines.
+     */
+    case account(
+        /**
+         * Which engine states should be *changed* in the "account global" list (for
+         * example, if the UI was used to change an engine's state since the last
+         * sync).
+         * Normally empty - only used for selection changes, does not reflect current actual choices.
+         */enabledChanges: [String: Bool]
+    )
+    /**
+     * Engine choices are specific to each device. Not yet ready for use
+     * outside of testing.
+     */
+    case device
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EngineChoicesModel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEngineChoicesModel: FfiConverterRustBuffer {
+    typealias SwiftType = EngineChoicesModel
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EngineChoicesModel {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .account(enabledChanges: try FfiConverterDictionaryStringBool.read(from: &buf)
+        )
+        
+        case 2: return .device
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EngineChoicesModel, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .account(enabledChanges):
+            writeInt(&buf, Int32(1))
+            FfiConverterDictionaryStringBool.write(enabledChanges, into: &buf)
+            
+        
+        case .device:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEngineChoicesModel_lift(_ buf: RustBuffer) throws -> EngineChoicesModel {
+    return try FfiConverterTypeEngineChoicesModel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEngineChoicesModel_lower(_ value: EngineChoicesModel) -> RustBuffer {
+    return FfiConverterTypeEngineChoicesModel.lower(value)
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringBool: FfiConverterRustBuffer {
+    public static func write(_ value: [String: Bool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterBool.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: Bool] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: Bool]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterBool.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
 
 private enum InitializationResult {
     case ok

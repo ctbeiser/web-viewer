@@ -13,7 +13,7 @@ import XCTest
 
 @MainActor
 final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility {
-    private var mockStore: MockStoreForMiddleware<AppState>!
+    var mockStore: MockStoreForMiddleware<AppState>!
     private var mockProfile: MockProfile!
     private var mockLogger: MockLogger!
     private var mockWindowManager: MockWindowManager!
@@ -23,7 +23,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
 
     override func setUp() async throws {
         try await super.setUp()
-        mockProfile = MockProfile()
+        mockProfile = makeProfile()
         mockLogger = MockLogger()
         mockTabManager = MockTabManager()
         mockWindowManager = MockWindowManager(
@@ -36,6 +36,9 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             injectedWindowManager: mockWindowManager,
             injectedTabManager: mockTabManager
         )
+        let tab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
+        tab.webView = MockTabWebView(tab: tab)
+        mockTabManager.selectedTab = tab
         setupStore()
     }
 
@@ -51,424 +54,192 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         try await super.tearDown()
     }
 
-    // MARK: - urlDidChangeAction tests
+    // MARK: - urlDidChange tests
 
-    func test_urlDidChangeAction_withoutTranslationConfiguration_doesNotDispatchAction() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        subject.translationsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        XCTAssertNil(mockTranslationsTelemetry.lastTranslationFlowId)
-    }
-
-    func test_urlDidChangeAction_withoutFF_doesNotDispatchAction() throws {
-        setTranslationsFeatureEnabled(enabled: false)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        subject.translationsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        XCTAssertNil(mockTranslationsTelemetry.lastTranslationFlowId)
-    }
-
-    func test_urlDidChangeAction_withoutWebView_doesDispatchAction() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        subject.translationsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        XCTAssertNil(mockTranslationsTelemetry.lastTranslationFlowId)
-    }
-
-    func test_urlDidChangeAction_withTranslationConfiguration_doesDispatchAction() throws {
+    /// FXIOS-15893 regression guard. `urlDidChange` fires before the incoming document is on
+    /// screen, so it must never write translation state — even for a page that would be eligible.
+    func test_urlDidChangeAction_withEligiblePage_doesNotDispatchTranslationState() throws {
         setTranslationsFeatureEnabled(enabled: true)
         let mockTranslationService = MockTranslationsService(
             shouldOfferTranslationResult: .success(true)
         )
         let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
+        let action = makeURLDidChangeAction(
+            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs)
         )
 
-        let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage action to be fired")
-
-        mockStore.dispatchCalled = {
-            expectation.fulfill()
-        }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-
-        let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
-        let actionType = try XCTUnwrap(actionCalled.actionType as? TranslationsActionType)
-
-        XCTAssertEqual(actionCalled.translationConfiguration?.state, .inactive)
-        XCTAssertEqual(actionType, TranslationsActionType.receivedTranslationLanguage)
-        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
-        XCTAssertNil(mockTranslationsTelemetry.lastTranslationFlowId)
-        XCTAssertEqual(mockTranslationsTelemetry.pageLanguageIdentificationFailedCalledCount, 0)
-    }
-
-    func test_urlDidChangeAction_withLanguagePickerEnabled_andEligiblePage_doesDispatchAction() throws {
-        setTranslationsFeatureEnabled(enabled: true, languagePickerEnabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(true)
-        )
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage action to be fired")
+        let expectation = XCTestExpectation(description: "urlDidChange must not dispatch")
+        expectation.isInverted = true
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.modernMiddleware(mockStore.state, action, .XCTestDefaultUUID)
 
-        wait(for: [expectation], timeout: 1.0)
-
-        let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
-        let actionType = try XCTUnwrap(actionCalled.actionType as? TranslationsActionType)
-
-        XCTAssertEqual(actionCalled.translationConfiguration?.state, .inactive)
-        XCTAssertEqual(actionType, TranslationsActionType.receivedTranslationLanguage)
-        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
-    }
-
-    func test_urlDidChangeAction_withError_doesNotDispatchActionAndLogsError() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        enum TestError: Error { case example }
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .failure(TestError.example)
-        )
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage action to be fired")
-        expectation.isInverted = true
-
-        mockStore.dispatchCalled = {
-            expectation.fulfill()
-        }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-
+        wait(for: [expectation], timeout: 0.5)
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        XCTAssertEqual(mockLogger.savedLevel, .warning)
-        XCTAssertEqual(
-            mockLogger.savedMessage,
-            "Unable to detect language from page to determine if eligible for translations."
-        )
-        XCTAssertNil(mockTranslationsTelemetry.lastTranslationFlowId)
-        XCTAssertEqual(mockTranslationsTelemetry.pageLanguageIdentificationFailedCalledCount, 1)
-        XCTAssertNotNil(mockTranslationsTelemetry.lastErrorType)
+        XCTAssertEqual(mockTranslationService.shouldOfferTranslationCallCount, 0)
     }
 
-    func test_urlDidChangeAction_withSamePageLanguage_doesNotDispatchAction() throws {
+    /// The previous implementation relied on an `.active`/`.loading` early return here to avoid
+    /// clobbering a translated page. That guard is gone; nothing is dispatched either way.
+    func test_urlDidChangeAction_withActivePersistedState_doesNotDispatchTranslationState() throws {
         setTranslationsFeatureEnabled(enabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(false)
+        let subject = createSubject(
+            translationsService: MockTranslationsService(shouldOfferTranslationResult: .success(true))
         )
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage action to be fired")
-        expectation.isInverted = true
-
-        mockStore.dispatchCalled = {
-            expectation.fulfill()
-        }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-    }
-
-    func test_urlDidChangeAction_withNotEligiblePage_dispatchesClearAction() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(false)
-        )
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage clear action to be fired")
-        mockStore.dispatchCalled = { expectation.fulfill() }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-
-        let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
-        let actionType = try XCTUnwrap(actionCalled.actionType as? TranslationsActionType)
-
-        XCTAssertNil(actionCalled.translationConfiguration)
-        XCTAssertEqual(actionType, TranslationsActionType.receivedTranslationLanguage)
-        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
-    }
-
-    /// urlDidChange with `.active` skips eligibility re-check.
-    func test_urlDidChangeAction_withActiveState_skipsEligibilityRecheck() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(true)
-        )
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
+        let action = makeURLDidChangeAction(
             translationConfiguration: TranslationConfiguration(
                 prefs: mockProfile.prefs,
                 state: .active,
                 translatedToLanguage: "fr"
-            ),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
+            )
         )
 
-        let expectation = XCTestExpectation(description: "no dispatch should occur for tab-switch round-trip")
+        let expectation = XCTestExpectation(description: "urlDidChange must not dispatch")
         expectation.isInverted = true
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.modernMiddleware(mockStore.state, action, .XCTestDefaultUUID)
 
-        wait(for: [expectation], timeout: 1.0)
+        wait(for: [expectation], timeout: 0.5)
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
     }
 
-    /// urlDidChange with `.loading` skips eligibility re-check.
-    func test_urlDidChangeAction_withLoadingState_skipsEligibilityRecheck() throws {
+    /// Regression guard: a translation still in flight on navigation must not complete onto
+    /// the page being navigated to.
+    func test_urlDidChangeAction_withTranslationInFlight_cancelsIt() throws {
         setTranslationsFeatureEnabled(enabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(true)
-        )
+        let mockTranslationService = MockTranslationsService(gatesFirstResponse: true)
         let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(
-                prefs: mockProfile.prefs,
-                state: .loading
-            ),
+
+        let startAction = TranslationLanguageSelectedAction(
             windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
+            targetLanguage: "de",
+            actionType: TranslationsActionType.didSelectTargetLanguage
         )
 
-        let expectation = XCTestExpectation(description: "no dispatch should occur for in-flight round-trip")
-        expectation.isInverted = true
-        mockStore.dispatchCalled = { expectation.fulfill() }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-    }
-
-    /// urlDidChange with `.inactive` falls through and runs eligibility (restore-flow contract).
-    func test_urlDidChangeAction_withInactiveState_runsEligibility() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(true)
-        )
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(
-                prefs: mockProfile.prefs,
-                state: .inactive
-            ),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        let expectation = XCTestExpectation(description: "receivedTranslationLanguage dispatched")
-        mockStore.dispatchCalled = { expectation.fulfill() }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
+        let startExpectation = XCTestExpectation(description: "didStartTranslatingPage dispatched")
+        mockStore.dispatchCalled = { startExpectation.fulfill() }
+        subject.translationsProvider.legacyMiddleware(mockStore.state, startAction)
+        wait(for: [startExpectation], timeout: 1.0)
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
+
+        let urlDidChangeAction = makeURLDidChangeAction(
+            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs)
+        )
+        subject.translationsProvider.modernMiddleware(mockStore.state, urlDidChangeAction, .XCTestDefaultUUID)
+
+        let noFurtherDispatch = XCTestExpectation(description: "no dispatch once the cancelled task resolves")
+        noFurtherDispatch.isInverted = true
+        mockStore.dispatchCalled = { noFurtherDispatch.fulfill() }
+        mockTranslationService.releaseFirstResponse()
+
+        wait(for: [noFurtherDispatch], timeout: 0.5)
+        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
+    }
+
+    // MARK: - pageDidReportTranslationState tests (translated)
+
+    func test_pageDidReportTranslationState_whenTranslated_dispatchesActiveStateWithLanguages() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let subject = createSubject()
+
+        let expectation = XCTestExpectation(description: "translationCompleted dispatched")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(
+            mockStore.state,
+            pageStateAction(.translated(from: "ja", to: "en"))
+        )
+
+        wait(for: [expectation], timeout: 1.0)
         let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
-        XCTAssertEqual(dispatched.actionType as? TranslationsActionType, .receivedTranslationLanguage)
+        XCTAssertEqual(dispatched.actionType as? TranslationsActionType, .translationCompleted)
+        XCTAssertEqual(dispatched.translationConfiguration?.state, .active)
+        XCTAssertEqual(dispatched.translationConfiguration?.sourceLanguage, "ja")
+        XCTAssertEqual(dispatched.translationConfiguration?.translatedToLanguage, "en")
     }
 
-    /// Eligible page persists `.inactive` to the tab's store entry.
-    func test_urlDidChangeAction_withEligiblePage_persistsInactiveStateOnTab() throws {
+    /// The FXIOS-15893 case: a bfcache restore reports the translated DOM, so the icon must come
+    /// back active rather than falling through to the offer path and being cleared.
+    func test_pageDidReportTranslationState_whenTranslated_doesNotReRunEligibility() throws {
         setTranslationsFeatureEnabled(enabled: true)
         let mockTranslationService = MockTranslationsService(
             shouldOfferTranslationResult: .success(true)
         )
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let subject = createSubject(translationsService: mockTranslationService)
+
+        let expectation = XCTestExpectation(description: "translationCompleted dispatched")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(
+            mockStore.state,
+            pageStateAction(.translated(from: "ja", to: "en"))
+        )
+
+        wait(for: [expectation], timeout: 1.0)
+        let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
+        XCTAssertEqual(dispatched.translationConfiguration?.state, .active)
+        // Eligibility would report the restored page as English and clear the icon.
+        XCTAssertEqual(mockTranslationService.shouldOfferTranslationCallCount, 0)
+    }
+
+    func test_pageDidReportTranslationState_whenTranslated_persistsActiveStateOnTab() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
+        let subject = createSubject()
 
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        let expectation = XCTestExpectation(description: "receivedTranslationLanguage dispatched")
+        let expectation = XCTestExpectation(description: "translationCompleted dispatched")
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-        XCTAssertEqual(tab.translationConfiguration?.state, .inactive)
-    }
-
-    /// Ineligible page clears the tab's stored translation config.
-    func test_urlDidChangeAction_withIneligiblePage_clearsTabState() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(false)
-        )
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
-        tab.webView = MockTabWebView(tab: tab)
-        // Pre-seed a stale state to verify the middleware actively clears it.
-        tab.translationConfiguration = TranslationConfiguration(prefs: mockProfile.prefs, state: .inactive)
-        mockTabManager.selectedTab = tab
-
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
+        subject.translationsProvider.legacyMiddleware(
+            mockStore.state,
+            pageStateAction(.translated(from: "ja", to: "en"))
         )
 
-        let expectation = XCTestExpectation(description: "receivedTranslationLanguage clear dispatched")
-        mockStore.dispatchCalled = { expectation.fulfill() }
-
-        subject.translationsProvider(mockStore.state, action)
-
         wait(for: [expectation], timeout: 1.0)
-        XCTAssertNil(tab.translationConfiguration)
+        XCTAssertEqual(tab.translationConfiguration?.state, .active)
+        XCTAssertEqual(tab.translationConfiguration?.translatedToLanguage, "en")
     }
 
-    /// PDF MIME type suppresses the translate icon without calling language detection.
-    func test_urlDidChangeAction_withPDFMimeType_dispatchesClearAction() throws {
+    /// The script runs in every tab, so a background tab finishing a load also reports. Its state
+    /// must not be written onto the tab the user is actually looking at.
+    func test_pageDidReportTranslationState_fromBackgroundTab_leavesSelectedTabUntouched() throws {
         setTranslationsFeatureEnabled(enabled: true)
         let mockTranslationService = MockTranslationsService(
             shouldOfferTranslationResult: .success(true)
         )
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
-        tab.mimeType = MIMEType.PDF
-        tab.translationConfiguration = TranslationConfiguration(prefs: mockProfile.prefs, state: .inactive)
-        mockTabManager.selectedTab = tab
-
+        let selectedTab = try XCTUnwrap(mockTabManager.selectedTab)
+        let backgroundTab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
         let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com/document.pdf"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
+
+        let noDispatch = XCTestExpectation(description: "no action dispatched for a background tab")
+        noDispatch.isInverted = true
+        mockStore.dispatchCalled = { noDispatch.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(
+            mockStore.state,
+            pageStateAction(.translated(from: "ja", to: "en"), tabUUID: backgroundTab.tabUUID)
         )
 
-        let expectation = XCTestExpectation(description: "receivedTranslationLanguage clear dispatched for PDF")
-        mockStore.dispatchCalled = { expectation.fulfill() }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-
-        let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
-        XCTAssertNil(actionCalled.translationConfiguration)
-        XCTAssertEqual(actionCalled.actionType as? TranslationsActionType, .receivedTranslationLanguage)
-        XCTAssertNil(tab.translationConfiguration)
+        wait(for: [noDispatch], timeout: 0.2)
+        XCTAssertTrue(mockStore.dispatchedActions.isEmpty)
+        XCTAssertNil(selectedTab.translationConfiguration)
+        XCTAssertEqual(mockTranslationService.shouldOfferTranslationCallCount, 0)
     }
 
-    /// Image MIME type suppresses the translate icon without calling language detection.
-    func test_urlDidChangeAction_withImageMimeType_dispatchesClearAction() throws {
+    /// The page report pins the reporting tab, so changing tabs while eligibility is still in
+    /// flight must not write that page's state onto the newly selected tab.
+    func test_pageDidReportTranslationState_tabChangeMidEligibility_persistsOnOriginatingTab() throws {
         setTranslationsFeatureEnabled(enabled: true)
         let mockTranslationService = MockTranslationsService(
             shouldOfferTranslationResult: .success(true)
         )
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
-        tab.mimeType = MIMEType.JPEG
-        tab.translationConfiguration = TranslationConfiguration(prefs: mockProfile.prefs, state: .inactive)
-        mockTabManager.selectedTab = tab
-
-        let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com/photo.jpg"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
-
-        let expectation = XCTestExpectation(description: "receivedTranslationLanguage clear dispatched for image")
-        mockStore.dispatchCalled = { expectation.fulfill() }
-
-        subject.translationsProvider(mockStore.state, action)
-
-        wait(for: [expectation], timeout: 1.0)
-
-        let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
-        XCTAssertNil(actionCalled.translationConfiguration)
-        XCTAssertEqual(actionCalled.actionType as? TranslationsActionType, .receivedTranslationLanguage)
-        XCTAssertNil(tab.translationConfiguration)
-    }
-
-    /// Mid-eligibility tab switch: result lands on the originating tab, not the new active tab.
-    func test_urlDidChangeAction_tabSwitchMidEligibility_persistsOnOriginatingTab() throws {
-        setTranslationsFeatureEnabled(enabled: true)
-        let mockTranslationService = MockTranslationsService(
-            shouldOfferTranslationResult: .success(true)
-        )
-        let tabA = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
-        tabA.webView = MockTabWebView(tab: tabA)
-        let tabB = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tabA = try XCTUnwrap(mockTabManager.selectedTab)
+        let tabB = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
         tabB.webView = MockTabWebView(tab: tabB)
-        mockTabManager.selectedTab = tabA
-
         let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
 
         let expectation = XCTestExpectation(description: "receivedTranslationLanguage dispatched")
         mockStore.dispatchCalled = { [weak mockStore] in
@@ -477,8 +248,8 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             }
         }
 
-        subject.translationsProvider(mockStore.state, action)
-        // Simulate a tab switch while the eligibility Task is in flight.
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+        // The user moves to another tab while the eligibility Task is in flight.
         mockTabManager.selectedTab = tabB
 
         wait(for: [expectation], timeout: 1.0)
@@ -486,11 +257,244 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         XCTAssertNil(tabB.translationConfiguration)
     }
 
-    /// Translation completion persists `.active` to the tab's store entry.
+    // MARK: - pageDidReportTranslationState tests (not translated)
+
+    func test_pageDidReportTranslationState_whenNotTranslatedAndEligible_dispatchesInactiveOffer() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let mockTranslationService = MockTranslationsService(
+            shouldOfferTranslationResult: .success(true)
+        )
+        let subject = createSubject(translationsService: mockTranslationService)
+
+        let expectation = XCTestExpectation(description: "receivedTranslationLanguage dispatched")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 1.0)
+        let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
+        XCTAssertEqual(dispatched.actionType as? TranslationsActionType, .receivedTranslationLanguage)
+        XCTAssertEqual(dispatched.translationConfiguration?.state, .inactive)
+        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
+    }
+
+    func test_pageDidReportTranslationState_withLanguagePickerEnabled_andEligiblePage_dispatchesInactiveOffer() throws {
+        setTranslationsFeatureEnabled(enabled: true, languagePickerEnabled: true)
+        let subject = createSubject(
+            translationsService: MockTranslationsService(shouldOfferTranslationResult: .success(true))
+        )
+
+        let expectation = XCTestExpectation(description: "receivedTranslationLanguage dispatched")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 1.0)
+        let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
+        XCTAssertEqual(dispatched.translationConfiguration?.state, .inactive)
+        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
+    }
+
+    func test_pageDidReportTranslationState_whenNotTranslatedAndNotEligible_dispatchesClearAction() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let subject = createSubject(
+            translationsService: MockTranslationsService(shouldOfferTranslationResult: .success(false))
+        )
+
+        let expectation = XCTestExpectation(description: "clear action dispatched")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 1.0)
+        let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
+        XCTAssertNil(dispatched.translationConfiguration)
+        XCTAssertEqual(dispatched.actionType as? TranslationsActionType, .receivedTranslationLanguage)
+        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
+    }
+
+    /// A document reporting itself untranslated must drop any `.active` carried over from the
+    /// page we navigated away from, otherwise the icon stays blue over untranslated content.
+    func test_pageDidReportTranslationState_whenNotTranslated_clearsStaleActiveStateOnTab() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
+        tab.webView = MockTabWebView(tab: tab)
+        tab.translationConfiguration = TranslationConfiguration(
+            prefs: mockProfile.prefs,
+            state: .active,
+            translatedToLanguage: "en"
+        )
+        mockTabManager.selectedTab = tab
+        let subject = createSubject(
+            translationsService: MockTranslationsService(shouldOfferTranslationResult: .success(false))
+        )
+
+        let expectation = XCTestExpectation(description: "clear action dispatched")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 1.0)
+        XCTAssertNil(tab.translationConfiguration)
+    }
+
+    func test_pageDidReportTranslationState_whenNotTranslatedAndEligible_persistsInactiveStateOnTab() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
+        tab.webView = MockTabWebView(tab: tab)
+        mockTabManager.selectedTab = tab
+        let subject = createSubject(
+            translationsService: MockTranslationsService(shouldOfferTranslationResult: .success(true))
+        )
+
+        let expectation = XCTestExpectation(description: "receivedTranslationLanguage dispatched")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 1.0)
+        XCTAssertEqual(tab.translationConfiguration?.state, .inactive)
+    }
+
+    func test_pageDidReportTranslationState_withoutFF_doesNotDispatchAction() throws {
+        setTranslationsFeatureEnabled(enabled: false)
+        let mockTranslationService = MockTranslationsService(
+            shouldOfferTranslationResult: .success(true)
+        )
+        let subject = createSubject(translationsService: mockTranslationService)
+
+        let expectation = XCTestExpectation(description: "no dispatch without the feature flag")
+        expectation.isInverted = true
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(
+            mockStore.state,
+            pageStateAction(.translated(from: "ja", to: "en"))
+        )
+
+        wait(for: [expectation], timeout: 0.5)
+        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
+        XCTAssertEqual(mockTranslationService.shouldOfferTranslationCallCount, 0)
+    }
+
+    func test_pageDidReportTranslationState_withError_doesNotDispatchActionAndLogsError() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        enum TestError: Error { case example }
+        let subject = createSubject(
+            translationsService: MockTranslationsService(
+                shouldOfferTranslationResult: .failure(TestError.example)
+            )
+        )
+
+        let expectation = XCTestExpectation(description: "no dispatch on detection failure")
+        expectation.isInverted = true
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 0.5)
+        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
+        XCTAssertEqual(mockLogger.savedLevel, .warning)
+        XCTAssertEqual(
+            mockLogger.savedMessage,
+            "Unable to detect language from page to determine if eligible for translations."
+            + " LanguageDetector error: \(TestError.example.localizedDescription)"
+        )
+        XCTAssertEqual(mockTranslationsTelemetry.pageLanguageIdentificationFailedCalledCount, 1)
+        XCTAssertNotNil(mockTranslationsTelemetry.lastErrorType)
+    }
+
+    /// PDF MIME type suppresses the translate icon without calling language detection.
+    func test_pageDidReportTranslationState_withPDFMimeType_dispatchesClearAction() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let mockTranslationService = MockTranslationsService(
+            shouldOfferTranslationResult: .success(true)
+        )
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
+        tab.mimeType = MIMEType.PDF
+        tab.translationConfiguration = TranslationConfiguration(prefs: mockProfile.prefs, state: .inactive)
+        mockTabManager.selectedTab = tab
+        let subject = createSubject(translationsService: mockTranslationService)
+
+        let expectation = XCTestExpectation(description: "clear action dispatched for PDF")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 1.0)
+        let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
+        XCTAssertNil(dispatched.translationConfiguration)
+        XCTAssertNil(tab.translationConfiguration)
+        XCTAssertEqual(mockTranslationService.shouldOfferTranslationCallCount, 0)
+    }
+
+    /// Image MIME type suppresses the translate icon without calling language detection.
+    func test_pageDidReportTranslationState_withImageMimeType_dispatchesClearAction() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let mockTranslationService = MockTranslationsService(
+            shouldOfferTranslationResult: .success(true)
+        )
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
+        tab.mimeType = MIMEType.JPEG
+        tab.translationConfiguration = TranslationConfiguration(prefs: mockProfile.prefs, state: .inactive)
+        mockTabManager.selectedTab = tab
+        let subject = createSubject(translationsService: mockTranslationService)
+
+        let expectation = XCTestExpectation(description: "clear action dispatched for image")
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, pageStateAction(.notTranslated))
+
+        wait(for: [expectation], timeout: 1.0)
+        let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationsAction)
+        XCTAssertNil(dispatched.translationConfiguration)
+        XCTAssertNil(tab.translationConfiguration)
+        XCTAssertEqual(mockTranslationService.shouldOfferTranslationCallCount, 0)
+    }
+
+    // MARK: - Page state payload parsing
+
+    func test_pageStateParsing_withTranslatedPayload_returnsTranslated() {
+        let state = TranslationsPageStateHelper.pageState(
+            from: ["translated": true, "from": "ja", "to": "en"]
+        )
+
+        XCTAssertEqual(state, .translated(from: "ja", to: "en"))
+    }
+
+    func test_pageStateParsing_withNotTranslatedPayload_returnsNotTranslated() {
+        let state = TranslationsPageStateHelper.pageState(
+            from: ["translated": false, "from": NSNull(), "to": NSNull()]
+        )
+
+        XCTAssertEqual(state, .notTranslated)
+    }
+
+    /// A translated claim without usable language codes cannot describe a translation, so it is
+    /// treated as untranslated rather than producing an `.active` icon with no languages.
+    func test_pageStateParsing_withTranslatedButMissingLanguages_returnsNotTranslated() {
+        XCTAssertEqual(
+            TranslationsPageStateHelper.pageState(from: ["translated": true]),
+            .notTranslated
+        )
+        XCTAssertEqual(
+            TranslationsPageStateHelper.pageState(from: ["translated": true, "from": "ja"]),
+            .notTranslated
+        )
+        XCTAssertEqual(
+            TranslationsPageStateHelper.pageState(from: ["translated": true, "from": "", "to": "en"]),
+            .notTranslated
+        )
+    }
+
+    func test_pageStateParsing_withEmptyPayload_returnsNotTranslated() {
+        XCTAssertEqual(TranslationsPageStateHelper.pageState(from: [:]), .notTranslated)
+    }
+
     func test_didSelectTargetLanguage_persistsActiveStateOnTab() throws {
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslatePromptShown)
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
         let subject = createSubject()
@@ -508,7 +512,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             }
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [completedExpectation], timeout: 3.0)
         XCTAssertEqual(tab.translationConfiguration?.state, .active)
@@ -519,9 +523,9 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
     func test_didSelectTargetLanguage_tabSwitchMidTranslation_persistsOnOriginatingTab() throws {
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslatePromptShown)
-        let tabA = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tabA = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabA.webView = MockTabWebView(tab: tabA)
-        let tabB = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tabB = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabB.webView = MockTabWebView(tab: tabB)
         mockTabManager.selectedTab = tabA
 
@@ -539,7 +543,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             }
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
         // Simulate the user switching tabs while the translation Task is in flight.
         mockTabManager.selectedTab = tabB
 
@@ -556,7 +560,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let mockTranslationsService = MockTranslationsService(
             translateResult: .failure(TestError.example)
         )
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
 
@@ -574,7 +578,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             }
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [errorExpectation], timeout: 1.0)
         XCTAssertEqual(tab.translationConfiguration?.state, .inactive)
@@ -591,7 +595,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             actionType: ToolbarMiddlewareActionType.didTapButton
         )
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
         XCTAssertEqual(mockTranslationsTelemetry.translateButtonTappedCalledCount, 0)
@@ -612,7 +616,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.expectedFulfillmentCount = 1
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(setupAppStateWithTranslationConfig(for: .inactive), action)
+        subject.translationsProvider.legacyMiddleware(setupAppStateWithTranslationConfig(for: .inactive), action)
 
         wait(for: [expectation], timeout: 1.0)
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
@@ -642,7 +646,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             default: break
             }
         }
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [didStartExpectation, completedExpectation], timeout: 3.0, enforceOrder: true)
 
@@ -672,11 +676,65 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             actionType: ToolbarMiddlewareActionType.didTapButton
         )
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         XCTAssertEqual(mockTranslationsTelemetry.translateButtonTappedCalledCount, 0)
         XCTAssertEqual(mockTranslationsTelemetry.pageLanguageIdentifiedCalledCount, 0)
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
+    }
+
+    func test_didSelectTargetLanguage_whenDocumentChanged_doesNotDispatchError() throws {
+        setTranslationsFeatureEnabled(enabled: true)
+        let mockTranslationsService = MockTranslationsService(
+            translateResult: .failure(TranslationsServiceError.documentChanged)
+        )
+        let subject = createSubject(translationsService: mockTranslationsService)
+        let action = TranslationLanguageSelectedAction(
+            windowUUID: .XCTestDefaultUUID,
+            targetLanguage: "de",
+            actionType: TranslationsActionType.didSelectTargetLanguage
+        )
+
+        let loadingExpectation = XCTestExpectation(description: "didStartTranslatingPage dispatched")
+        mockStore.dispatchCalled = { [weak mockStore] in
+            if (mockStore?.dispatchedActions.last?.actionType as? TranslationsActionType) == .didStartTranslatingPage {
+                loadingExpectation.fulfill()
+            }
+        }
+
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
+        wait(for: [loadingExpectation], timeout: 1.0)
+
+        // The user navigated away before the translation started. The page they are on now was
+        // never translated, so it must not be told that a translation failed.
+        let errorExpectation = XCTestExpectation(description: "didReceiveErrorTranslating should not be dispatched")
+        errorExpectation.isInverted = true
+        mockStore.dispatchCalled = { [weak mockStore] in
+            if (mockStore?.dispatchedActions.last?.actionType as? TranslationsActionType) == .didReceiveErrorTranslating {
+                errorExpectation.fulfill()
+            }
+        }
+        wait(for: [errorExpectation], timeout: 1.0)
+
+        let errorActions = mockStore.dispatchedActions.filter {
+            ($0.actionType as? TranslationsActionType) == .didReceiveErrorTranslating
+        }
+        XCTAssertTrue(errorActions.isEmpty)
+
+        let toastActions = mockStore.dispatchedActions.filter {
+            ($0.actionType as? GeneralBrowserActionType) == .showToast
+        }
+        XCTAssertTrue(toastActions.isEmpty)
+
+        XCTAssertEqual(mockTranslationsTelemetry.translationFailedCalledCount, 0)
+
+        // Dropping the request must still take the icon off `.loading`, or the spinner never ends.
+        let tab = try XCTUnwrap(mockTabManager.selectedTab)
+        XCTAssertNotEqual(tab.translationConfiguration?.state, .loading)
+        let clearActions = mockStore.dispatchedActions.filter {
+            ($0.actionType as? TranslationsActionType) == .receivedTranslationLanguage
+        }
+        XCTAssertFalse(clearActions.isEmpty)
     }
 
     func test_didSelectTargetLanguage_withTranslationError_dispatchToastAction() throws {
@@ -701,7 +759,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             expectation.fulfill()
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -751,7 +809,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             expectation.fulfill()
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -799,7 +857,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         mockStore.dispatchCalled = {
              expectation.fulfill()
         }
-        subject.translationsProvider(
+        subject.translationsProvider.legacyMiddleware(
             setupAppStateWithTranslationConfig(for: .active),
             action
         )
@@ -824,7 +882,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
     /// Restore-active tap persists `.inactive` and registers an `onNextCommit` handler on the tab.
     func test_didTapButton_whenActive_persistsRestoreStateOnTab() throws {
         setTranslationsFeatureEnabled(enabled: true)
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         tab.translationConfiguration = TranslationConfiguration(
             prefs: mockProfile.prefs,
@@ -845,7 +903,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(setupAppStateWithTranslationConfig(for: .active), action)
+        subject.translationsProvider.legacyMiddleware(setupAppStateWithTranslationConfig(for: .active), action)
 
         wait(for: [expectation], timeout: 1.0)
         XCTAssertEqual(tab.translationConfiguration?.state, .inactive)
@@ -867,7 +925,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let expectation = XCTestExpectation(description: "receivedTranslationLanguage dispatched after feature enabled")
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -893,7 +951,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.isInverted = true
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 0.5)
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
@@ -918,7 +976,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let expectation = XCTestExpectation(description: "reloadWebsite dispatched when disabling translations")
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 0.5)
 
@@ -948,7 +1006,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.isInverted = true
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 0.5)
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
@@ -966,7 +1024,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             windowUUID: .XCTestDefaultUUID,
             actionType: TranslationsActionType.didTranslationSettingsChange
         )
-        subject.translationsProvider(mockStore.state, toggleAction)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, toggleAction)
         mockStore.dispatchedActions.removeAll()
 
         let retryAction = TranslationsAction(
@@ -978,7 +1036,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.isInverted = true
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, retryAction)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, retryAction)
 
         wait(for: [expectation], timeout: 0.5)
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
@@ -986,7 +1044,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
 
     // MARK: - Auto-translate tests
 
-    func test_urlDidChangeAction_withAutoTranslateEnabled_andPreferredLanguages_translatesAutomatically() throws {
+    func test_pageReport_withAutoTranslateEnabled_andPreferredLanguages_translatesAutomatically() throws {
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslate)
         mockProfile.prefs.setString("de", forKey: PrefsKeys.Settings.translationPreferredLanguages)
@@ -994,12 +1052,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             shouldOfferTranslationResult: .success(true)
         )
         let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
+        let action = pageStateAction(.notTranslated)
 
         let expectation = XCTestExpectation(
             description: "expect didStartTranslatingPage and translationCompleted to be fired"
@@ -1007,7 +1060,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1025,25 +1078,20 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         XCTAssertEqual(secondActionType, TranslationsActionType.translationCompleted)
     }
 
-    func test_urlDidChangeAction_withAutoTranslateEnabled_andNoPreferredLanguages_offersManualTranslation() throws {
+    func test_pageReport_withAutoTranslateEnabled_andNoPreferredLanguages_offersManualTranslation() throws {
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslate)
         let mockTranslationService = MockTranslationsService(
             shouldOfferTranslationResult: .success(true)
         )
         let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
+        let action = pageStateAction(.notTranslated)
 
         let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage to be fired")
         expectation.expectedFulfillmentCount = 1
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1056,7 +1104,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         XCTAssertEqual(dispatchedActionType, TranslationsActionType.receivedTranslationLanguage)
     }
 
-    func test_urlDidChangeAction_withAutoTranslateEnabled_afterRestore_skipsAutoTranslateOnce() throws {
+    func test_pageReport_withAutoTranslateEnabled_afterRestore_skipsAutoTranslateOnce() throws {
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslate)
         mockProfile.prefs.setString("de", forKey: PrefsKeys.Settings.translationPreferredLanguages)
@@ -1075,22 +1123,17 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let restoreExpectation = XCTestExpectation(description: "restore dispatches completed")
         restoreExpectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { restoreExpectation.fulfill() }
-        subject.translationsProvider(setupAppStateWithTranslationConfig(for: .active), restoreAction)
+        subject.translationsProvider.legacyMiddleware(setupAppStateWithTranslationConfig(for: .active), restoreAction)
         wait(for: [restoreExpectation], timeout: 1.0)
         mockStore.dispatchedActions.removeAll()
 
-        // Dispatch urlDidChange — auto-translate is skipped for this cycle.
-        let urlAction = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
+        // The reloaded page reports itself untranslated — auto-translate is skipped this cycle.
+        let urlAction = pageStateAction(.notTranslated)
         let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage to be fired")
         expectation.expectedFulfillmentCount = 1
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, urlAction)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, urlAction)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1103,7 +1146,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         XCTAssertEqual(dispatchedActionType, TranslationsActionType.receivedTranslationLanguage)
     }
 
-    func test_urlDidChangeAction_withAutoTranslateEnabled_andPageInPreferredLanguages_skipsAutoTranslate() throws {
+    func test_pageReport_withAutoTranslateEnabled_andPageInPreferredLanguages_skipsAutoTranslate() throws {
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslate)
         // Two preferred languages: "en" first, "de" second.
@@ -1114,18 +1157,13 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             detectPageLanguageResult: .success("en")
         )
         let subject = createSubject(translationsService: mockTranslationService)
-        let action = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
+        let action = pageStateAction(.notTranslated)
 
         let expectation = XCTestExpectation(description: "expect receivedTranslationLanguage to be fired")
         expectation.expectedFulfillmentCount = 1
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1155,7 +1193,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         )
         expectation.expectedFulfillmentCount = 3
         mockStore.dispatchCalled = { expectation.fulfill() }
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1184,7 +1222,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         )
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1210,7 +1248,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         )
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1224,12 +1262,9 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
     func test_didTapRetryFailedTranslationAction_withoutFF_doesNotDispatchAction() throws {
         setTranslationsFeatureEnabled(enabled: false)
         let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
-        )
+        let action = makeURLDidChangeAction(url: nil)
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.modernMiddleware(mockStore.state, action, .XCTestDefaultUUID)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
     }
@@ -1246,7 +1281,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.isInverted = true
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 0.5)
         XCTAssertEqual(mockStore.dispatchedActions.count, 0)
@@ -1272,7 +1307,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             expectation.fulfill()
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1318,7 +1353,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             expectation.fulfill()
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1369,7 +1404,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             expectation.fulfill()
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1395,16 +1430,26 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         XCTAssertEqual(mockTranslationsTelemetry.translationFailedCalledCount, 1)
     }
 
+    private func makeURLDidChangeAction(
+        url: URL? = URL(string: "https://www.example.com"),
+        translationConfiguration: TranslationConfiguration? = nil
+    ) -> ToolbarModernAction {
+        let configuration = URLDidChangeConfiguration(url: url,
+                                                      isPrivate: false,
+                                                      canGoBack: false,
+                                                      canGoForward: false,
+                                                      scrollOffset: .zero,
+                                                      translationConfiguration: translationConfiguration)
+        return ToolbarModernAction.urlDidChange(configuration: configuration)
+    }
+
     private func setupAppStateWithTranslationConfig(
         for translationIconState: TranslationConfiguration.IconState = .inactive
     ) -> AppState {
-        let initialAction = ToolbarAction(
-            url: URL(string: "https://www.example.com"),
-            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs, state: translationIconState),
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.urlDidChange
+        let initialAction = makeURLDidChangeAction(
+            translationConfiguration: TranslationConfiguration(prefs: mockProfile.prefs, state: translationIconState)
         )
-        return AppState.reducer(mockStore.state, initialAction)
+        return AppState.reducer.modernReducer(mockStore.state, initialAction, .XCTestDefaultUUID)
     }
 
     private func setupAppStateWithTranslationLanguage(
@@ -1421,10 +1466,22 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             windowUUID: .XCTestDefaultUUID,
             actionType: TranslationsActionType.translationCompleted
         )
-        return AppState.reducer(mockStore.state, action)
+        return AppState.reducer.legacyReducer(mockStore.state, action)
     }
 
     // MARK: - Helpers
+
+    private func pageStateAction(
+        _ pageState: PageTranslationState,
+        tabUUID: TabUUID? = nil
+    ) -> TranslationsPageStateAction {
+        return TranslationsPageStateAction(
+            windowUUID: .XCTestDefaultUUID,
+            pageState: pageState,
+            tabUUID: tabUUID ?? mockTabManager.selectedTab?.tabUUID ?? "",
+            actionType: TranslationsActionType.pageDidReportTranslationState
+        )
+    }
 
     /// Seeds `selectedTargetLanguages` in the middleware by dispatching a `TranslationLanguageSelectedAction`
     /// and waiting for `successDispatchCount` actions to be dispatched (then clears them).
@@ -1441,7 +1498,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let seedExpectation = XCTestExpectation(description: "seed target language")
         seedExpectation.expectedFulfillmentCount = successDispatchCount
         mockStore.dispatchCalled = { seedExpectation.fulfill() }
-        subject.translationsProvider(mockStore.state, seedAction)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, seedAction)
         wait(for: [seedExpectation], timeout: 1.0)
         mockStore.dispatchedActions.removeAll()
         mockTranslationsTelemetry.reset()
@@ -1467,13 +1524,13 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
     }
 
     private func setupWebViewForTabManager() {
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
     }
 
     private func setTranslationsFeatureEnabled(enabled: Bool, languagePickerEnabled: Bool = false) {
-        FxNimbus.shared.features.translationsFeature.with { _, _ in
+        FxNimbus.shared.features.translationsFeature.with { _ in
             return TranslationsFeature(enabled: enabled, languagePickerEnabled: languagePickerEnabled)
         }
     }
@@ -1489,16 +1546,11 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         }
         let addressToolbar = AddressBarState(
             windowUUID: .XCTestDefaultUUID,
-            navigationActions: [],
-            leadingPageActions: [],
-            trailingPageActions: [],
-            browserActions: [],
-            borderPosition: nil,
+            editingAccessoryAction: nil,
             url: nil,
             searchTerm: nil,
-            lockIconButtonA11yId: nil,
-            lockIconImageName: nil,
-            lockIconNeedsTheming: true,
+            hasOnlySecureContent: nil,
+            isWebsiteMode: false,
             safeListedURLImageName: nil,
             isEditing: false,
             shouldShowKeyboard: false,
@@ -1509,7 +1561,8 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             translationConfiguration: translationConfiguration,
             didStartTyping: false,
             isEmptySearch: true,
-            alternativeSearchEngine: nil
+            alternativeSearchEngine: nil,
+            isNovaDesignEnabled: false
         )
         return AppState(
             presentedComponents: PresentedComponentsState(
@@ -1533,29 +1586,21 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
                             canGoBack: false,
                             canGoForward: false,
                             numberOfTabs: 1,
-                            scrollAlpha: 1,
                             showMenuWarningBadge: false,
                             canShowNavigationHint: false,
                             shouldAnimate: true,
                             isTranslucent: false,
+                            isTranslationsEnabled: true,
                             previousTabScreenshot: nil,
-                            nextTabScreenshot: nil
+                            nextTabScreenshot: nil,
+                            isAddressBarMinimized: false,
+                            isAccessoryViewVisible: false,
+                            isScrolled: false
                         )
                     )
                 ]
             )
         )
-    }
-
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
-    }
-
-    // In order to avoid flaky tests, we should reset the store
-    // similar to production
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
     }
 
     // MARK: - Long-press tests
@@ -1573,7 +1618,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let expectation = XCTestExpectation(description: "showTranslationLanguagePicker dispatched on long press")
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(
+        subject.translationsProvider.legacyMiddleware(
             setupAppStateWithTranslationLanguage(translatedToLanguage: "da"),
             action
         )
@@ -1600,7 +1645,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let expectation = XCTestExpectation(description: "showTranslationLanguagePicker dispatched on long press inactive")
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(setupAppStateWithTranslationConfig(for: .inactive), action)
+        subject.translationsProvider.legacyMiddleware(setupAppStateWithTranslationConfig(for: .inactive), action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1624,7 +1669,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let expectation = XCTestExpectation(description: "picker dispatched with source and translated languages filtered")
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(
+        subject.translationsProvider.legacyMiddleware(
             setupAppStateWithTranslationLanguage(translatedToLanguage: "da", sourceLanguage: "de"),
             action
         )
@@ -1652,7 +1697,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -1674,7 +1719,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslatePromptShown)
         let stallingService = StallingTranslationsService()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
         let subject = createSubject(translationsService: stallingService)
@@ -1692,7 +1737,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             }
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
         wait(for: [loadingExpectation], timeout: 1.0)
         mockStore.dispatchedActions.removeAll()
 
@@ -1725,7 +1770,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
     func test_foreground_afterLongBackground_withActiveTranslation_autoRetranslates() throws {
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslatePromptShown)
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
         let subject = createSubject()
@@ -1755,7 +1800,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         setTranslationsFeatureEnabled(enabled: true)
         mockProfile.prefs.setBool(true, forKey: PrefsKeys.Settings.translationAutoTranslatePromptShown)
         let stallingService = StallingTranslationsService()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
         let subject = createSubject(translationsService: stallingService)
@@ -1773,7 +1818,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             }
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
         wait(for: [loadingExpectation], timeout: 1.0)
         mockStore.dispatchedActions.removeAll()
 
@@ -1800,7 +1845,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
         let stallingService = StallingTranslationsService(
             firstResponseReceivedBehavior: .throwAfterCancel
         )
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager.selectedTab = tab
         let subject = createSubject(translationsService: stallingService)
@@ -1818,7 +1863,7 @@ final class TranslationsMiddlewareIntegrationTests: XCTestCase, StoreTestUtility
             }
         }
 
-        subject.translationsProvider(mockStore.state, action)
+        subject.translationsProvider.legacyMiddleware(mockStore.state, action)
         wait(for: [loadingExpectation], timeout: 1.0)
         mockStore.dispatchedActions.removeAll()
 
@@ -1890,8 +1935,6 @@ private final class StallingTranslationsService: TranslationsServiceProtocol {
             throw CancellationError()
         }
     }
-
-    func discardTranslations(for windowUUID: WindowUUID) async throws {}
 
     func fetchSupportedTargetLanguages() async -> [String] { [] }
 

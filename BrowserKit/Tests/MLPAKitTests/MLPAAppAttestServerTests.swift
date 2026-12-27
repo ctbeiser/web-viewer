@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+@testable import AppAttestKit
 import XCTest
 import TestKit
 
@@ -45,7 +46,7 @@ final class MLPAAppAttestServerTests: XCTestCase {
             _ = try await subject.fetchChallenge(for: AppAttestTestData.keyID)
             XCTFail("Expected fetchChallenge to throw on server error.")
         } catch let error as AppAttestServiceError {
-            XCTAssertEqual(error, .serverError(description: "500: error"))
+            XCTAssertEqual(error, .serverError(statusCode: 500, description: "error"))
         } catch {
             XCTFail("Unexpected error type: \(error)")
         }
@@ -98,7 +99,7 @@ final class MLPAAppAttestServerTests: XCTestCase {
             )
             XCTFail("Expected sendAttestation to throw on server error.")
         } catch let error as AppAttestServiceError {
-            XCTAssertEqual(error, .serverError(description: "403: Forbidden"))
+            XCTAssertEqual(error, .serverError(statusCode: 403, description: "Forbidden"))
         } catch {
             XCTFail("Unexpected error type: \(error)")
         }

@@ -3,25 +3,36 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Common
-import CopyWithUpdates
+import ModifiedCopy
 import Foundation
 import Redux
 import Shared
 
 /// State for the Merino stories section that is used in the homepage
-@CopyWithUpdates
+@Copyable
 struct MerinoState: StateType, Equatable {
     var windowUUID: WindowUUID
     let merinoData: MerinoStoryResponse
     let hasMerinoResponseContent: Bool
     let shouldShowSection: Bool
 
-    struct Constants {
-        static var sectionHeaderConfiguration: SectionHeaderConfiguration {
-            // Computed property because feature flag configuration can change after launch
-            MerinoState.initializeSectionHeaderConfiguration()
-        }
+    enum Constants {
         static let footerURL = SupportUtils.URLForPocketLearnMore
+    }
+
+    var availableCategories: [MerinoCategoryConfiguration] {
+        (merinoData.categories ?? [])
+            .filter { !$0.recommendations.isEmpty }
+    }
+
+    func visibleStories(selectedNewsfeedCategoryID: String?) -> [MerinoStoryConfiguration] {
+        if !availableCategories.isEmpty {
+            if let selectedNewsfeedCategoryID {
+                return availableCategories.first(where: { $0.feedID == selectedNewsfeedCategoryID })?.recommendations ?? []
+            }
+            return availableCategories.flatMap(\.recommendations)
+        }
+        return merinoData.stories ?? []
     }
 
     init(profile: Profile = AppContainer.shared.resolve(), windowUUID: WindowUUID) {
@@ -49,7 +60,14 @@ struct MerinoState: StateType, Equatable {
         self.shouldShowSection = shouldShowSection
     }
 
-    static let reducer: Reducer<Self> = { state, action in
+    static let reducer: Reducer<Self> = (legacyReducer, modernReducer)
+
+    static let modernReducer: ReducerMethod<Self> = { state, action, actionWindowUUID in
+        // Does not handle any modern actions
+        return defaultState(from: state)
+    }
+
+    static let legacyReducer: LegacyReducerMethod<Self> = { state, action in
         guard action.windowUUID == .unavailable || action.windowUUID == state.windowUUID
         else {
             return defaultState(from: state)
@@ -72,15 +90,12 @@ struct MerinoState: StateType, Equatable {
             return defaultState(from: state)
         }
 
-        let merinoContentExists = !(merinoResponse.stories?.isEmpty ?? true) ||
-                                  !(merinoResponse.categories?.isEmpty ?? true)
+        let categoriesContainStories = merinoResponse.categories?.contains { !$0.recommendations.isEmpty } == true
+        let merinoContentExists = !(merinoResponse.stories?.isEmpty ?? true) || categoriesContainStories
 
-        return MerinoState(
-            windowUUID: state.windowUUID,
-            merinoData: merinoResponse,
-            hasMerinoResponseContent: merinoContentExists,
-            shouldShowSection: merinoContentExists && state.shouldShowSection
-        )
+        return state
+            .copy(merinoData: merinoResponse)
+            .copy(hasMerinoResponseContent: merinoContentExists)
     }
 
     private static func handleSettingsToggleAction(_ action: Action, state: MerinoState) -> MerinoState {
@@ -90,39 +105,17 @@ struct MerinoState: StateType, Equatable {
             return defaultState(from: state)
         }
 
-        return state.copyWithUpdates(
+        return state.copy(
             shouldShowSection: isEnabled
         )
     }
 
     static func defaultState(from state: MerinoState) -> MerinoState {
-        return state.copyWithUpdates()
-    }
-
-    private static func initializeSectionHeaderConfiguration() -> SectionHeaderConfiguration {
-        return SectionHeaderConfiguration(
-            title: .FirefoxHomepage.Pocket.NewsSectionTitle,
-            a11yIdentifier: AccessibilityIdentifiers.FirefoxHomepage.SectionTitles.merino,
-            style: .newsAffordance
+        return MerinoState(
+            windowUUID: state.windowUUID,
+            merinoData: state.merinoData,
+            hasMerinoResponseContent: state.hasMerinoResponseContent,
+            shouldShowSection: state.shouldShowSection
         )
-    }
-}
-
-/// `@CopyWithUpdates` currently treats computed properties declared inside the struct as
-/// initializer/copy fields, which breaks generation with "extra arguments" errors.
-/// Keep derived accessors in this extension as a workaround.
-extension MerinoState {
-    var availableCategories: [MerinoCategoryConfiguration] {
-        (merinoData.categories ?? []).sorted { $0.rank < $1.rank }
-    }
-
-    func visibleStories(selectedNewsfeedCategoryID: String?) -> [MerinoStoryConfiguration] {
-        if !availableCategories.isEmpty {
-            if let selectedNewsfeedCategoryID {
-                return availableCategories.first(where: { $0.feedID == selectedNewsfeedCategoryID })?.recommendations ?? []
-            }
-            return availableCategories.flatMap(\.recommendations)
-        }
-        return merinoData.stories ?? []
     }
 }

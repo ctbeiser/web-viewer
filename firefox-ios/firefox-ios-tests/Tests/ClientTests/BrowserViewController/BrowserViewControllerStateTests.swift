@@ -2,14 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Common
 import Redux
 import XCTest
 import SummarizeKit
+import QuickAnswersKit
 
 @testable import Client
 
 final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
-    let storeUtilityHelper = StoreTestUtilityHelper()
+    var mockStore: MockStoreForMiddleware<AppState>!
 
     override func setUp() async throws {
         try await super.setUp()
@@ -30,21 +32,103 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         XCTAssertNil(initialState.navigateTo)
 
         let action = getAction(for: .addNewTab)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.navigateTo, .newTab)
     }
 
-    func testShowNewTabLongpPressActions() {
+    func testShowGoogleLensPhotoPickerAction() {
         let initialState = createSubject()
         let reducer = browserViewControllerReducer()
 
         XCTAssertNil(initialState.displayView)
 
-        let action = getAction(for: .showNewTabLongPressActions)
-        let newState = reducer(initialState, action)
+        let action = getAction(for: .showGoogleLensPhotoPicker)
+        let newState = reducer.legacyReducer(initialState, action)
 
-        XCTAssertEqual(newState.displayView, .newTabLongPressActions)
+        XCTAssertEqual(newState.displayView, .googleLensPhotoPicker)
+    }
+
+    func testShowGoogleLensCameraAction() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        XCTAssertNil(initialState.displayView)
+
+        let action = getAction(for: .showGoogleLensCamera)
+        let newState = reducer.legacyReducer(initialState, action)
+
+        XCTAssertEqual(newState.displayView, .googleLensCamera)
+    }
+
+    func testShowVPNFailureAlertAction() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let newState = reducer.modernReducer(initialState, VPNAlertModernAction.showFailureAlert, .XCTestDefaultUUID)
+
+        XCTAssertEqual(newState.displayView, .vpnFailureAlert)
+    }
+
+    func testShowVPNDataLimitAlertAction_setsDisplayViewWithDataLimit() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let newState = reducer.modernReducer(
+            initialState,
+            VPNAlertModernAction.showDataLimitAlert(dataLimitBytes: 5_000_000_000),
+            .XCTestDefaultUUID
+        )
+
+        XCTAssertEqual(newState.displayView, .vpnDataLimitAlert(dataLimitBytes: 5_000_000_000))
+    }
+
+    func testShowVPNLocationUnavailableAlertAction() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let newState = reducer.modernReducer(
+            initialState,
+            VPNAlertModernAction.showLocationUnavailableAlert,
+            .XCTestDefaultUUID
+        )
+
+        XCTAssertEqual(newState.displayView, .vpnLocationUnavailableAlert)
+    }
+
+    func testShowVPNConnectionFailedAlertAction() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let newState = reducer.modernReducer(
+            initialState,
+            VPNAlertModernAction.showConnectionFailedAlert,
+            .XCTestDefaultUUID
+        )
+
+        XCTAssertEqual(newState.displayView, .vpnConnectionFailedAlert)
+    }
+
+    func testShowVPNLaunchReconnectFailedAlertAction() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let newState = reducer.modernReducer(
+            initialState,
+            VPNAlertModernAction.showLaunchReconnectFailedAlert,
+            .XCTestDefaultUUID
+        )
+
+        XCTAssertEqual(newState.displayView, .vpnLaunchReconnectFailedAlert)
+    }
+
+    func testShowVPNFailureAlertAction_forAnotherWindow_doesNotSetDisplayView() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let newState = reducer.modernReducer(initialState, VPNAlertModernAction.showFailureAlert, WindowUUID())
+
+        XCTAssertNil(newState.displayView)
     }
 
     func testShowPasswordGeneratorAction() {
@@ -61,7 +145,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         let action = GeneralBrowserAction(frameContext: frameContext,
                                           windowUUID: .XCTestDefaultUUID,
                                           actionType: GeneralBrowserActionType.showPasswordGenerator)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
         let displayView = newState.displayView!
         let desiredDisplayView =
         BrowserViewControllerState.DisplayType.passwordGenerator
@@ -77,9 +161,32 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         XCTAssertNil(initialState.navigateTo)
 
         let action = getAction(for: .reloadWebsite)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.navigateTo, .reload)
+    }
+
+    func testLoadWaybackURLAction() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        XCTAssertNil(initialState.navigateTo)
+
+        let archivedURL = URL(string: "https://web.archive.org/web/20130919044612/http://example.com/")!
+        let action = getGeneralBrowserAction(destinationURL: archivedURL, for: .loadWaybackURL)
+        let newState = reducer.legacyReducer(initialState, action)
+
+        XCTAssertEqual(newState.navigateTo, .loadURL(archivedURL))
+    }
+
+    func test_loadWaybackURLAction_withNilURL_doesNotNavigate() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let action = getGeneralBrowserAction(destinationURL: nil, for: .loadWaybackURL)
+        let newState = reducer.legacyReducer(initialState, action)
+
+        XCTAssertNil(newState.navigateTo)
     }
 
     func testShowSummarizerAction() {
@@ -93,7 +200,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: GeneralBrowserActionType.showSummarizer
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         guard case .summarizer(let config, let trigger) = newState.navigationDestination?.destination else {
             return XCTFail("Expected .summarizer")
@@ -107,7 +214,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         let reducer = browserViewControllerReducer()
 
         let action = getAction(for: .showSummarizer)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertNil(newState.navigationDestination)
     }
@@ -121,7 +228,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: SummarizeMiddlewareActionType.showReaderModeBarSummarizerButton,
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertTrue(newState.shouldShowReaderModeBarSummarizerButton)
     }
@@ -135,7 +242,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: SummarizeMiddlewareActionType.summaryNotAvailable,
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertFalse(newState.shouldShowReaderModeBarSummarizerButton)
     }
@@ -149,7 +256,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
 
         let url = try XCTUnwrap(URL(string: "www.example.com"))
         let action = getNavigationBrowserAction(for: .tapOnCell, destination: .link, url: url)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let destination = newState.navigationDestination?.destination
         switch destination {
@@ -170,7 +277,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
 
         let url = try XCTUnwrap(URL(string: "www.example.com"))
         let action = getNavigationBrowserAction(for: .tapOnLink, destination: .link, url: url)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let destination = newState.navigationDestination?.destination
         switch destination {
@@ -202,7 +309,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             for: .tapOnShareSheet,
             destination: .shareSheet(shareSheetConfiguration)
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let destination = newState.navigationDestination?.destination
         switch destination {
@@ -228,7 +335,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
 
         let url = try XCTUnwrap(URL(string: "www.example.com"))
         let action = getNavigationBrowserAction(for: .longPressOnCell, destination: .link, url: url)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let destination = newState.navigationDestination?.destination
         switch destination {
@@ -253,7 +360,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: NavigationBrowserActionType.tapOnOpenInNewTab
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let navigationDestination = try XCTUnwrap(newState.navigationDestination)
         switch navigationDestination.destination {
@@ -280,7 +387,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: NavigationBrowserActionType.tapOnOpenInNewTab
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let navigationDestination = try XCTUnwrap(newState.navigationDestination)
         switch navigationDestination.destination {
@@ -306,7 +413,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: NavigationBrowserActionType.tapOnCell
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let navigationDestination = try XCTUnwrap(newState.navigationDestination)
         switch navigationDestination.destination {
@@ -326,7 +433,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         XCTAssertNil(initialState.navigationDestination)
 
         let action = getNavigationBrowserAction(for: .tapOnSettingsSection, destination: .settings(.topSites))
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let destination = newState.navigationDestination?.destination
         switch destination {
@@ -352,7 +459,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: StartAtHomeMiddlewareActionType.startAtHomeCheckCompleted
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertTrue(newState.shouldStartAtHome)
     }
@@ -367,7 +474,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: StartAtHomeMiddlewareActionType.startAtHomeCheckCompleted
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertFalse(newState.shouldStartAtHome)
     }
@@ -381,7 +488,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         XCTAssertNil(initialState.navigationDestination)
 
         let action = getNavigationBrowserAction(for: .tapOnHomepageSearchBar, destination: .homepageZeroSearch)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
         let destination = newState.navigationDestination?.destination
         switch destination {
         case .homepageZeroSearch:
@@ -393,32 +500,41 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(newState.navigationDestination?.url, nil)
     }
 
-    func test_didTapButtonToolbarAction_withHomepageSearch_andSearchButtonType_navigateToZeroSearch() {
-        setupStoreForSearchBar()
+    func test_didStartEditingUrl_withToolbarModernAction_navigatesToZeroSearch() {
         let initialState = createSubject()
         let reducer = browserViewControllerReducer()
 
         XCTAssertNil(initialState.navigationDestination)
 
-        let action = ToolbarMiddlewareAction(
-            buttonType: .search,
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarMiddlewareActionType.didTapButton
+        let newState = reducer.modernReducer(
+            initialState,
+            ToolbarModernAction.didStartEditingUrl(searchTerm: nil),
+            .XCTestDefaultUUID
         )
-        let newState = reducer(initialState, action)
-        let destination = newState.navigationDestination?.destination
-        switch destination {
-        case .homepageZeroSearch:
+
+        switch newState.navigationDestination?.destination {
+        case .zeroSearch:
             break
         default:
             XCTFail("destination is not the right type")
         }
+    }
 
-        XCTAssertEqual(newState.navigationDestination?.url, nil)
+    func test_didStartEditingUrl_fromAnotherWindow_doesNotNavigateToZeroSearch() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let newState = reducer.modernReducer(
+            initialState,
+            ToolbarModernAction.didStartEditingUrl(searchTerm: nil),
+            WindowUUID()
+        )
+
+        XCTAssertNil(newState.navigationDestination)
     }
 
     func test_didTapButtonToolbarAction_withHomepageSearch_andNoButtonType_navigateToZeroSearch() {
-        setupStoreForSearchBar()
+        setupStoreForSearchBar(isCenterSearchEnabled: true)
         let initialState = createSubject()
         let reducer = browserViewControllerReducer()
 
@@ -428,7 +544,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: ToolbarMiddlewareActionType.didTapButton
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertNil(newState.navigationDestination)
     }
@@ -444,7 +560,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: ToolbarMiddlewareActionType.didTapButton
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertNil(newState.navigationDestination)
     }
@@ -459,7 +575,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
             windowUUID: .XCTestDefaultUUID,
             actionType: ToolbarMiddlewareActionType.didTapButton
         )
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertNil(newState.navigationDestination)
     }
@@ -473,7 +589,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         XCTAssertNil(initialState.navigationDestination)
 
         let action = getNavigationBrowserAction(for: .tapOnShortcutsShowAllButton, destination: .shortcutsLibrary)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let destination = newState.navigationDestination?.destination
         switch destination {
@@ -495,7 +611,7 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         guard let url = URL(string: "https://www.mozilla.com") else { return }
 
         let action = getNavigationBrowserAction(for: .tapOnPrivacyNoticeLink, destination: .privacyNoticeLink(url))
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         let destination = newState.navigationDestination?.destination
         switch destination {
@@ -511,24 +627,58 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
         let initialState = createSubject()
         let reducer = browserViewControllerReducer()
 
-        let action = getNavigationBrowserAction(for: .tapOnQuickAnswersButton, destination: .quickAnswers)
-        let newState = reducer(initialState, action)
+        let action = getNavigationBrowserAction(
+            for: .tapOnQuickAnswersButton,
+            destination: .quickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        )
+        let newState = reducer.legacyReducer(initialState, action)
 
-        XCTAssertEqual(newState.navigationDestination?.destination, .quickAnswers)
+        XCTAssertEqual(
+            newState.navigationDestination?.destination,
+            .quickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        )
+    }
+
+    // MARK: - Fox Dash
+    func test_longPressOnHomepageLogo_navigationBrowserAction_returnsFoxDashDestination() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        let action = getNavigationBrowserAction(for: .longPressOnHomepageLogo, destination: .foxDash)
+        let newState = reducer.legacyReducer(initialState, action)
+
+        XCTAssertEqual(newState.navigationDestination?.destination, .foxDash)
+    }
+
+    // MARK: - Reader Mode
+
+    func test_tapOnReaderMode_navigationBrowserAction_returnsExpectedState() {
+        let initialState = createSubject()
+        let reducer = browserViewControllerReducer()
+
+        XCTAssertNil(initialState.navigationDestination)
+
+        let action = getNavigationBrowserAction(for: .tapOnReaderMode, destination: .readerMode)
+        let newState = reducer.legacyReducer(initialState, action)
+
+        XCTAssertEqual(newState.navigationDestination?.destination, .readerMode)
     }
 
     func test_navigationDestinationHandled_clearsNavigationDestination() {
         let initialState = createSubject()
         let reducer = browserViewControllerReducer()
 
-        let navigateAction = getNavigationBrowserAction(for: .tapOnQuickAnswersButton, destination: .quickAnswers)
-        let navigatedState = reducer(initialState, navigateAction)
+        let navigateAction = getNavigationBrowserAction(
+            for: .tapOnQuickAnswersButton,
+            destination: .quickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
+        )
+        let navigatedState = reducer.legacyReducer(initialState, navigateAction)
 
         let handledAction = getNavigationBrowserAction(
             for: .navigationDestinationHandled,
-            destination: .quickAnswers
+            destination: .quickAnswers(transitionType: .sourceReveal(sourceRect: .zero))
         )
-        let handledState = reducer(navigatedState, handledAction)
+        let handledState = reducer.legacyReducer(navigatedState, handledAction)
 
         XCTAssertNotNil(navigatedState.navigationDestination)
         XCTAssertNil(handledState.navigationDestination)
@@ -564,33 +714,29 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
     }
 
     func getGeneralBrowserAction(selectedTabURL: URL? = nil,
-                                 isNativeErrorPage: Bool? = nil,
+                                 destinationURL: URL? = nil,
                                  for actionType: GeneralBrowserActionType) -> GeneralBrowserAction {
         return  GeneralBrowserAction(selectedTabURL: selectedTabURL,
-                                     isNativeErrorPage: isNativeErrorPage,
+                                     destinationURL: destinationURL,
                                      windowUUID: .XCTestDefaultUUID,
                                      actionType: actionType)
-    }
+        }
 
     /// We need to set up the state for the homepage search bar in order to test method that relies on this state
-    func setupStoreForSearchBar() {
+    func setupStoreForSearchBar(isCenterSearchEnabled: Bool) {
         let initialHomepageState = HomepageState
-            .reducer(
+            .reducer.legacyReducer(
                 HomepageState(windowUUID: .XCTestDefaultUUID),
                 HomepageAction(
                     windowUUID: .XCTestDefaultUUID,
-                    actionType: HomepageActionType.initialize
+                    actionType: HomepageActionType.viewWillAppear
                 )
             )
-        let newHomepageState = HomepageState
-            .reducer(
-                initialHomepageState,
-                HomepageAction(
-                    isSearchBarEnabled: true,
-                    windowUUID: .XCTestDefaultUUID,
-                    actionType: HomepageMiddlewareActionType.configuredSearchBar
-                )
-            )
+        let newHomepageState = HomepageState.reducer.modernReducer(
+            initialHomepageState,
+            HomepageMiddlewareModernAction.didInitializeCenterSearch(isEnabled: isCenterSearchEnabled),
+            .XCTestDefaultUUID
+        )
 
         StoreTestUtilityHelper.setupStore(
             with: AppState(
@@ -624,18 +770,5 @@ final class BrowserViewControllerStateTests: XCTestCase, StoreTestUtility {
                 ]
             )
         )
-    }
-
-    func setupStore() {
-        StoreTestUtilityHelper.setupStore(
-            with: setupAppState(),
-            middlewares: []
-        )
-    }
-
-    // In order to avoid flaky tests, we should reset the store
-    // similar to production
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
     }
 }

@@ -1,3 +1,6 @@
+/* iOS Home screen shortcut menu: Option to launch the app to the app icon customization screen */
+"App Icon" = "Нишонаи барнома";
+
 /* (No Comment) */
 "New Private Tab" = "Варақаи хусусии нав";
 
@@ -5,7 +8,7 @@
 "New Tab" = "Варақаи нав";
 
 /* Privacy - Camera Usage Description */
-"NSCameraUsageDescription" = "Браузери «Firefox» барои тасвирбардорӣ кардани рамзҳои «QR», гирифтани акс ва видео камераи шуморо истифода мебарад.";
+"NSCameraUsageDescription" = "Браузери «Firefox» барои тасвирбардорӣ кардани рамзҳои «QR», гирифтани акс ва видео метавонад аз камераи шумо истифода барад.";
 
 /* Privacy - Face ID Usage Description */
 "NSFaceIDUsageDescription" = "Браузери «Firefox» барои пайдо кардани дастрасӣ ба ниҳонвожаҳои нигоҳдошташуда ва тарзҳои пардохт, низоми «Face ID»-ро талаб мекунад.";
@@ -20,7 +23,7 @@
 "NSPhotoLibraryAddUsageDescription" = "Ин ба шумо барои нигоҳдории аксҳо имкон медиҳад.";
 
 /* Privacy - Speech Recognition Usage Description */
-"NSSpeechRecognitionUsageDescription" = "Браузери «Firefox» барои ҷустуҷӯи овозӣ аз шинохти нутқ истифода мебарад, то тавонад овози шуморо ба матн табдил диҳад.";
+"NSSpeechRecognitionUsageDescription" = "Ин ба браузери «Firefox» имкон медиҳад, то тавонад овози шуморо ба матн табдил диҳад.";
 
 /* (No Comment) */
 "Scan QR Code" = "Рамзи QR-ро аксбардорӣ намоед";

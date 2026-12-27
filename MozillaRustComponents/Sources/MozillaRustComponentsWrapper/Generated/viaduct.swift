@@ -39,6 +39,52 @@ fileprivate extension ForeignBytes {
     init(bufferPointer: UnsafeBufferPointer<UInt8>) {
         self.init(len: Int32(bufferPointer.count), data: bufferPointer.baseAddress)
     }
+
+    init(rawBufferPointer: UnsafeRawBufferPointer) {
+        self.init(
+            len: Int32(rawBufferPointer.count),
+            data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+}
+
+// Converter for `&[u8]` / `[ByRef] bytes` arguments.
+//
+// Conforms to `FfiConverter` so the compiler enforces the full converter
+// method set. Only the scope-bound `lower(_:_body:)` overload is sound —
+// zero-copy byte buffers only flow foreign -> Rust, and only in argument
+// position. The four protocol-witness methods (`lift`, `lower`, `read`,
+// `write`) `fatalError` at runtime if anyone reaches them.
+//
+// The scope-bound `lower` takes a closure because the `ForeignBytes`
+// pointer is only guaranteed valid for the duration of
+// `Data.withUnsafeBytes`. Callers must run the full FFI call inside
+// the closure body.
+fileprivate enum FfiConverterByRefBytes: FfiConverter {
+    typealias SwiftType = Data
+    typealias FfiType = ForeignBytes
+
+    static func lower<R>(_ value: Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeBytes { rawBuf in
+            try body(ForeignBytes(rawBufferPointer: rawBuf))
+        }
+    }
+
+    static func lower(_ value: Data) -> ForeignBytes {
+        fatalError("ByRef bytes cannot use the plain lower: returning ForeignBytes escapes the Data.withUnsafeBytes scope. Use the scope-bound lower(_:_body:) overload instead.")
+    }
+
+    static func lift(_ value: ForeignBytes) throws -> Data {
+        fatalError("ByRef bytes cannot be lifted: zero-copy &[u8] only flows foreign->Rust")
+    }
+
+    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        fatalError("ByRef bytes cannot be read from a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+
+    static func write(_ value: Data, into buf: inout [UInt8]) {
+        fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
 }
 
 // For every type used in the interface, we provide helper methods for conveniently
@@ -469,7 +515,11 @@ fileprivate struct FfiConverterString: FfiConverter {
             return String()
         }
         let bytes = UnsafeBufferPointer<UInt8>(start: value.data!, count: Int(value.len))
-        return String(bytes: bytes, encoding: String.Encoding.utf8)!
+        // Use Swift's native UTF-8 decoder; `String(bytes:encoding:.utf8)` goes
+        // through Foundation's NSString and silently strips a leading U+FEFF BOM.
+        // Invalid UTF-8 substitutes U+FFFD instead of trapping (unreachable
+        // given Rust's `String` invariant).
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     public static func lower(_ value: String) -> RustBuffer {
@@ -485,7 +535,8 @@ fileprivate struct FfiConverterString: FfiConverter {
 
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> String {
         let len: Int32 = try readInt(&buf)
-        return String(bytes: try readBytes(&buf, count: Int(len)), encoding: String.Encoding.utf8)!
+        // See `lift` above for why we avoid Foundation's NSString-backed decoder here.
+        return String(decoding: try readBytes(&buf, count: Int(len)), as: UTF8.self)
     }
 
     public static func write(_ value: String, into buf: inout [UInt8]) {
@@ -579,8 +630,7 @@ open func sendRequest(request: Request, settings: ClientSettings)async throws  -
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_viaduct_fn_method_backend_send_request(
-                    self.uniffiCloneHandle(),
-                    FfiConverterTypeRequest_lower(request),FfiConverterTypeClientSettings_lower(settings)
+                        self.uniffiCloneHandle(),FfiConverterTypeRequest_lower(request),FfiConverterTypeClientSettings_lower(settings)
                 )
             },
             pollFunc: ffi_viaduct_rust_future_poll_rust_buffer,
@@ -603,9 +653,8 @@ fileprivate struct UniffiCallbackInterfaceBackend {
     // Create the VTable using a series of closures.
     // Swift automatically converts these into C callback functions.
     //
-    // This creates 1-element array, since this seems to be the only way to construct a const
-    // pointer that we can pass to the Rust code.
-    static let vtable: [UniffiVTableCallbackInterfaceBackend] = [UniffiVTableCallbackInterfaceBackend(
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceBackend = UniffiVTableCallbackInterfaceBackend(
         uniffiFree: { (uniffiHandle: UInt64) -> () in
             do {
                 try FfiConverterTypeBackend.handleMap.remove(handle: uniffiHandle)
@@ -665,11 +714,23 @@ fileprivate struct UniffiCallbackInterfaceBackend {
                 droppedCallback: uniffiOutDroppedCallback
             )
         }
-    )]
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceBackend> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceBackend>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
 }
 
 private func uniffiCallbackInitBackend() {
-    uniffi_viaduct_fn_init_callback_vtable_backend(UniffiCallbackInterfaceBackend.vtable)
+    uniffi_viaduct_fn_init_callback_vtable_backend(UniffiCallbackInterfaceBackend.vtablePtr)
 }
 
 #if swift(>=5.8)
@@ -730,6 +791,170 @@ public func FfiConverterTypeBackend_lower(_ value: Backend) -> UInt64 {
 
 
 
+
+
+/**
+ * HTTP Client
+ */
+public protocol ViaductClientProtocol: AnyObject, Sendable {
+    
+    func send(request: Request) async throws  -> Response
+    
+    func sendSync(request: Request) throws  -> Response
+    
+}
+/**
+ * HTTP Client
+ */
+open class ViaductClient: ViaductClientProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_viaduct_fn_clone_client(self.handle, $0) }
+    }
+public convenience init(settings: ClientSettings) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_viaduct_fn_constructor_client_new(
+        FfiConverterTypeClientSettings_lower(settings),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_viaduct_fn_free_client(handle, $0) }
+    }
+
+    
+    /**
+     * Create a client that uses OHTTP with the specified channel for all requests
+     */
+public static func withOhttpChannel(channel: String, settings: ClientSettings)throws  -> ViaductClient  {
+    return try  FfiConverterTypeViaductClient_lift(try rustCallWithError(FfiConverterTypeViaductError_lift) {
+        uniffiCallStatus in
+    uniffi_viaduct_fn_constructor_client_with_ohttp_channel(
+        FfiConverterString.lower(channel),
+        FfiConverterTypeClientSettings_lower(settings),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+open func send(request: Request)async throws  -> Response  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_viaduct_fn_method_client_send(
+                        self.uniffiCloneHandle(),FfiConverterTypeRequest_lower(request)
+                )
+            },
+            pollFunc: ffi_viaduct_rust_future_poll_rust_buffer,
+            completeFunc: ffi_viaduct_rust_future_complete_rust_buffer,
+            freeFunc: ffi_viaduct_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeResponse_lift,
+            errorHandler: FfiConverterTypeViaductError_lift
+        )
+}
+    
+open func sendSync(request: Request)throws  -> Response  {
+    return try  FfiConverterTypeResponse_lift(try rustCallWithError(FfiConverterTypeViaductError_lift) {
+        uniffiCallStatus in
+    uniffi_viaduct_fn_method_client_send_sync(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeRequest_lower(request),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeViaductClient: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = ViaductClient
+
+    public static func lift(_ handle: UInt64) throws -> ViaductClient {
+        return ViaductClient(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: ViaductClient) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ViaductClient {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: ViaductClient, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeViaductClient_lift(_ handle: UInt64) throws -> ViaductClient {
+    return try FfiConverterTypeViaductClient.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeViaductClient_lower(_ value: ViaductClient) -> UInt64 {
+    return FfiConverterTypeViaductClient.lower(value)
+}
+
+
+
+
 public struct ClientSettings: Equatable, Hashable {
     /**
      * Timeout for the entire request in ms (0 indicates no timeout).
@@ -756,7 +981,7 @@ public struct ClientSettings: Equatable, Hashable {
     public init(
         /**
          * Timeout for the entire request in ms (0 indicates no timeout).
-         */timeout: UInt32 = UInt32(0), 
+         */timeout: UInt32 = UInt32(60000), 
         /**
          * Maximum amount of redirects to follow (0 means redirects are not allowed)
          */redirectLimit: UInt32 = UInt32(10), 
@@ -1051,8 +1276,7 @@ public func FfiConverterTypeResponse_lower(_ value: Response) -> RustBuffer {
     return FfiConverterTypeResponse.lower(value)
 }
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 /**
  * HTTP Methods.
  *
@@ -1173,15 +1397,23 @@ public func FfiConverterTypeMethod_lower(_ value: Method) -> RustBuffer {
 
 
 
-public enum ViaductError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+public 
+enum ViaductError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
     
     case RequestHeaderError(String
     )
-    case BackendError(String
-    )
     case NetworkError(String
+    )
+    case NetworkTimeoutError
+    /**
+     * Unknown backend error
+     *
+     * If possible, return specific errors like `NetworkError` or `NetworkTimeoutError` rather than
+     * this.
+     */
+    case BackendError(String
     )
     case BackendAlreadyInitialized
     case BackendNotInitialized
@@ -1198,6 +1430,8 @@ public enum ViaductError: Swift.Error, Equatable, Hashable, Foundation.Localized
     case OhttpConfigFetchFailed(String
     )
     case OhttpRequestError(String
+    )
+    case OhttpResponseHttpError(status: UInt16
     )
     case OhttpResponseError(String
     )
@@ -1234,32 +1468,36 @@ public struct FfiConverterTypeViaductError: FfiConverterRustBuffer {
         case 1: return .RequestHeaderError(
             try FfiConverterString.read(from: &buf)
             )
-        case 2: return .BackendError(
+        case 2: return .NetworkError(
             try FfiConverterString.read(from: &buf)
             )
-        case 3: return .NetworkError(
+        case 3: return .NetworkTimeoutError
+        case 4: return .BackendError(
             try FfiConverterString.read(from: &buf)
             )
-        case 4: return .BackendAlreadyInitialized
-        case 5: return .BackendNotInitialized
-        case 6: return .SetBackendError
-        case 7: return .UrlError(
+        case 5: return .BackendAlreadyInitialized
+        case 6: return .BackendNotInitialized
+        case 7: return .SetBackendError
+        case 8: return .UrlError(
             try FfiConverterString.read(from: &buf)
             )
-        case 8: return .NonTlsUrl
-        case 9: return .OhttpChannelNotConfigured(
+        case 9: return .NonTlsUrl
+        case 10: return .OhttpChannelNotConfigured(
             try FfiConverterString.read(from: &buf)
             )
-        case 10: return .OhttpConfigFetchFailed(
+        case 11: return .OhttpConfigFetchFailed(
             try FfiConverterString.read(from: &buf)
             )
-        case 11: return .OhttpRequestError(
+        case 12: return .OhttpRequestError(
             try FfiConverterString.read(from: &buf)
             )
-        case 12: return .OhttpResponseError(
+        case 13: return .OhttpResponseHttpError(
+            status: try FfiConverterUInt16.read(from: &buf)
+            )
+        case 14: return .OhttpResponseError(
             try FfiConverterString.read(from: &buf)
             )
-        case 13: return .OhttpNotSupported
+        case 15: return .OhttpNotSupported
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -1277,59 +1515,68 @@ public struct FfiConverterTypeViaductError: FfiConverterRustBuffer {
             FfiConverterString.write(v1, into: &buf)
             
         
-        case let .BackendError(v1):
+        case let .NetworkError(v1):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(v1, into: &buf)
             
         
-        case let .NetworkError(v1):
+        case .NetworkTimeoutError:
             writeInt(&buf, Int32(3))
+        
+        
+        case let .BackendError(v1):
+            writeInt(&buf, Int32(4))
             FfiConverterString.write(v1, into: &buf)
             
         
         case .BackendAlreadyInitialized:
-            writeInt(&buf, Int32(4))
-        
-        
-        case .BackendNotInitialized:
             writeInt(&buf, Int32(5))
         
         
-        case .SetBackendError:
+        case .BackendNotInitialized:
             writeInt(&buf, Int32(6))
         
         
-        case let .UrlError(v1):
+        case .SetBackendError:
             writeInt(&buf, Int32(7))
+        
+        
+        case let .UrlError(v1):
+            writeInt(&buf, Int32(8))
             FfiConverterString.write(v1, into: &buf)
             
         
         case .NonTlsUrl:
-            writeInt(&buf, Int32(8))
+            writeInt(&buf, Int32(9))
         
         
         case let .OhttpChannelNotConfigured(v1):
-            writeInt(&buf, Int32(9))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .OhttpConfigFetchFailed(v1):
             writeInt(&buf, Int32(10))
             FfiConverterString.write(v1, into: &buf)
             
         
-        case let .OhttpRequestError(v1):
+        case let .OhttpConfigFetchFailed(v1):
             writeInt(&buf, Int32(11))
             FfiConverterString.write(v1, into: &buf)
             
         
-        case let .OhttpResponseError(v1):
+        case let .OhttpRequestError(v1):
             writeInt(&buf, Int32(12))
             FfiConverterString.write(v1, into: &buf)
             
         
-        case .OhttpNotSupported:
+        case let .OhttpResponseHttpError(status):
             writeInt(&buf, Int32(13))
+            FfiConverterUInt16.write(status, into: &buf)
+            
+        
+        case let .OhttpResponseError(v1):
+            writeInt(&buf, Int32(14))
+            FfiConverterString.write(v1, into: &buf)
+            
+        
+        case .OhttpNotSupported:
+            writeInt(&buf, Int32(15))
         
         }
     }
@@ -1450,10 +1697,6 @@ fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
 }
 
 
-/**
- * Typealias from the type name used in the UDL file to the builtin type.  This
- * is needed because the UDL type name is used in function/method signatures.
- */
 public typealias Headers = [String: String]
 
 #if swift(>=5.8)
@@ -1494,10 +1737,6 @@ public func FfiConverterTypeHeaders_lower(_ value: Headers) -> RustBuffer {
 
 
 
-/**
- * Typealias from the type name used in the UDL file to the builtin type.  This
- * is needed because the UDL type name is used in function/method signatures.
- */
 public typealias ViaductUrl = String
 
 #if swift(>=5.8)
@@ -1711,9 +1950,10 @@ public func sendOhttpRequest(request: Request, channel: String)async throws  -> 
             errorHandler: FfiConverterTypeViaductError_lift
         )
 }
-public func initBackend(backend: Backend)throws   {try rustCallWithError(FfiConverterTypeViaductError_lift) {
+public func initBackend(backend: Backend)  {try! rustCall() {
+        uniffiCallStatus in
     uniffi_viaduct_fn_func_init_backend(
-        FfiConverterTypeBackend_lower(backend),$0
+        FfiConverterTypeBackend_lower(backend),uniffiCallStatus
     )
 }
 }
@@ -1721,7 +1961,8 @@ public func initBackend(backend: Backend)throws   {try rustCallWithError(FfiConv
  * Clear all OHTTP channel configurations
  */
 public func clearOhttpChannels()  {try! rustCall() {
-    uniffi_viaduct_fn_func_clear_ohttp_channels($0
+        uniffiCallStatus in
+    uniffi_viaduct_fn_func_clear_ohttp_channels(uniffiCallStatus
     )
 }
 }
@@ -1732,7 +1973,8 @@ public func clearOhttpChannels()  {try! rustCall() {
  * - "merino": For Firefox Suggest recommendations through Merino's dedicated relay/gateway
  */
 public func configureDefaultOhttpChannels()throws   {try rustCallWithError(FfiConverterTypeViaductError_lift) {
-    uniffi_viaduct_fn_func_configure_default_ohttp_channels($0
+        uniffiCallStatus in
+    uniffi_viaduct_fn_func_configure_default_ohttp_channels(uniffiCallStatus
     )
 }
 }
@@ -1741,9 +1983,10 @@ public func configureDefaultOhttpChannels()throws   {try rustCallWithError(FfiCo
  * If an existing OHTTP config exists with the same name, it will be overwritten
  */
 public func configureOhttpChannel(channel: String, config: OhttpConfig)throws   {try rustCallWithError(FfiConverterTypeViaductError_lift) {
+        uniffiCallStatus in
     uniffi_viaduct_fn_func_configure_ohttp_channel(
         FfiConverterString.lower(channel),
-        FfiConverterTypeOhttpConfig_lower(config),$0
+        FfiConverterTypeOhttpConfig_lower(config),uniffiCallStatus
     )
 }
 }
@@ -1752,7 +1995,8 @@ public func configureOhttpChannel(channel: String, config: OhttpConfig)throws   
  */
 public func listOhttpChannels() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
-    uniffi_viaduct_fn_func_list_ohttp_channels($0
+        uniffiCallStatus in
+    uniffi_viaduct_fn_func_list_ohttp_channels(uniffiCallStatus
     )
 })
 }
@@ -1760,7 +2004,8 @@ public func listOhttpChannels() -> [String]  {
  * Allow non-HTTPS requests to the emulator loopback URL
  */
 public func allowAndroidEmulatorLoopback()  {try! rustCall() {
-    uniffi_viaduct_fn_func_allow_android_emulator_loopback($0
+        uniffiCallStatus in
+    uniffi_viaduct_fn_func_allow_android_emulator_loopback(uniffiCallStatus
     )
 }
 }
@@ -1771,8 +2016,9 @@ public func allowAndroidEmulatorLoopback()  {try! rustCall() {
  * header is set in the Request.
  */
 public func setGlobalDefaultUserAgent(userAgent: String)  {try! rustCall() {
+        uniffiCallStatus in
     uniffi_viaduct_fn_func_set_global_default_user_agent(
-        FfiConverterString.lower(userAgent),$0
+        FfiConverterString.lower(userAgent),uniffiCallStatus
     )
 }
 }
@@ -1792,31 +2038,43 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_viaduct_checksum_func_send_ohttp_request() != 6311) {
+    if (uniffi_viaduct_checksum_func_send_ohttp_request() != 60356) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_func_init_backend() != 54406) {
+    if (uniffi_viaduct_checksum_func_init_backend() != 34397) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_func_clear_ohttp_channels() != 2859) {
+    if (uniffi_viaduct_checksum_func_clear_ohttp_channels() != 21471) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_func_configure_default_ohttp_channels() != 1921) {
+    if (uniffi_viaduct_checksum_func_configure_default_ohttp_channels() != 48511) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_func_configure_ohttp_channel() != 19406) {
+    if (uniffi_viaduct_checksum_func_configure_ohttp_channel() != 33688) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_func_list_ohttp_channels() != 38695) {
+    if (uniffi_viaduct_checksum_func_list_ohttp_channels() != 43749) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_func_allow_android_emulator_loopback() != 12993) {
+    if (uniffi_viaduct_checksum_func_allow_android_emulator_loopback() != 27278) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_func_set_global_default_user_agent() != 45260) {
+    if (uniffi_viaduct_checksum_func_set_global_default_user_agent() != 48124) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_viaduct_checksum_method_backend_send_request() != 64490) {
+    if (uniffi_viaduct_checksum_method_backend_send_request() != 3462) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_viaduct_checksum_method_client_send() != 59889) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_viaduct_checksum_method_client_send_sync() != 23145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_viaduct_checksum_constructor_client_new() != 7898) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_viaduct_checksum_constructor_client_with_ohttp_channel() != 16163) {
         return InitializationResult.apiChecksumMismatch
     }
 

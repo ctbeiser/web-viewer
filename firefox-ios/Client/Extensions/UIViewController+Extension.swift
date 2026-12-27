@@ -24,15 +24,23 @@ enum NavigationItemText {
     }
 }
 
-struct ViewControllerConsts {
-    struct PreferredSize {
+enum ViewControllerConsts {
+    enum PreferredSize {
         static let IntroViewController = CGSize(width: 570, height: 755)
-        static let UpdateViewController = CGSize(width: 375, height: 667)
         static let DBOnboardingViewController = CGSize(width: 624, height: 680)
     }
 }
 
 extension UIViewController {
+    /// The last controller in this controller's presentation chain that isn't being dismissed.
+    var topmostPresentedViewController: UIViewController {
+        var top = self
+        while let next = top.presentedViewController, !next.isBeingDismissed {
+            top = next
+        }
+        return top
+    }
+
     /// Determines whether, based on size class, the particular view controller should
     /// use iPad setup, as defined by design requirements. All iPad devices use a
     /// combination of either (.compact, .regular) or (.regular, .regular) size class
@@ -61,7 +69,11 @@ extension UIViewController {
         vcBeingPresented: UIViewController,
         topTabsVisible: Bool
     ) {
-        guard let uuid = (view as ThemeUUIDIdentifiable).currentWindowUUID else { return }
+        // A full screen modal removes the presenter's view from the window, so prefer the
+        // presenter's own window UUID over the one derived from its view.
+        guard let uuid = (self as? ThemeUUIDIdentifiable)?.currentWindowUUID
+                ?? (view as ThemeUUIDIdentifiable).currentWindowUUID
+        else { return }
 
         let vcToPresent = vcBeingPresented
         let buttonItem = UIBarButtonItem(

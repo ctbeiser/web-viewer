@@ -6,6 +6,7 @@ import WebKit
 import Shared
 import Common
 import CryptoKit
+import WebEngine
 
 enum BlocklistCategory: CaseIterable {
     case advertising
@@ -27,6 +28,25 @@ enum BlocklistCategory: CaseIterable {
         case .fingerprinting:
             return .fingerprinting
         }
+    }
+
+    /// A stable string identifier used to persist per-category stats. Unlike the
+    /// enum case order, this value is guaranteed not to change, so serialized
+    /// stats remain readable even if the enum is reordered or extended.
+    var storageKey: String {
+        switch self {
+        case .advertising: return "advertising"
+        case .analytics: return "analytics"
+        case .social: return "social"
+        case .cryptomining: return "cryptomining"
+        case .fingerprinting: return "fingerprinting"
+        }
+    }
+
+    init?(storageKey: String) {
+        guard let match = BlocklistCategory.allCases.first(where: { $0.storageKey == storageKey })
+        else { return nil }
+        self = match
     }
 }
 
@@ -103,7 +123,7 @@ enum BlockerStatus: String {
     case blocking
 }
 
-struct NoImageModeDefaults {
+enum NoImageModeDefaults {
     static let Script =
     """
     [{"trigger":{"url-filter":".*","resource-type":["image"]},"action":{"type":"block"}}]
@@ -111,13 +131,25 @@ struct NoImageModeDefaults {
     static let ScriptName = "images"
 }
 
+/// Only added while the VPN proxy is on. WebKit checks DNS prefetch against `ping` rules, and before
+/// iOS 27.2 DNS prefetch resolves outside the proxy. Also blocks preconnect hints and `<a ping>`.
+enum ProxyLeakGuardRuleDefaults {
+    static let Script =
+    """
+    [{"trigger":{"url-filter":".*","resource-type":["ping"]},"action":{"type":"block"}}]
+    """
+    static let ScriptName = "proxy-leak-guard"
+}
+
 @MainActor
-class ContentBlocker {
+class ContentBlocker: Notifiable {
     var safelistedDomains = SafelistedDomains()
     let ruleStore = WKContentRuleListStore.default()
     var blockImagesRule: WKContentRuleList?
+    var proxyLeakGuardRule: WKContentRuleList?
     var setupCompleted = false
     let logger: Logger
+    var adBlockerListFetcher: AdBlockerListFetcherProtocol = ASAdBlockerListFetcher()
 
     static let shared = ContentBlocker()
 
@@ -126,6 +158,7 @@ class ContentBlocker {
 
         // Compile No Image Mode script
         compileNoImageModeScript()
+        compileProxyLeakGuardRule()
 
         // Read the safelist at startup
         if let list = readSafelistFile() {
@@ -145,6 +178,28 @@ class ContentBlocker {
                 }
             }
         }
+
+        startObservingNotifications(
+            withNotificationCenter: NotificationCenter.default,
+            forObserver: self,
+            observing: [.remoteSettingsDidSync]
+        )
+    }
+
+    nonisolated func handleNotifications(_ notification: Notification) {
+        switch notification.name {
+        case .remoteSettingsDidSync:
+            guard let collections = notification.userInfo?["updatedCollections"] as? [String],
+                  collections.contains(ASRemoteSettingsCollection.trackingProtectionLists.rawValue) else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                await self?.reloadAdBlockerList()
+                self?.prefsChanged()
+            }
+        default:
+            break
+        }
     }
 
     func prefsChanged() {
@@ -161,9 +216,10 @@ class ContentBlocker {
         forTab tab: ContentBlockerTab,
         isEnabled: Bool,
         rules: [String],
+        isProxyEnabled: Bool = DefaultWKEngineConfigurationProvider.isProxyEnabled,
         completion: (() -> Void)?
     ) {
-        removeTrackingProtection(forTab: tab)
+        removeTrackingProtection(forTab: tab, isProxyEnabled: isProxyEnabled)
 
         guard isEnabled else {
             completion?()
@@ -187,11 +243,15 @@ class ContentBlocker {
         }
     }
 
-    private func removeTrackingProtection(forTab tab: ContentBlockerTab) {
+    private func removeTrackingProtection(forTab tab: ContentBlockerTab, isProxyEnabled: Bool) {
         tab.currentWebView()?.configuration.userContentController.removeAllContentRuleLists()
 
         // Add back the block images rule (if needed) after having removed all rules.
         if let rule = blockImagesRule, tab.imageContentBlockingEnabled() {
+            add(contentRuleList: rule, toTab: tab)
+        }
+
+        if let rule = proxyLeakGuardRule, isProxyEnabled {
             add(contentRuleList: rule, toTab: tab)
         }
     }
@@ -219,6 +279,22 @@ class ContentBlocker {
                 }
 
                 self.blockImagesRule = rule
+        }
+    }
+
+    func compileProxyLeakGuardRule(completion: (() -> Void)? = nil) {
+        let logger = self.logger
+        ruleStore?.compileContentRuleList(
+            forIdentifier: ProxyLeakGuardRuleDefaults.ScriptName,
+            encodedContentRuleList: ProxyLeakGuardRuleDefaults.Script) { rule, error in
+                if let error {
+                    logger.log("Proxy leak guard rule failed compilation: \(error)",
+                               level: .warning,
+                               category: .adblock)
+                    assertionFailure()
+                }
+                self.proxyLeakGuardRule = rule
+                completion?()
         }
     }
 
@@ -280,6 +356,8 @@ extension ContentBlocker {
     }
 
     func removeAllRulesInStore(completion: @escaping () -> Void) {
+        // Drop the ad-blocker list's cached hash so `reloadAdBlockerList` recompiles it after a wipe.
+        UserDefaults.standard.removeObject(forKey: ASAdBlockerListFetcher.adBlockerRecordID)
         let dispatchGroup = DispatchGroup()
         let logger = self.logger
         ruleStore?.getAvailableContentRuleListIdentifiers { [weak self] available in
@@ -388,7 +466,10 @@ extension ContentBlocker {
                 self?.logger.log("Will compile list: \(filename)", level: .info, category: .adblock)
                 self?.loadJsonFromBundle(forResource: filename) { jsonString in
                     ensureMainThread {
-                        var str = jsonString
+                        // Ensure JSON is lowercase only. WebKit rules expect lowercase
+                        // domains (and no other part of the JSON should be uppercase).
+                        // Introduced with FXIOS-16380.
+                        var str = jsonString.lowercased()
 
                         // Here we find the closing array bracket in the JSON string
                         // and append our safelist as a rule to the end of the JSON.
@@ -439,6 +520,46 @@ extension ContentBlocker {
             logger.log("Nil rule set for BlockList.", level: .warning, category: .adblock)
             assertionFailure()
             return
+        }
+    }
+
+    func reloadAdBlockerList() async {
+        guard let encoded = await fetchAdBlockerRuleJSON() else {
+            logger.log("Skipping ad-blocker list, none available.", level: .info, category: .adblock)
+            return
+        }
+        await compileAdBlockerList(encoded)
+    }
+
+    private func fetchAdBlockerRuleJSON() async -> String? {
+        guard let json = await adBlockerListFetcher.fetchAdBlockerListJSON(),
+              let range = json.range(of: "]", options: .backwards) else {
+            return nil
+        }
+        return json.replacingCharacters(in: range, with: safelistAsJSON() + "]")
+    }
+
+    private func compileAdBlockerList(_ encoded: String) async {
+        let identifier = ASAdBlockerListFetcher.adBlockerRecordID
+        // If the hash of the encoded list matches the cached hash, we can skip compilation and setup.
+        let hash = calculateHash(for: Data(encoded.utf8))
+        if let hash, hash == UserDefaults.standard.string(forKey: identifier) {
+            return
+        }
+
+        guard let ruleStore else { return }
+        do {
+            let rule = try await ruleStore.compileContentRuleList(
+                forIdentifier: identifier,
+                encodedContentRuleList: encoded
+            )
+            if rule != nil {
+                UserDefaults.standard.set(hash, forKey: identifier)
+            }
+        } catch {
+            logger.log("Ad-blocker list compile failed: \(error.localizedDescription)",
+                       level: .warning,
+                       category: .adblock)
         }
     }
 }

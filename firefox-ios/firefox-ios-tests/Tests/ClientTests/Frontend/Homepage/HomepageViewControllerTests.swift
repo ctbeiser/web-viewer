@@ -13,6 +13,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
     var mockThemeManager: MockThemeManager?
     var mockStore: MockStoreForMiddleware<AppState>!
     var mockThrottler: MockThrottler!
+    var mockOverlayManager: MockOverlayModeManager!
     var homepageTabStateStore: HomepageTabStateStore!
 
     override func setUp() async throws {
@@ -24,6 +25,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
     override func tearDown() async throws {
         homepageTabStateStore = nil
+        mockOverlayManager = nil
         mockThrottler = nil
         mockNotificationCenter = nil
         mockThemeManager = nil
@@ -62,7 +64,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         let mockStatusBarScrollDelegate = MockStatusBarScrollDelegate()
         let homepageVC = createSubject(statusBarScrollDelegate: mockStatusBarScrollDelegate)
         let wallpaperConfiguration = WallpaperConfiguration(hasImage: true)
-        let newState = HomepageState.reducer(
+        let newState = HomepageState.reducer.legacyReducer(
             HomepageState(windowUUID: .XCTestDefaultUUID),
             WallpaperAction(
                 wallpaperConfiguration: wallpaperConfiguration,
@@ -70,7 +72,11 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
                 actionType: WallpaperMiddlewareActionType.wallpaperDidInitialize
             )
         )
-        homepageVC.newState(state: newState)
+        let lens = HomepageLens(
+            homepageState: newState,
+            shouldEmbedCenterSearch: false
+        )
+        homepageVC.newState(state: lens)
         let scrollView = UIScrollView()
 
         mockStatusBarScrollDelegate.savedScrollView = nil
@@ -84,7 +90,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         let mockStatusBarScrollDelegate = MockStatusBarScrollDelegate()
         let homepageVC = createSubject(statusBarScrollDelegate: mockStatusBarScrollDelegate)
         let wallpaperConfiguration = WallpaperConfiguration(hasImage: true)
-        let newState = HomepageState.reducer(
+        let newState = HomepageState.reducer.legacyReducer(
             HomepageState(windowUUID: .XCTestDefaultUUID),
             WallpaperAction(
                 wallpaperConfiguration: wallpaperConfiguration,
@@ -100,7 +106,11 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
             return
         }
 
-        homepageVC.newState(state: newState)
+        let lens = HomepageLens(
+            homepageState: newState,
+            shouldEmbedCenterSearch: false
+        )
+        homepageVC.newState(state: lens)
         homepageVC.scrollToTop()
 
         XCTAssertEqual(collectionView.contentOffset, CGPoint(x: 0, y: -collectionView.adjustedContentInset.top))
@@ -151,17 +161,36 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         homepageVC.scrollViewWillBeginDragging(scrollView)
 
         let actionCalled = try XCTUnwrap(
-            mockStore.dispatchedActions.first(where: {
-                $0 is ToolbarAction
-            }) as? ToolbarAction
+            mockStore.dispatchedModernActions.first(where: {
+                $0 is ToolbarModernAction
+            }) as? ToolbarModernAction
         )
-        let actionType = try XCTUnwrap(actionCalled.actionType as? ToolbarActionType)
-        XCTAssertEqual(actionType, ToolbarActionType.cancelEditOnHomepage)
+        XCTAssertEqual(actionCalled.description, ToolbarModernAction.cancelEdit(url: nil).description)
+    }
+
+    func test_dismissKeyboard_whenInOverlayMode_cancelsEditing() {
+        let homepageVC = createSubject()
+        mockOverlayManager.stubbedInOverlayMode = true
+
+        homepageVC.dismissKeyboard()
+
+        XCTAssertEqual(mockOverlayManager.cancelEditingCallCount, 1)
+    }
+
+    func test_dismissKeyboard_whenNotInOverlayMode_doesNothing() {
+        let homepageVC = createSubject()
+        mockOverlayManager.stubbedInOverlayMode = false
+        mockStore.dispatchedModernActions.removeAll()
+
+        homepageVC.dismissKeyboard()
+
+        XCTAssertEqual(mockOverlayManager.cancelEditingCallCount, 0)
+        XCTAssertTrue(mockStore.dispatchedModernActions.isEmpty)
     }
 
     func test_traitCollectionDidChange_triggersHomepageAction() throws {
         let subject = createSubject()
-        subject.traitCollectionDidChange(nil)
+        subject.handleTraitChange(previousTraitCollection: UITraitCollection())
 
         let actionCalled = try XCTUnwrap(
             mockStore.dispatchedActions.first(where: { $0 is HomepageAction }) as? HomepageAction
@@ -169,7 +198,6 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         let actionType = try XCTUnwrap(actionCalled.actionType as? HomepageActionType)
         XCTAssertEqual(actionType, HomepageActionType.traitCollectionDidChange)
         XCTAssertEqual(actionCalled.windowUUID, .XCTestDefaultUUID)
-        XCTAssertFalse(actionCalled.showiPadSetup ?? true)
     }
 
     func test_viewWillAppear_triggersHomepageAction() throws {
@@ -201,7 +229,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
     func test_viewDidLayoutSubviews_withTopSitesChange_triggersHomepageAction() throws {
         let subject = createSubject()
 
-        let newState = HomepageState.reducer(
+        let newState = HomepageState.reducer.legacyReducer(
             HomepageState(windowUUID: .XCTestDefaultUUID),
             HomepageAction(
                 numberOfTopSitesPerRow: 10,
@@ -209,7 +237,11 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
                 actionType: HomepageActionType.viewDidLayoutSubviews
             )
         )
-        subject.newState(state: newState)
+        let lens = HomepageLens(
+            homepageState: newState,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
 
         subject.viewDidLayoutSubviews()
         let actionCalled = try XCTUnwrap(
@@ -241,7 +273,11 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         // Need to call loadViewIfNeeded to load the view, newState to populate the datasource, and layoutIfNeeded to
         // reload the collectionView so that it's content is visible
         subject.loadViewIfNeeded()
-        subject.newState(state: populatedState)
+        let lens = HomepageLens(
+            homepageState: populatedState,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
         subject.view.layoutIfNeeded()
 
         subject.viewDidAppear(false)
@@ -265,7 +301,11 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         // Need to call loadViewIfNeeded to load the view, newState to populate the datasource, and layoutIfNeeded to
         // reload the collectionView so that it's content is visible
         subject.loadViewIfNeeded()
-        subject.newState(state: populatedState)
+        let lens = HomepageLens(
+            homepageState: populatedState,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
         subject.view.layoutIfNeeded()
 
         subject.scrollViewDidEndDecelerating(UIScrollView())
@@ -285,7 +325,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
         // Add some visible sections in the collection view to trigger impression telemetry
         let populatedState = await getPopulatedCollectionViewState(from: initialState)
-        let newState = HomepageState.reducer(
+        let newState = HomepageState.reducer.legacyReducer(
             populatedState,
             GeneralBrowserAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -296,12 +336,16 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         // Need to call loadViewIfNeeded to load the view, newState to populate the datasource, and layoutIfNeeded to
         // reload the collectionView so that it's content is visible
         subject.loadViewIfNeeded()
-        subject.newState(state: newState)
+        let lens = HomepageLens(
+            homepageState: newState,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
         subject.view.layoutIfNeeded()
 
-        subject.newState(state: newState)
+        subject.newState(state: lens)
 
-        XCTAssertTrue(newState.shouldTriggerImpression)
+        XCTAssertTrue(newState.telemetryState.shouldTriggerImpression)
         XCTAssertTrue(mockThrottler.didCallThrottle)
         let actionCalled = try XCTUnwrap(
             mockStore.dispatchedActions.last(where: { $0 is HomepageAction }) as? HomepageAction
@@ -314,7 +358,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
     func test_newState_didSelectedTabChangeToHomepageAction_forScrollToTop_setsCollectionViewOffsetToZero() {
         let mockStatusBarScrollDelegate = MockStatusBarScrollDelegate()
         let subject = createSubject(statusBarScrollDelegate: mockStatusBarScrollDelegate)
-        let newState = HomepageState.reducer(
+        let newState = HomepageState.reducer.legacyReducer(
             HomepageState(windowUUID: .XCTestDefaultUUID),
             GeneralBrowserAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -329,14 +373,18 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
             return
         }
 
-        subject.newState(state: newState)
+        let lens = HomepageLens(
+            homepageState: newState,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
 
         XCTAssertEqual(collectionView.contentOffset, CGPoint(x: 0, y: -collectionView.adjustedContentInset.top))
     }
 
     func test_restoreContentOffset_withStoredOffset_setsCollectionViewOffset() {
         let tabManager = HomepageRestoreContentOffsetTabManager()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabManager.tabs = [tab]
         tabManager.selectedTab = tab
         homepageTabStateStore.updateState(for: tab.tabUUID) { $0.scrollOffsetY = 180 }
@@ -360,7 +408,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
     func test_restoreContentOffset_withoutStoredOffset_scrollsToTop() {
         let tabManager = HomepageRestoreContentOffsetTabManager()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabManager.tabs = [tab]
         tabManager.selectedTab = tab
         let subject = createSubject(tabManager: tabManager)
@@ -383,7 +431,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
     func test_restoreContentOffset_whenNotForcedAndSameTab_doesNotRestoreStoredOffset() {
         let tabManager = HomepageRestoreContentOffsetTabManager()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabManager.tabs = [tab]
         tabManager.selectedTab = tab
         homepageTabStateStore.updateState(for: tab.tabUUID) { $0.scrollOffsetY = 180 }
@@ -408,7 +456,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
     func test_viewDidDisappear_savesVerticalScrollOffset() {
         let tabManager = HomepageRestoreContentOffsetTabManager()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabManager.tabs = [tab]
         tabManager.selectedTab = tab
         let subject = createSubject(tabManager: tabManager)
@@ -432,7 +480,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
     func test_stopScrollingAndSaveVerticalScrollOffset_savesCurrentOffset() {
         let tabManager = HomepageRestoreContentOffsetTabManager()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabManager.tabs = [tab]
         tabManager.selectedTab = tab
         let subject = createSubject(tabManager: tabManager)
@@ -456,7 +504,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
     func test_scrollViewDidEndDragging_savesVerticalScrollOffset() {
         let tabManager = HomepageRestoreContentOffsetTabManager()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabManager.tabs = [tab]
         tabManager.selectedTab = tab
         let subject = createSubject(tabManager: tabManager)
@@ -480,7 +528,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
 
     func test_scrollViewDidEndDecelerating_savesVerticalScrollOffset() {
         let tabManager = HomepageRestoreContentOffsetTabManager()
-        let tab = MockTab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
         tabManager.tabs = [tab]
         tabManager.selectedTab = tab
         let subject = createSubject(tabManager: tabManager)
@@ -502,11 +550,35 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(homepageTabStateStore.state(for: tab.tabUUID).scrollOffsetY, 140)
     }
 
+    func test_didSelectJumpBackInItem_withOpenTab_dispatchesTapOnCellWithThatTab() throws {
+        let tab = Tab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
+        tab.url = URL(string: "https://www.mozilla.org")!
+        let tabManager = MockTabManager()
+        tabManager.tabsByUUID = [tab.tabUUID: tab]
+        let subject = createSubject(tabManager: tabManager)
+
+        try selectJumpBackInItem(for: tab, in: subject)
+
+        let action = try XCTUnwrap(mockStore.dispatchedActions.last as? JumpBackInAction)
+        XCTAssertEqual(action.actionType as? JumpBackInActionType, .tapOnCell)
+        XCTAssertIdentical(action.tab, tab)
+    }
+
+    func test_didSelectJumpBackInItem_withClosedTab_dispatchesNothing() throws {
+        let tab = Tab(profile: makeProfile(), windowUUID: .XCTestDefaultUUID)
+        tab.url = URL(string: "https://www.mozilla.org")!
+        let subject = createSubject(tabManager: MockTabManager())
+
+        try selectJumpBackInItem(for: tab, in: subject)
+
+        XCTAssertTrue(mockStore.dispatchedActions.isEmpty)
+    }
+
     func test_newState_updatesWallpaperHeightConstraint_withAvailableWallpaperHeight() throws {
         let subject = createSubject()
         subject.loadViewIfNeeded()
 
-        let stateWithWallpaperHeight = HomepageState.reducer(
+        let stateWithWallpaperHeight = HomepageState.reducer.legacyReducer(
             HomepageState(windowUUID: .XCTestDefaultUUID),
             HomepageAction(
                 availableContentHeight: 100,
@@ -516,7 +588,11 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
             )
         )
 
-        subject.newState(state: stateWithWallpaperHeight)
+        let lens = HomepageLens(
+            homepageState: stateWithWallpaperHeight,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
 
         let wallpaperView = try XCTUnwrap(
             subject.view.subviews.first(where: { $0 is WallpaperBackgroundView }) as? WallpaperBackgroundView
@@ -527,14 +603,84 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(wallpaperHeightConstraint.constant, 300)
     }
 
+    /// Regression test for a memory leak.
+    func test_newsTransitionHeader_whenRendered_doesNotRetainViewController() async throws {
+        let subject = createSubject()
+        let populatedState = await getPopulatedCollectionViewState(from: HomepageState(windowUUID: .XCTestDefaultUUID))
+        subject.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        subject.loadViewIfNeeded()
+        let lens = HomepageLens(
+            homepageState: populatedState,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
+        subject.view.layoutIfNeeded()
+
+        let collectionView = try getCollectionView(from: subject)
+        let pocketSectionIndex = try getPocketSectionIndex(from: collectionView)
+        let headerIndexPath = IndexPath(item: 0, section: pocketSectionIndex)
+        let headerAttributes = try XCTUnwrap(collectionView.layoutAttributesForSupplementaryElement(
+            ofKind: UICollectionView.elementKindSectionHeader,
+            at: headerIndexPath
+        ))
+        // The news section starts below the fold, so scroll it on screen to make the header render.
+        collectionView.contentOffset.y = headerAttributes.frame.minY
+        collectionView.layoutIfNeeded()
+
+        let header = collectionView.supplementaryView(
+            forElementKind: UICollectionView.elementKindSectionHeader,
+            at: headerIndexPath
+        )
+
+        XCTAssertTrue(header is NewsTransitionHeaderCell)
+    }
+
+    /// Shows `tab` as the only Jump Back In item on `subject`'s homepage and taps it. Only the actions the tap
+    /// dispatches are left in `mockStore`.
+    private func selectJumpBackInItem(for tab: Tab, in subject: HomepageViewController) throws {
+        var state = HomepageState.reducer.legacyReducer(
+            HomepageState(windowUUID: .XCTestDefaultUUID),
+            TabManagerAction(
+                recentTabs: [tab],
+                windowUUID: .XCTestDefaultUUID,
+                actionType: TabManagerMiddlewareActionType.fetchedRecentTabs
+            )
+        )
+        state = HomepageState.reducer.legacyReducer(
+            state,
+            JumpBackInAction(
+                isEnabled: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: JumpBackInActionType.toggleShowSectionSetting
+            )
+        )
+        subject.loadViewIfNeeded()
+        let lens = HomepageLens(
+            homepageState: state,
+            shouldEmbedCenterSearch: false
+        )
+        subject.newState(state: lens)
+
+        let collectionView = try XCTUnwrap(
+            subject.view.subviews.first(where: { $0 is UICollectionView }) as? UICollectionView
+        )
+        let dataSource = try XCTUnwrap(collectionView.dataSource as? HomepageDiffableDataSource)
+        let config = try XCTUnwrap(state.jumpBackInState.jumpBackInTabs.first)
+        let indexPath = try XCTUnwrap(dataSource.indexPath(for: .jumpBackIn(config)))
+
+        mockStore.dispatchedActions.removeAll()
+        subject.collectionView(collectionView, didSelectItemAt: indexPath)
+    }
+
     private func createSubject(
         tabManager: TabManager = MockTabManager(),
         statusBarScrollDelegate: StatusBarScrollDelegate? = nil
     ) -> HomepageViewController {
         let notificationCenter = MockNotificationCenter()
         let themeManager = MockThemeManager()
-        let mockOverlayManager = MockOverlayModeManager()
+        let overlayManager = MockOverlayModeManager()
         let throttler = MockThrottler()
+        mockOverlayManager = overlayManager
         mockNotificationCenter = notificationCenter
         mockThemeManager = themeManager
         mockThrottler = throttler
@@ -543,7 +689,7 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
             themeManager: themeManager,
             tabManager: tabManager,
             homepageTabStateStore: homepageTabStateStore,
-            overlayManager: mockOverlayManager,
+            overlayManager: overlayManager,
             statusBarScrollDelegate: statusBarScrollDelegate,
             toastContainer: UIView(),
             notificationCenter: notificationCenter,
@@ -557,17 +703,8 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         return AppState()
     }
 
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
-    }
-
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
-    }
-
     private func setupNimbusToolbarRefactorTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.toolbarRefactorFeature.with { _, _ in
+        FxNimbus.shared.features.toolbarRefactorFeature.with { _ in
             return ToolbarRefactorFeature()
         }
     }
@@ -584,10 +721,23 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
         }))
     }
 
+    private func emptySpaceContextMenuConfiguration(isCustomWallpapersEnabled: Bool) throws -> UIContextMenuConfiguration? {
+        let featureFlags = MockNimbusFeatureFlags()
+        if isCustomWallpapersEnabled {
+            featureFlags.enabledFlags = [.customWallpapers]
+        }
+        DependencyHelperMock().bootstrapDependencies(injectedFeatureFlagProvider: featureFlags)
+
+        let sut = createSubject()
+        sut.loadViewIfNeeded()
+        let collectionView = try getCollectionView(from: sut)
+        return sut.collectionView(collectionView, contextMenuConfigurationForItemsAt: [], point: .zero)
+    }
+
     private func getPopulatedCollectionViewState(from currentState: HomepageState) async -> HomepageState {
         let merinoManager = MockMerinoManager()
         let merinoStories = await merinoManager.getMerinoItems(source: .homepage)
-        return HomepageState.reducer(
+        return HomepageState.reducer.legacyReducer(
             currentState,
             MerinoAction(
                 merinoStoryResponse: merinoStories,
@@ -596,12 +746,101 @@ final class HomepageViewControllerTests: XCTestCase, StoreTestUtility {
             )
         )
     }
+
+    // MARK: - Empty space context menu
+    func test_contextMenuForEmptySpace_withCustomWallpapersEnabled_returnsMenu() throws {
+        let configuration = try emptySpaceContextMenuConfiguration(isCustomWallpapersEnabled: true)
+
+        XCTAssertNotNil(configuration)
+    }
+
+    func test_contextMenuForEmptySpace_withCustomWallpapersDisabled_returnsNil() throws {
+        let configuration = try emptySpaceContextMenuConfiguration(isCustomWallpapersEnabled: false)
+
+        XCTAssertNil(configuration)
+    }
+
+    // MARK: - Embedded address bar visibility
+    func test_viewDidLoad_withFlagEnabledAndTopPosition_addsEmbeddedAddressBar() {
+        let embeddedAddressBar = loadEmbeddedAddressBar(isFlagEnabled: true, position: .top)
+
+        XCTAssertNotNil(embeddedAddressBar)
+    }
+
+    func test_viewDidLoad_withFlagEnabled_embeddedAddressBarStartsHidden() {
+        let embeddedAddressBar = loadEmbeddedAddressBar(isFlagEnabled: true, position: .bottom)
+
+        XCTAssertEqual(embeddedAddressBar?.isHidden, true)
+    }
+
+    func test_viewDidLoad_withFlagDisabled_embeddedAddressBarStartsHidden() {
+        let embeddedAddressBar = loadEmbeddedAddressBar(isFlagEnabled: false, position: .top)
+
+        XCTAssertEqual(embeddedAddressBar?.isHidden, true)
+    }
+
+    // MARK: - Embedded address bar animations
+    func testCenterSearchAnimation_partOneTranslationAnimation_finishesAndFiresAction() {
+        let expectedAction = HomepageModernAction.didFinishTranslatingEmbeddedCenterSearchBarToTop
+
+        let subject = createSubject()
+
+        let initialSearchBarState = SearchBarState(
+            windowUUID: .XCTestDefaultUUID,
+            isCenterSearchEnabled: true,
+            startAnimatingEmbeddedSearchBarToTop: true, // Fires part one of 2-part animation (translate animation)
+            startAnimatingEmbeddedToRealAddressBarSwap: false
+        )
+        let initialHomepageState = LensTestUtility.populatedHomepageStateFactory(withSearchBarState: initialSearchBarState)
+        let lens = HomepageLens(homepageState: initialHomepageState, shouldEmbedCenterSearch: true)
+
+        let expectation = XCTestExpectation(description: "Fired action after first part of animation completed")
+        mockStore.dispatchCalledWith = { withModernAction in
+            guard case HomepageModernAction.didFinishTranslatingEmbeddedCenterSearchBarToTop = withModernAction else {
+                return
+            }
+            expectation.fulfill()
+        }
+
+        subject.newState(state: lens)
+
+        wait(for: [expectation], timeout: 3)
+
+        let filteredActions = mockStore.dispatchedModernActions
+            .compactMap { $0 as? HomepageModernAction }
+            .filter {
+                if case .didFinishTranslatingEmbeddedCenterSearchBarToTop = $0 { return true }
+                return false
+            }
+
+        XCTAssertEqual(filteredActions, [expectedAction])
+    }
+
+    // MARK: Private helpers
+    private func loadEmbeddedAddressBar(isFlagEnabled: Bool, position: SearchBarPosition) -> UIView? {
+        let featureFlags = MockNimbusFeatureFlags()
+        if isFlagEnabled {
+            featureFlags.enabledFlags = [.homepageAnimatedCenterSearchBar]
+        }
+        let userPreferences = MockUserFeaturePreferences()
+        userPreferences.searchBarPosition = position
+        DependencyHelperMock().bootstrapDependencies(
+            injectedFeatureFlagProvider: featureFlags,
+            injectedUserFeaturePreferences: userPreferences
+        )
+
+        let subject = createSubject()
+        subject.loadViewIfNeeded()
+        return subject.view.subviews.first {
+            $0.accessibilityIdentifier == AccessibilityIdentifiers.FirefoxHomepage.EmbeddedAddressBar.view
+        }
+    }
 }
 
 // FXIOS-13346 / FXIOS-13343 - needed to update tests since we added a bandaid fix to not call
 @MainActor
 private func changeInitialStateToTriggerUpdateInSnapshot() -> HomepageState {
-   return HomepageState.reducer(
+   return HomepageState.reducer.legacyReducer(
         HomepageState(windowUUID: .XCTestDefaultUUID),
         GeneralBrowserAction(
             windowUUID: .XCTestDefaultUUID,

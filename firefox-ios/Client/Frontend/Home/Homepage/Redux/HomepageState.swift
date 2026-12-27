@@ -3,49 +3,26 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Common
-import CopyWithUpdates
+import ModifiedCopy
 import Redux
 
-@CopyWithUpdates
 struct HomepageState: ScreenState, Equatable {
     var windowUUID: WindowUUID
 
     // Homepage sections state in the order they appear on the collection view
     let headerState: HeaderState
+    let privacyNoticeState: PrivacyNoticeState
+    let notificationCardState: NotificationCardState
     let messageState: MessageCardState
     let topSitesState: TopSitesSectionState
-    let searchState: SearchBarState
+    let webWidgetState: WebWidgetState
+    let searchBarState: SearchBarState
     let jumpBackInState: JumpBackInSectionState
+    let trackerBlockerModuleState: TrackerBlockerModuleState
     let bookmarkState: BookmarksSectionState
-    let worldcupState: WorldCupSectionState
     let merinoState: MerinoState
     let wallpaperState: WallpaperState
-
-    /// FXIOS-11504 - This is mainly used for telemetry for top sites and merino and presenting CFRs.
-    /// At this time, we are keeping `isZeroSearch` the same as legacy. However, we should revisit this value
-    /// and confirm what the expectation is, as it seems inconsistent. See more details in ticket.
-    ///
-    /// FXIOS-6203 - Comment from legacy homepage:
-    /// `isZeroSearch` is true when the homepage is created from the tab tray, a long press
-    /// on the tab bar to open a new tab or by pressing the home page button on the tab bar.
-    /// The zero search page, aka when the home page is shown by clicking the url bar from a loaded web page.
-    /// This needs to be set properly for telemetry and the contextual pop overs that appears on homepage
-    let isZeroSearch: Bool
-    let shouldTriggerImpression: Bool
-
-    /// `shouldShowPrivacyNotice` is true when the homepage should display the privacy notice card. This is the case when a
-    /// new privacy notice is available after a user has already accepted the ToS/ToU
-    let shouldShowPrivacyNotice: Bool
-
-    /// `availableContentHeight` represents the height available for the homepage content to occupy when the address is not
-    /// being edited. This is used to keep the homepage layout constant, such that it doesn't shift when the homepage's
-    /// view size changes eg when the address bar is tapped and the keyboard is presented. This value is kept in state
-    /// because it is determined by BVC
-    let availableContentHeight: CGFloat
-
-    /// `availableWallpaperHeight` is the height to apply to the homepage wallpaper background so it can remain pinned to
-    /// the top of the window while still extending to the same visual bottom as the homepage content.
-    let availableWallpaperHeight: CGFloat
+    let telemetryState: HomepageTelemetryState
 
     init(appState: AppState, uuid: WindowUUID) {
         guard let homepageState = appState.componentState(
@@ -57,229 +34,150 @@ struct HomepageState: ScreenState, Equatable {
             return
         }
 
-        self = homepageState.copyWithUpdates()
+        self.init(
+            windowUUID: homepageState.windowUUID,
+            headerState: homepageState.headerState,
+            privacyNoticeState: homepageState.privacyNoticeState,
+            notificationCardState: homepageState.notificationCardState,
+            messageState: homepageState.messageState,
+            topSitesState: homepageState.topSitesState,
+            webWidgetState: homepageState.webWidgetState,
+            searchBarState: homepageState.searchBarState,
+            jumpBackInState: homepageState.jumpBackInState,
+            trackerBlockerModuleState: homepageState.trackerBlockerModuleState,
+            bookmarkState: homepageState.bookmarkState,
+            merinoState: homepageState.merinoState,
+            wallpaperState: homepageState.wallpaperState,
+            telemetryState: homepageState.telemetryState
+        )
     }
 
     init(windowUUID: WindowUUID) {
         self.init(
             windowUUID: windowUUID,
             headerState: HeaderState(windowUUID: windowUUID),
+            privacyNoticeState: PrivacyNoticeState(windowUUID: windowUUID),
+            notificationCardState: NotificationCardState(windowUUID: windowUUID),
             messageState: MessageCardState(windowUUID: windowUUID),
             topSitesState: TopSitesSectionState(windowUUID: windowUUID),
-            searchState: SearchBarState(windowUUID: windowUUID),
+            webWidgetState: WebWidgetState(windowUUID: windowUUID),
+            searchBarState: SearchBarState(windowUUID: windowUUID),
             jumpBackInState: JumpBackInSectionState(windowUUID: windowUUID),
+            trackerBlockerModuleState: TrackerBlockerModuleState(windowUUID: windowUUID),
             bookmarkState: BookmarksSectionState(windowUUID: windowUUID),
-            worldcupState: WorldCupSectionState(windowUUID: windowUUID),
             merinoState: MerinoState(windowUUID: windowUUID),
             wallpaperState: WallpaperState(windowUUID: windowUUID),
-            isZeroSearch: false,
-            shouldTriggerImpression: false,
-            shouldShowPrivacyNotice: false,
-            availableContentHeight: 0,
-            availableWallpaperHeight: 0
+            telemetryState: HomepageTelemetryState(windowUUID: windowUUID)
         )
     }
 
-    private init(
+    init(
         windowUUID: WindowUUID,
         headerState: HeaderState,
+        privacyNoticeState: PrivacyNoticeState,
+        notificationCardState: NotificationCardState,
         messageState: MessageCardState,
         topSitesState: TopSitesSectionState,
-        searchState: SearchBarState,
+        webWidgetState: WebWidgetState,
+        searchBarState: SearchBarState,
         jumpBackInState: JumpBackInSectionState,
+        trackerBlockerModuleState: TrackerBlockerModuleState,
         bookmarkState: BookmarksSectionState,
-        worldcupState: WorldCupSectionState,
         merinoState: MerinoState,
         wallpaperState: WallpaperState,
-        isZeroSearch: Bool,
-        shouldTriggerImpression: Bool,
-        shouldShowPrivacyNotice: Bool,
-        availableContentHeight: CGFloat,
-        availableWallpaperHeight: CGFloat
+        telemetryState: HomepageTelemetryState
     ) {
         self.windowUUID = windowUUID
         self.headerState = headerState
+        self.privacyNoticeState = privacyNoticeState
+        self.notificationCardState = notificationCardState
         self.messageState = messageState
         self.topSitesState = topSitesState
-        self.searchState = searchState
+        self.webWidgetState = webWidgetState
+        self.searchBarState = searchBarState
         self.jumpBackInState = jumpBackInState
+        self.trackerBlockerModuleState = trackerBlockerModuleState
         self.bookmarkState = bookmarkState
-        self.worldcupState = worldcupState
         self.merinoState = merinoState
         self.wallpaperState = wallpaperState
-        self.isZeroSearch = isZeroSearch
-        self.shouldTriggerImpression = shouldTriggerImpression
-        self.shouldShowPrivacyNotice = shouldShowPrivacyNotice
-        self.availableContentHeight = availableContentHeight
-        self.availableWallpaperHeight = availableWallpaperHeight
+        self.telemetryState = telemetryState
     }
 
-    static let reducer: Reducer<Self> = { state, action in
-        guard action.windowUUID == .unavailable || action.windowUUID == state.windowUUID
-        else {
-            return passthroughState(from: state, action: action)
-        }
+    static let reducer: Reducer<Self> = (legacyReducer, modernReducer)
 
-        switch action.actionType {
-        case HomepageActionType.initialize, HomepageActionType.viewWillTransition:
-            return handleInitializeAndViewWillTransitionAction(state: state, action: action)
-        case HomepageActionType.embeddedHomepage:
-            guard let isZeroSearch = (action as? HomepageAction)?.isZeroSearch else {
-                return defaultState(from: state)
-            }
-
-            return handleEmbeddedHomepageAction(state: state, action: action, isZeroSearch: isZeroSearch)
-        case HomepageActionType.availableContentHeightDidChange:
-            return handleAvailableContentHeightChangeAction(state: state, action: action)
-        case HomepageActionType.privacyNoticeCloseButtonTapped:
-            return handlePrivacyNoticeCloseButtonTappedAction(state: state, action: action)
-        case GeneralBrowserActionType.didSelectedTabChangeToHomepage:
-            return handleDidTabChangeToHomepageAction(state: state, action: action)
-        case HomepageMiddlewareActionType.configuredPrivacyNotice:
-            return handlePrivacyNoticeInitialization(action: action, state: state)
-        default:
-            return passthroughState(from: state, action: action)
-        }
+    static let modernReducer: ReducerMethod<Self> = { state, action, actionWindowUUID in
+        return passthroughState(from: state, action: action, forWindowUUID: actionWindowUUID)
     }
 
+    static let legacyReducer: LegacyReducerMethod<Self> = { state, action in
+        return passthroughState(from: state, action: action)
+    }
+
+    // Modern actions passthrough
     @MainActor
-    private static func handleInitializeAndViewWillTransitionAction(state: HomepageState, action: Action) -> HomepageState {
-        return state.copyWithUpdates(
-            headerState: HeaderState.reducer(state.headerState, action),
-            messageState: MessageCardState.reducer(state.messageState, action),
-            topSitesState: TopSitesSectionState.reducer(state.topSitesState, action),
-            searchState: SearchBarState.reducer(state.searchState, action),
-            jumpBackInState: JumpBackInSectionState.reducer(state.jumpBackInState, action),
-            bookmarkState: BookmarksSectionState.reducer(state.bookmarkState, action),
-            worldcupState: WorldCupSectionState.reducer(state.worldcupState, action),
-            merinoState: MerinoState.reducer(state.merinoState, action),
-            wallpaperState: WallpaperState.reducer(state.wallpaperState, action),
-            shouldTriggerImpression: false
+    private static func passthroughState(
+        from state: HomepageState,
+        action: ModernAction,
+        forWindowUUID windowUUID: WindowUUID
+    ) -> HomepageState {
+        return HomepageState(
+            windowUUID: state.windowUUID,
+            headerState: HeaderState.reducer.modernReducer(state.headerState, action, windowUUID),
+            privacyNoticeState: PrivacyNoticeState.reducer.modernReducer(state.privacyNoticeState, action, windowUUID),
+            notificationCardState: NotificationCardState.reducer
+                .modernReducer(state.notificationCardState, action, windowUUID),
+            messageState: MessageCardState.reducer.modernReducer(state.messageState, action, windowUUID),
+            topSitesState: TopSitesSectionState.reducer.modernReducer(state.topSitesState, action, windowUUID),
+            webWidgetState: WebWidgetState.reducer.modernReducer(state.webWidgetState, action, windowUUID),
+            searchBarState: SearchBarState.reducer.modernReducer(state.searchBarState, action, windowUUID),
+            jumpBackInState: JumpBackInSectionState.reducer.modernReducer(state.jumpBackInState, action, windowUUID),
+            trackerBlockerModuleState: TrackerBlockerModuleState.reducer
+                .modernReducer(state.trackerBlockerModuleState, action, windowUUID),
+            bookmarkState: BookmarksSectionState.reducer.modernReducer(state.bookmarkState, action, windowUUID),
+            merinoState: MerinoState.reducer.modernReducer(state.merinoState, action, windowUUID),
+            wallpaperState: WallpaperState.reducer.modernReducer(state.wallpaperState, action, windowUUID),
+            telemetryState: HomepageTelemetryState.reducer.modernReducer(state.telemetryState, action, windowUUID)
         )
     }
 
-    @MainActor
-    private static func handleEmbeddedHomepageAction(state: HomepageState,
-                                                     action: Action,
-                                                     isZeroSearch: Bool) -> HomepageState {
-        return state.copyWithUpdates(
-            headerState: HeaderState.reducer(state.headerState, action),
-            messageState: MessageCardState.reducer(state.messageState, action),
-            topSitesState: TopSitesSectionState.reducer(state.topSitesState, action),
-            searchState: SearchBarState.reducer(state.searchState, action),
-            jumpBackInState: JumpBackInSectionState.reducer(state.jumpBackInState, action),
-            bookmarkState: BookmarksSectionState.reducer(state.bookmarkState, action),
-            worldcupState: WorldCupSectionState.reducer(state.worldcupState, action),
-            merinoState: MerinoState.reducer(state.merinoState, action),
-            wallpaperState: WallpaperState.reducer(state.wallpaperState, action),
-            isZeroSearch: isZeroSearch,
-            shouldTriggerImpression: false
-        )
-    }
-
-    @MainActor
-    private static func handleAvailableContentHeightChangeAction(state: HomepageState, action: Action) -> HomepageState {
-        guard let homepageAction = action as? HomepageAction else {
-            return defaultState(from: state)
-        }
-
-        // Height updates can arrive with only one field populated; keep the other value stable.
-        let availableContentHeight = homepageAction.availableContentHeight ?? state.availableContentHeight
-        let availableWallpaperHeight = homepageAction.availableWallpaperHeight ?? state.availableWallpaperHeight
-
-         return state.copyWithUpdates(
-            headerState: HeaderState.reducer(state.headerState, action),
-            messageState: MessageCardState.reducer(state.messageState, action),
-            topSitesState: TopSitesSectionState.reducer(state.topSitesState, action),
-            searchState: SearchBarState.reducer(state.searchState, action),
-            jumpBackInState: JumpBackInSectionState.reducer(state.jumpBackInState, action),
-            bookmarkState: BookmarksSectionState.reducer(state.bookmarkState, action),
-            worldcupState: WorldCupSectionState.reducer(state.worldcupState, action),
-            merinoState: MerinoState.reducer(state.merinoState, action),
-            wallpaperState: WallpaperState.reducer(state.wallpaperState, action),
-            shouldTriggerImpression: false,
-            availableContentHeight: availableContentHeight,
-            availableWallpaperHeight: availableWallpaperHeight
-        )
-    }
-
-    @MainActor
-    private static func handlePrivacyNoticeCloseButtonTappedAction(state: HomepageState, action: Action) -> HomepageState {
-        return state.copyWithUpdates(
-            headerState: HeaderState.reducer(state.headerState, action),
-            messageState: MessageCardState.reducer(state.messageState, action),
-            topSitesState: TopSitesSectionState.reducer(state.topSitesState, action),
-            searchState: SearchBarState.reducer(state.searchState, action),
-            jumpBackInState: JumpBackInSectionState.reducer(state.jumpBackInState, action),
-            bookmarkState: BookmarksSectionState.reducer(state.bookmarkState, action),
-            worldcupState: WorldCupSectionState.reducer(state.worldcupState, action),
-            merinoState: MerinoState.reducer(state.merinoState, action),
-            wallpaperState: WallpaperState.reducer(state.wallpaperState, action),
-            shouldTriggerImpression: false,
-            shouldShowPrivacyNotice: false
-        )
-    }
-
-    @MainActor
-    private static func handleDidTabChangeToHomepageAction(state: HomepageState, action: Action) -> HomepageState {
-        return state.copyWithUpdates(
-            headerState: HeaderState.reducer(state.headerState, action),
-            messageState: MessageCardState.reducer(state.messageState, action),
-            topSitesState: TopSitesSectionState.reducer(state.topSitesState, action),
-            searchState: SearchBarState.reducer(state.searchState, action),
-            jumpBackInState: JumpBackInSectionState.reducer(state.jumpBackInState, action),
-            bookmarkState: BookmarksSectionState.reducer(state.bookmarkState, action),
-            worldcupState: WorldCupSectionState.reducer(state.worldcupState, action),
-            merinoState: MerinoState.reducer(state.merinoState, action),
-            wallpaperState: WallpaperState.reducer(state.wallpaperState, action),
-            shouldTriggerImpression: true
-        )
-    }
-
-    @MainActor
-    private static func handlePrivacyNoticeInitialization(action: Action, state: Self) -> HomepageState {
-        return state.copyWithUpdates(
-            headerState: HeaderState.reducer(state.headerState, action),
-            messageState: MessageCardState.reducer(state.messageState, action),
-            topSitesState: TopSitesSectionState.reducer(state.topSitesState, action),
-            searchState: SearchBarState.reducer(state.searchState, action),
-            jumpBackInState: JumpBackInSectionState.reducer(state.jumpBackInState, action),
-            bookmarkState: BookmarksSectionState.reducer(state.bookmarkState, action),
-            worldcupState: WorldCupSectionState.reducer(state.worldcupState, action),
-            merinoState: MerinoState.reducer(state.merinoState, action),
-            wallpaperState: WallpaperState.reducer(state.wallpaperState, action),
-            shouldTriggerImpression: false,
-            shouldShowPrivacyNotice: true
-        )
-    }
-
+    // Legacy actions passthrough
     @MainActor
     private static func passthroughState(from state: HomepageState, action: Action) -> HomepageState {
-        return state.copyWithUpdates(
-            headerState: HeaderState.reducer(state.headerState, action),
-            messageState: MessageCardState.reducer(state.messageState, action),
-            topSitesState: TopSitesSectionState.reducer(state.topSitesState, action),
-            searchState: SearchBarState.reducer(state.searchState, action),
-            jumpBackInState: JumpBackInSectionState.reducer(state.jumpBackInState, action),
-            bookmarkState: BookmarksSectionState.reducer(state.bookmarkState, action),
-            worldcupState: WorldCupSectionState.reducer(state.worldcupState, action),
-            merinoState: MerinoState.reducer(state.merinoState, action),
-            wallpaperState: WallpaperState.reducer(state.wallpaperState, action),
-            shouldTriggerImpression: false
+        return HomepageState(
+            windowUUID: state.windowUUID,
+            headerState: HeaderState.reducer.legacyReducer(state.headerState, action),
+            privacyNoticeState: PrivacyNoticeState.reducer.legacyReducer(state.privacyNoticeState, action),
+            notificationCardState: NotificationCardState.reducer.legacyReducer(state.notificationCardState, action),
+            messageState: MessageCardState.reducer.legacyReducer(state.messageState, action),
+            topSitesState: TopSitesSectionState.reducer.legacyReducer(state.topSitesState, action),
+            webWidgetState: WebWidgetState.reducer.legacyReducer(state.webWidgetState, action),
+            searchBarState: SearchBarState.reducer.legacyReducer(state.searchBarState, action),
+            jumpBackInState: JumpBackInSectionState.reducer.legacyReducer(state.jumpBackInState, action),
+            trackerBlockerModuleState: TrackerBlockerModuleState.reducer
+                .legacyReducer(state.trackerBlockerModuleState, action),
+            bookmarkState: BookmarksSectionState.reducer.legacyReducer(state.bookmarkState, action),
+            merinoState: MerinoState.reducer.legacyReducer(state.merinoState, action),
+            wallpaperState: WallpaperState.reducer.legacyReducer(state.wallpaperState, action),
+            telemetryState: HomepageTelemetryState.reducer.legacyReducer(state.telemetryState, action)
         )
     }
 
     static func defaultState(from state: HomepageState) -> HomepageState {
-        return state.copyWithUpdates(
+        return HomepageState(
+            windowUUID: state.windowUUID,
+            headerState: HeaderState.defaultState(from: state.headerState),
+            privacyNoticeState: PrivacyNoticeState.defaultState(from: state.privacyNoticeState),
+            notificationCardState: NotificationCardState.defaultState(from: state.notificationCardState),
             messageState: MessageCardState.defaultState(from: state.messageState),
             topSitesState: TopSitesSectionState.defaultState(from: state.topSitesState),
-            searchState: SearchBarState.defaultState(from: state.searchState),
+            webWidgetState: WebWidgetState.defaultState(from: state.webWidgetState),
+            searchBarState: SearchBarState.defaultState(from: state.searchBarState),
             jumpBackInState: JumpBackInSectionState.defaultState(from: state.jumpBackInState),
+            trackerBlockerModuleState: TrackerBlockerModuleState.defaultState(from: state.trackerBlockerModuleState),
             bookmarkState: BookmarksSectionState.defaultState(from: state.bookmarkState),
-            worldcupState: WorldCupSectionState.defaultState(from: state.worldcupState),
             merinoState: MerinoState.defaultState(from: state.merinoState),
             wallpaperState: WallpaperState.defaultState(from: state.wallpaperState),
-            shouldTriggerImpression: false
+            telemetryState: HomepageTelemetryState.defaultState(from: state.telemetryState)
         )
     }
 }

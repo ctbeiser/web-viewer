@@ -2,6 +2,7 @@
 # Please remember to add this feature to the feature flag spreadsheet.
 features:
   summarizer-language-expansion-feature:
+    no-lint: [MISSING_CONTACTS]
     description: >
       The feature flag to manage the rollout of the summarizer language expansion.
     variables:
@@ -9,7 +10,7 @@ features:
         description: >
           Whether the feature is enabled or not.
         type: Boolean
-        default: false
+        default: true
       supportedLocales:
         description: >
           The list of supported locale identifiers for the summarizer language expansion according to BCP47 standard.
@@ -22,10 +23,5 @@ features:
           - "es"
           - "de"
           - "pt"
-    defaults:
-      - channel: beta
-        value:
-          enabled: false
-      - channel: developer
-        value:
-          enabled: false
+          - "ja"
+          - "jp"

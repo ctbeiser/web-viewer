@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Common
+import Shared
 import XCTest
 @testable import Client
 
@@ -34,14 +36,6 @@ class NotificationManagerTests: XCTestCase {
         XCTAssertTrue(self.center.getSettingsWasCalled)
     }
 
-    func testScheduleDate() {
-        notificationManager.schedule(title: "Title",
-                                     body: "Body",
-                                     id: "test-id",
-                                     date: Date.tomorrow)
-        XCTAssertTrue(center.addWasCalled)
-    }
-
     func testScheduleInterval() {
         notificationManager.schedule(title: "Title",
                                      body: "Body",
@@ -50,61 +44,81 @@ class NotificationManagerTests: XCTestCase {
         XCTAssertTrue(center.addWasCalled)
     }
 
-    func testFindDeliveredNotifications() async {
-        _ = await notificationManager.findDeliveredNotifications()
-        XCTAssertTrue(self.center.getDeliveredWasCalled)
-    }
-
     func testFindDeliveredNotificationForId() async {
         _ = await notificationManager.findDeliveredNotificationForId(id: "id1")
         XCTAssertTrue(self.center.getDeliveredWasCalled)
     }
 
-    func testRemoveAllPendingNotifications() {
-        let notification1 = buildRequest(title: "title", body: "body", id: "id1")
-        let notification2 = buildRequest(title: "title", body: "body", id: "id2")
-        center.pendingRequests = [notification1, notification2]
-
-        notificationManager.removeAllPendingNotifications()
-        XCTAssertTrue(self.center.removeAllPendingRequestsWasCalled)
-        XCTAssertEqual(self.center.pendingRequests.count, 0)
-    }
-
-    func testRemovePendingNotificationsWithId() {
-        let notification1 = buildRequest(title: "title", body: "body", id: "id1")
-        let notification2 = buildRequest(title: "title", body: "body", id: "id2")
-        center.pendingRequests = [notification1, notification2]
-
-        notificationManager.removePendingNotificationsWithId(ids: ["id1"])
-        XCTAssertTrue(self.center.getPendingRequestsWithIdWasCalled)
-        XCTAssertEqual(self.center.pendingRequests.count, 1)
-    }
-
     func testCloseRemoteTabNotification() {
-        let notificationContent = UNMutableNotificationContent()
-        // Test with the categoryIdentify being the close remote tab identifier
-        notificationContent.categoryIdentifier = NotificationCloseTabs.notificationCategoryId
-        let request = UNNotificationRequest(identifier: "id1",
-                                            content: notificationContent,
-                                            trigger: nil)
+        notificationManager.schedule(title: "Title",
+                                     body: "Body",
+                                     id: "id1",
+                                     categoryIdentifier: NotificationCloseTabs.notificationCategoryId,
+                                     interval: 50)
 
-        UNUserNotificationCenter.current().add(request) { (error) in
-            if let error = error {
-                XCTFail("Error adding notification request: \(error)")
-            }
-        }
+        XCTAssertTrue(center.addWasCalled)
+        XCTAssertEqual(center.addedRequest?.content.categoryIdentifier,
+                       NotificationCloseTabs.notificationCategoryId)
     }
 
-    // MARK: - Helpers
+    @MainActor
+    func testEnableNotificationsOrOpenSettings_whenCanAsk_requestsAuthorization() async {
+        let subject = MockNotificationManager()
+        subject.hasNoPermissionAndCanAsk = true
+        let applicationHelper = MockApplicationHelper()
 
-    private func buildRequest(title: String, body: String, id: String) -> UNNotificationRequest {
-        let notificationContent = UNMutableNotificationContent()
-        notificationContent.title = title
-        notificationContent.body = body
-        notificationContent.sound = UNNotificationSound.default
-        let request = UNNotificationRequest(identifier: id,
-                                            content: notificationContent,
-                                            trigger: nil)
-        return request
+        await subject.enableNotificationsOrOpenSettings(
+            applicationHelper: applicationHelper,
+            userDefaults: MockUserDefaults(),
+            notificationCenter: MockNotificationCenter()
+        )
+
+        XCTAssertTrue(subject.requestAuthorizationCalled)
+        XCTAssertEqual(applicationHelper.openNotificationSettingsCalled, 0)
+    }
+
+    @MainActor
+    func testEnableNotificationsOrOpenSettings_whenAlreadyDeclined_opensNotificationSettings() async {
+        let subject = MockNotificationManager()
+        subject.hasNoPermissionAndCanAsk = false
+        let applicationHelper = MockApplicationHelper()
+
+        await subject.enableNotificationsOrOpenSettings(
+            applicationHelper: applicationHelper,
+            userDefaults: MockUserDefaults(),
+            notificationCenter: MockNotificationCenter()
+        )
+
+        XCTAssertFalse(subject.requestAuthorizationCalled)
+        XCTAssertEqual(applicationHelper.openNotificationSettingsCalled, 1)
+    }
+
+    @MainActor
+    func testEnableNotificationPrefsIfAuthorized_whenAuthorizedAndPrefsUnset_enablesPrefs() async {
+        let subject = MockNotificationManager()
+        subject.hasPermission = true
+        let userDefaults = MockUserDefaults()
+        let notificationCenter = MockNotificationCenter()
+
+        await subject.enableNotificationPrefsIfAuthorized(userDefaults: userDefaults,
+                                                          notificationCenter: notificationCenter)
+
+        XCTAssertTrue(userDefaults.bool(forKey: PrefsKeys.Notifications.SyncNotifications))
+        XCTAssertTrue(userDefaults.bool(forKey: PrefsKeys.Notifications.TipsAndFeaturesNotifications))
+        XCTAssertEqual(notificationCenter.savePostName, .RegisterForPushNotifications)
+    }
+
+    @MainActor
+    func testEnableNotificationPrefsIfAuthorized_whenNotAuthorized_doesNothing() async {
+        let subject = MockNotificationManager()
+        subject.hasPermission = false
+        let userDefaults = MockUserDefaults()
+        let notificationCenter = MockNotificationCenter()
+
+        await subject.enableNotificationPrefsIfAuthorized(userDefaults: userDefaults,
+                                                          notificationCenter: notificationCenter)
+
+        XCTAssertEqual(userDefaults.setCalledCount, 0)
+        XCTAssertEqual(notificationCenter.postCallCount, 0)
     }
 }

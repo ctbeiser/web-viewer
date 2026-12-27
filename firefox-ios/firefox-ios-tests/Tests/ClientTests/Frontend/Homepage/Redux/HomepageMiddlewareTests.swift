@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Common
 import Glean
 import Redux
 import XCTest
@@ -32,8 +33,9 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
     func test_init_setsUpNotifications() {
         _ = createSubject()
 
-        XCTAssertEqual(mockNotificationCenter?.addObserverCallCount, 8)
+        XCTAssertEqual(mockNotificationCenter?.addObserverCallCount, 9)
         XCTAssertEqual(mockNotificationCenter?.observers, [UIApplication.didBecomeActiveNotification,
+                                                           UIApplication.didEnterBackgroundNotification,
                                                            .FirefoxAccountChanged,
                                                            .PrivateDataClearedHistory,
                                                            .ProfileDidFinishSyncing,
@@ -44,6 +46,50 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
         ])
     }
 
+    func test_didBecomeActiveNotification_dispatchesForegroundRefresh() throws {
+        let mockWindowManager = MockWindowManager(wrappedManager: WindowManagerImplementation())
+        mockWindowManager.overrideWindows = true
+        let subject = createSubject(windowManager: mockWindowManager)
+        mockNotificationCenter.notifiableListener = subject
+        let dispatchExpectation = XCTestExpectation(description: "Homepage active refresh actions dispatched")
+
+        mockStore.dispatchCalled = {
+            dispatchExpectation.fulfill()
+        }
+
+        mockNotificationCenter.post(name: UIApplication.didBecomeActiveNotification)
+
+        wait(for: [dispatchExpectation], timeout: 1)
+
+        let actionsCalled = try XCTUnwrap(mockStore.dispatchedActions as? [HomepageAction])
+        let actionTypes = actionsCalled.compactMap { $0.actionType as? HomepageMiddlewareActionType }
+
+        XCTAssertEqual(actionTypes, [.didBecomeActive])
+        XCTAssertEqual(actionsCalled.map(\.windowUUID), [.XCTestDefaultUUID])
+    }
+
+    func test_didEnterBackgroundNotification_dispatchesBackgroundAction() throws {
+        let mockWindowManager = MockWindowManager(wrappedManager: WindowManagerImplementation())
+        mockWindowManager.overrideWindows = true
+        let subject = createSubject(windowManager: mockWindowManager)
+        mockNotificationCenter.notifiableListener = subject
+        let dispatchExpectation = XCTestExpectation(description: "Homepage background action dispatched")
+
+        mockStore.dispatchCalled = {
+            dispatchExpectation.fulfill()
+        }
+
+        mockNotificationCenter.post(name: UIApplication.didEnterBackgroundNotification)
+
+        wait(for: [dispatchExpectation], timeout: 1)
+
+        let actionsCalled = try XCTUnwrap(mockStore.dispatchedActions as? [HomepageAction])
+        let actionTypes = actionsCalled.compactMap { $0.actionType as? HomepageMiddlewareActionType }
+
+        XCTAssertEqual(actionTypes, [.didEnterBackground])
+        XCTAssertEqual(actionsCalled.map(\.windowUUID), [.XCTestDefaultUUID])
+    }
+
     func test_viewWillAppearAction_doesNotSendTelemetryData() throws {
         let subject = createSubject()
         let action = HomepageAction(
@@ -51,7 +97,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: HomepageActionType.viewWillAppear
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 0)
         XCTAssertEqual(mockGleanWrapper.savedEvents.count, 0)
@@ -65,15 +111,13 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: HomepageActionType.viewDidAppear
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         let savedMetric = try XCTUnwrap(mockGleanWrapper.savedEvents.first as? EventMetricType<NoExtras>)
-        let expectedMetricType = type(of: GleanMetrics.Homepage.viewed)
-        let resultMetricType = type(of: savedMetric)
-        let debugMessage = TelemetryDebugMessage(expectedMetric: expectedMetricType, resultMetric: resultMetricType)
+        let event = GleanMetrics.Homepage.viewed
 
         XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 1)
-        XCTAssert(resultMetricType == expectedMetricType, debugMessage.text)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
     }
 
     func test_tapOnBookmarksShowMoreButtonAction_sendTelemetryData() throws {
@@ -84,7 +128,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: NavigationBrowserActionType.tapOnBookmarksShowMoreButton
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         let savedMetric = try XCTUnwrap(
             mockGleanWrapper.savedEvents.first as? EventMetricType<GleanMetrics.Homepage.ItemTappedExtra>
@@ -92,12 +136,10 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
         let savedExtras = try XCTUnwrap(
             mockGleanWrapper.savedExtras.first as? GleanMetrics.Homepage.ItemTappedExtra
         )
-        let expectedMetricType = type(of: GleanMetrics.Homepage.itemTapped)
-        let resultMetricType = type(of: savedMetric)
-        let debugMessage = TelemetryDebugMessage(expectedMetric: expectedMetricType, resultMetric: resultMetricType)
+        let event = GleanMetrics.Homepage.itemTapped
 
         XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
-        XCTAssert(resultMetricType == expectedMetricType, debugMessage.text)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
         XCTAssertEqual(savedExtras.type, "bookmarks_show_all_button")
         XCTAssertEqual(savedExtras.section, "bookmarks")
     }
@@ -110,7 +152,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: NavigationBrowserActionType.tapOnJumpBackInShowAllButton
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         let savedMetric = try XCTUnwrap(
             mockGleanWrapper.savedEvents.first as? EventMetricType<GleanMetrics.Homepage.ItemTappedExtra>
@@ -118,12 +160,10 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
         let savedExtras = try XCTUnwrap(
             mockGleanWrapper.savedExtras.first as? GleanMetrics.Homepage.ItemTappedExtra
         )
-        let expectedMetricType = type(of: GleanMetrics.Homepage.itemTapped)
-        let resultMetricType = type(of: savedMetric)
-        let debugMessage = TelemetryDebugMessage(expectedMetric: expectedMetricType, resultMetric: resultMetricType)
+        let event = GleanMetrics.Homepage.itemTapped
 
         XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
-        XCTAssert(resultMetricType == expectedMetricType, debugMessage.text)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
         XCTAssertEqual(savedExtras.type, "jump_back_in_show_all_button")
         XCTAssertEqual(savedExtras.section, "jump_back_in")
     }
@@ -136,7 +176,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: NavigationBrowserActionType.tapOnJumpBackInShowAllButton
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         let savedMetric = try XCTUnwrap(
             mockGleanWrapper.savedEvents.first as? EventMetricType<GleanMetrics.Homepage.ItemTappedExtra>
@@ -144,12 +184,10 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
         let savedExtras = try XCTUnwrap(
             mockGleanWrapper.savedExtras.first as? GleanMetrics.Homepage.ItemTappedExtra
         )
-        let expectedMetricType = type(of: GleanMetrics.Homepage.itemTapped)
-        let resultMetricType = type(of: savedMetric)
-        let debugMessage = TelemetryDebugMessage(expectedMetric: expectedMetricType, resultMetric: resultMetricType)
+        let event = GleanMetrics.Homepage.itemTapped
 
         XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
-        XCTAssert(resultMetricType == expectedMetricType, debugMessage.text)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
         XCTAssertEqual(savedExtras.type, "synced_show_all_button")
         XCTAssertEqual(savedExtras.section, "jump_back_in")
     }
@@ -162,7 +200,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: HomepageActionType.didSelectItem
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         let savedMetric = try XCTUnwrap(
             mockGleanWrapper.savedEvents.first as? EventMetricType<GleanMetrics.Homepage.ItemTappedExtra>
@@ -170,12 +208,10 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
         let savedExtras = try XCTUnwrap(
             mockGleanWrapper.savedExtras.first as? GleanMetrics.Homepage.ItemTappedExtra
         )
-        let expectedMetricType = type(of: GleanMetrics.Homepage.itemTapped)
-        let resultMetricType = type(of: savedMetric)
-        let debugMessage = TelemetryDebugMessage(expectedMetric: expectedMetricType, resultMetric: resultMetricType)
+        let event = GleanMetrics.Homepage.itemTapped
 
         XCTAssertEqual(mockGleanWrapper.recordEventCalled, 1)
-        XCTAssert(resultMetricType == expectedMetricType, debugMessage.text)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
         XCTAssertEqual(savedExtras.type, "top_site")
         XCTAssertEqual(savedExtras.section, "top_sites")
     }
@@ -188,307 +224,100 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: HomepageActionType.sectionSeen
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         let savedMetric = try XCTUnwrap(mockGleanWrapper.savedEvents.first as? LabeledMetricType<CounterMetricType>)
-        let expectedMetricType = type(of: GleanMetrics.Homepage.sectionViewed)
-        let resultMetricType = type(of: savedMetric)
-        let debugMessage = TelemetryDebugMessage(expectedMetric: expectedMetricType, resultMetric: resultMetricType)
+        let metric = GleanMetrics.Homepage.sectionViewed
 
         XCTAssertEqual(mockGleanWrapper.incrementLabeledCounterCalled, 1)
-        XCTAssert(resultMetricType == expectedMetricType, debugMessage.text)
+        XCTAssert(savedMetric === metric, "Received \(savedMetric) instead of \(metric)")
         XCTAssertEqual(mockGleanWrapper?.savedLabel as? String, "top_sites")
     }
 
-    // MARK: - Search Bar
-    func test_initializeAction_configuresSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: true)
+    func test_sectionSeenAction_withQuickAnswersEntryPoint_sendsButtonViewedEvent() throws {
+        let subject = createSubject()
+        let action = HomepageAction(
+            telemetryExtras: HomepageTelemetryExtras(itemType: .quickAnswersEntryPoint, topSitesTelemetryConfig: nil),
+            windowUUID: .XCTestDefaultUUID,
+            actionType: HomepageActionType.sectionSeen
+        )
+
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
+
+        let savedMetric = try XCTUnwrap(mockGleanWrapper.savedEvents.first as? EventMetricType<NoExtras>)
+        let event = GleanMetrics.AiQuickAnswers.buttonViewed
+
+        XCTAssertEqual(mockGleanWrapper.recordEventNoExtraCalled, 1)
+        XCTAssertEqual(mockGleanWrapper.incrementLabeledCounterCalled, 0)
+        XCTAssert(savedMetric === event, "Received \(savedMetric) instead of \(event)")
+    }
+
+    // MARK: - Center Search
+
+    func testInitializeAction_initializesCenterSearch_withEnabledPayload_whenCenterSearchEnabled() throws {
+        let isCenterSearchEnabled = true
+        let expectedAction = HomepageMiddlewareModernAction.didInitializeCenterSearch(
+            isEnabled: isCenterSearchEnabled
+        )
+        setupNimbusAnimatedCenterSearchBarTesting(isEnabled: isCenterSearchEnabled)
+
+        let subject = createSubject()
+
+        let action = HomepageAction(
+            windowUUID: .XCTestDefaultUUID,
+            actionType: HomepageActionType.initialize
+        )
+
+        // No need to wait on the store for synchronous action handling
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
+
+        // FIXME: FXIOS-17568 Add a ModernAction check test wrapper for the `MockStore.dispatchedModernActions` checks
+        // Expect exactly one .didInitializeCenterSearch action to fire. Disregard other actions.
+        let filteredActions = mockStore.dispatchedModernActions
+            .compactMap { $0 as? HomepageMiddlewareModernAction }
+            .filter {
+                if case .didInitializeCenterSearch = $0 { return true }
+                return false
+            }
+
+        XCTAssertEqual(
+            filteredActions,
+            [expectedAction]
+        )
+    }
+
+    func testInitializeAction_initializesCenterSearch_withDisabledPayload_whenCenterSearchDisabled() throws {
+        let isCenterSearchEnabled = false
+        let expectedAction = HomepageMiddlewareModernAction.didInitializeCenterSearch(
+            isEnabled: isCenterSearchEnabled
+        )
+        setupNimbusAnimatedCenterSearchBarTesting(isEnabled: isCenterSearchEnabled)
+
         let subject = createSubject()
         let action = HomepageAction(
             windowUUID: .XCTestDefaultUUID,
             actionType: HomepageActionType.initialize
         )
 
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
+        // No need to wait on the store for synchronous action handling
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
+        // FIXME: FXIOS-17568 Add a ModernAction check test wrapper for the `MockStore.dispatchedModernActions` checks
+        // Expect exactly one .didInitializeCenterSearch action to fire. Disregard other actions.
+        let filteredActions = mockStore.dispatchedModernActions
+            .compactMap { $0 as? HomepageMiddlewareModernAction }
+            .filter {
+                if case .didInitializeCenterSearch = $0 { return true }
+                return false
+            }
 
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
+        XCTAssertEqual(
+            filteredActions,
+            [expectedAction]
         )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, true)
     }
 
-    func test_initializeAction_doesNotConfigureSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: false)
-        let subject = createSubject()
-        let action = HomepageAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: HomepageActionType.initialize
-        )
-
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, false)
-    }
-
-    func test_viewWillTransitionAction_configuresSearchBar() throws {
-        let subject = createSubject()
-        setupNimbusSearchBarTesting(isEnabled: true)
-        let action = HomepageAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: HomepageActionType.viewWillTransition
-        )
-
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, true)
-    }
-
-    func test_viewWillTransitionAction_doesNotConfigureSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: false)
-        let subject = createSubject()
-        let action = HomepageAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: HomepageActionType.viewWillTransition
-        )
-
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, false)
-    }
-
-    func test_toolbarCancelEditAction_configuresSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: true)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.cancelEdit
-        )
-
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, true)
-    }
-
-    func test_toolbarCancelEditAction_doesNotConfigureSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: false)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: ToolbarActionType.cancelEdit
-        )
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, false)
-    }
-
-    func test_navigateBackAction_configuresSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: true)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: GeneralBrowserActionType.navigateBack
-        )
-
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, true)
-    }
-
-    func test_navigateBackAction_doesNotConfigureSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: false)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: GeneralBrowserActionType.navigateBack
-        )
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, false)
-    }
-
-    func test_didCloseTabAction_configuresSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: true)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: GeneralBrowserActionType.didCloseTabFromToolbar
-        )
-
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, true)
-    }
-
-    func test_didCloseTabAction_doesNotConfigureSearchBar() throws {
-        setupNimbusSearchBarTesting(isEnabled: false)
-        let subject = createSubject()
-        let action = ToolbarAction(
-            windowUUID: .XCTestDefaultUUID,
-            actionType: GeneralBrowserActionType.didCloseTabFromToolbar
-        )
-        let dispatchExpectation = XCTestExpectation(description: "Search bar configured middleware action dispatched")
-
-        mockStore.dispatchCalled = {
-            dispatchExpectation.fulfill()
-        }
-
-        subject.homepageProvider(AppState(), action)
-
-        wait(for: [dispatchExpectation], timeout: 1)
-
-        let (configuredSearchBarAction, configuredSearchBarActionCount) = try getActionInfo(for: .configuredSearchBar)
-
-        let configuredSearchBarActionType = try XCTUnwrap(
-            configuredSearchBarAction.actionType as? HomepageMiddlewareActionType
-        )
-
-        XCTAssertEqual(configuredSearchBarActionCount, 1)
-        XCTAssertEqual(configuredSearchBarActionType, .configuredSearchBar)
-        XCTAssertEqual(configuredSearchBarAction.isSearchBarEnabled, false)
-    }
-
-    func test_initializeAction_dispatchesConfiguresPrivacyNotice_withTrueValue() throws {
+    func testInitializeAction_dispatchesConfiguresPrivacyNotice_withTrueValue() throws {
         let mockPrivacyNoticeHelper = MockPrivacyNoticeHelper()
         mockPrivacyNoticeHelper.shouldShowResult = true
         let subject = createSubject(privacyNoticeHelper: mockPrivacyNoticeHelper)
@@ -504,7 +333,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             dispatchExpectation.fulfill()
         }
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         wait(for: [dispatchExpectation], timeout: 1)
 
@@ -520,7 +349,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(configuredPrivacyNoticeActionType, .configuredPrivacyNotice)
     }
 
-    func test_initializeAction_doesNotDispatchConfiguresPrivacyNotice() throws {
+    func testInitializeAction_doesNotDispatchConfiguresPrivacyNotice() throws {
         let mockPrivacyNoticeHelper = MockPrivacyNoticeHelper()
         mockPrivacyNoticeHelper.shouldShowResult = false
         let subject = createSubject(privacyNoticeHelper: mockPrivacyNoticeHelper)
@@ -530,7 +359,7 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: HomepageActionType.initialize
         )
 
-        subject.homepageProvider(AppState(), action)
+        subject.homepageProvider.legacyMiddleware(AppState(), action)
 
         let configuredPrivacyNoticeActions = mockStore.dispatchedActions.compactMap { $0 as? HomepageAction }
             .filter { ($0.actionType as? HomepageMiddlewareActionType) == .configuredPrivacyNotice }
@@ -539,19 +368,27 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
     }
 
     // MARK: - Helpers
-    private func createSubject(privacyNoticeHelper: PrivacyNoticeHelperProtocol? = nil) -> HomepageMiddleware {
+    private func createSubject(
+        privacyNoticeHelper: PrivacyNoticeHelperProtocol? = nil,
+        windowManager: WindowManager = AppContainer.shared.resolve(),
+        searchBarPosition: SearchBarPosition = .top
+    ) -> HomepageMiddleware {
+        let userPreferences = MockUserFeaturePreferences()
+        userPreferences.searchBarPosition = searchBarPosition
         return HomepageMiddleware(
             homepageTelemetry: HomepageTelemetry(
                 gleanWrapper: mockGleanWrapper
             ),
             privacyNoticeHelper: privacyNoticeHelper,
-            notificationCenter: mockNotificationCenter
+            notificationCenter: mockNotificationCenter,
+            windowManager: windowManager,
+            userPreferences: userPreferences
         )
     }
 
-    private func setupNimbusSearchBarTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.homepageRedesignFeature.with { _, _ in
-            return HomepageRedesignFeature(searchBar: isEnabled)
+    private func setupNimbusAnimatedCenterSearchBarTesting(isEnabled: Bool) {
+        FxNimbus.shared.features.homepageRedesignFeature.with { _ in
+            return HomepageRedesignFeature(animatedCenterSearchBar: isEnabled)
         }
     }
 
@@ -583,16 +420,5 @@ final class HomepageMiddlewareTests: XCTestCase, StoreTestUtility {
                 ]
             )
         )
-    }
-
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
-    }
-
-    // In order to avoid flaky tests, we should reset the store
-    // similar to production
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
     }
 }

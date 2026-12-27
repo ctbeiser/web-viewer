@@ -35,6 +35,11 @@ protocol LibraryPanel: UIViewController {
     @MainActor
     var bottomToolbarItems: [UIBarButtonItem] { get }
 
+    /// Heading the library shows while this panel is at the top of its navigation stack.
+    /// Root panels leave it nil so the library falls back to the panel type title.
+    @MainActor
+    var libraryTitle: String? { get }
+
     @MainActor
     func handleLeftTopButton()
 
@@ -57,6 +62,10 @@ extension LibraryPanel {
 
     func shouldDismissOnDone() -> Bool {
         return true
+    }
+
+    var libraryTitle: String? {
+        return nil
     }
 
     // no implementation needed
@@ -133,4 +142,32 @@ class LibraryPanelHelper {
                 panelType: .readingList)
         ]
     }()
+}
+
+extension UITableView.Style {
+    @MainActor
+    static var libraryPanel: UITableView.Style {
+        let isNovaDesignEnabled = (AppContainer.shared.resolve() as FeatureFlagProviding).isEnabled(.novaDesign)
+        if #available(iOS 26.0, *), isNovaDesignEnabled {
+            return .insetGrouped
+        }
+        return .plain
+    }
+}
+
+extension UITableViewCell {
+    func applyGroupedBackground(theme: Theme, in tableView: UITableView) {
+        guard tableView.style == .insetGrouped else { return }
+
+        backgroundColor = .clear
+        selectedBackgroundView = nil
+        configurationUpdateHandler = { cell, state in
+            var background = cell.defaultBackgroundConfiguration().updated(for: state)
+            background.backgroundColor = state.isSelected || state.isHighlighted
+                ? theme.colors.layer5Hover
+                : theme.colors.layer5
+            cell.backgroundConfiguration = background
+        }
+        setNeedsUpdateConfiguration()
+    }
 }

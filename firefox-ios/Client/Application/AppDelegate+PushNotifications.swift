@@ -5,8 +5,9 @@
 import UIKit
 import Shared
 import UserNotifications
-import Account
 
+import class Account.Autopush
+import class Account.RustFirefoxAccounts
 import struct MozillaAppServices.ConstellationState
 
 /**
@@ -61,6 +62,11 @@ extension AppDelegate {
                 // Our endpoint expired, we should check for missed messages
                 profile.pollCommands(forcePoll: true)
             }
+        }
+
+        Task {
+            // set notification prefs in case the user manually enabled notifications through system settings
+            await NotificationManager().enableNotificationPrefsIfAuthorized()
         }
     }
 

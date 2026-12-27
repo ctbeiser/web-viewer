@@ -6,6 +6,14 @@ import MozillaAppServices
 import Common
 import SwiftDraw
 
+/// Search engine definitions that can be matched to their icon records by identifier.
+protocol SearchEngineIdentifiable {
+    var identifier: String { get }
+}
+
+extension SearchEngineDefinition: SearchEngineIdentifiable {}
+extension SearchEngineDefinitionV3: SearchEngineIdentifiable {}
+
 protocol ASSearchEngineIconDataFetcherProtocol: Sendable {
     /// Accepts a list of Search Engines models and populates them with the correct
     /// icon data based on the Remote Settings `search-config-icon` records.
@@ -14,6 +22,10 @@ protocol ASSearchEngineIconDataFetcherProtocol: Sendable {
     ///   - completion: a list of paired engines and their associated icons.
     func populateEngineIconData(_ engines: [SearchEngineDefinition],
                                 completion: @escaping ([(SearchEngineDefinition, UIImage)]) -> Void)
+
+    /// Same as `populateEngineIconData`, for search-config-v3 engines.
+    func populateEngineIconDataV3(_ engines: [SearchEngineDefinitionV3],
+                                  completion: @escaping ([(SearchEngineDefinitionV3, UIImage)]) -> Void)
 }
 
 /// Utility class for fetching search engine icon records from Remote Settings.
@@ -34,6 +46,20 @@ final class ASSearchEngineIconDataFetcher: ASSearchEngineIconDataFetcherProtocol
 
     func populateEngineIconData(_ engines: [SearchEngineDefinition],
                                 completion: @escaping ([(SearchEngineDefinition, UIImage)]) -> Void) {
+        populateIconData(engines, completion: completion)
+    }
+
+    func populateEngineIconDataV3(_ engines: [SearchEngineDefinitionV3],
+                                  completion: @escaping ([(SearchEngineDefinitionV3, UIImage)]) -> Void) {
+        populateIconData(engines, completion: completion)
+    }
+
+    // MARK: - Private Utilities
+
+    private func populateIconData<Engine: SearchEngineIdentifiable>(
+        _ engines: [Engine],
+        completion: @escaping ([(Engine, UIImage)]) -> Void
+    ) {
         // Reminder: client creation must happen before sync() or the sync won't pull data for that client's collection
         guard let client, let records = client.getRecords() else {
             // If we can't fetch icons, return the input engines list with blank icons
@@ -93,8 +119,6 @@ final class ASSearchEngineIconDataFetcher: ASSearchEngineIconDataFetcherProtocol
         completion(mapped)
     }
 
-    // MARK: - Private Utilities
-
     private func fetchIcon(for iconRecord: ASSearchEngineIconRecord) -> UIImage? {
         guard let client else { return fallbackEngineIcon }
         do {
@@ -103,14 +127,29 @@ final class ASSearchEngineIconDataFetcher: ASSearchEngineIconDataFetcherProtocol
             let mimeType = iconRecord.mimeType ?? ""
             if mimeType.hasPrefix("image/svg") {
                 fetchedIcon = SVG(data: data)?.rasterize()
+                if fetchedIcon == nil {
+                    logger.log("[SEC] Icon error: could not instantiate SVG from data.",
+                               level: .warning,
+                               category: .remoteSettings)
+                }
             } else if mimeType.hasPrefix("application/pdf") {
                 fetchedIcon = UIImage.imageFromPDF(data: data, minimumSize: CGSize(width: 64.0, height: 64.0))
+                if fetchedIcon == nil {
+                    logger.log("[SEC] Icon error: could not render PDF from data.",
+                               level: .warning,
+                               category: .remoteSettings)
+                }
             } else {
                 fetchedIcon = UIImage(data: data)
+                logger.log("[SEC] Creating icon image for MIME type: \(mimeType)",
+                           level: .info,
+                           category: .remoteSettings)
             }
             return fetchedIcon ?? fallbackEngineIcon
         } catch {
-            logger.log("[SEC] Error fetching engine icon attachment (\(iconRecord.id)).", level: .warning, category: .remoteSettings)
+            logger.log("[SEC] Error fetching engine icon attachment (\(iconRecord.id)). (Error: \(error))",
+                       level: .warning,
+                       category: .remoteSettings)
             return fallbackEngineIcon
         }
     }

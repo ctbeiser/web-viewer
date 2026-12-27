@@ -7,7 +7,7 @@ import Foundation
 import UIKit
 
 class Toast: UIView, ThemeApplicable, Notifiable {
-    struct UX {
+    enum UX {
         static let toastHeightWithoutShadow: CGFloat = 56
         static let toastHeightWithShadow: CGFloat = 68
         static let toastDismissAfter = DispatchTimeInterval.milliseconds(4500) // 4.5 seconds.
@@ -28,6 +28,7 @@ class Toast: UIView, ThemeApplicable, Notifiable {
     public var notificationCenter: NotificationProtocol = NotificationCenter.default
     var animationConstraint: NSLayoutConstraint?
     var completionHandler: (@MainActor (Bool) -> Void)?
+    final var onPresentationChange: (@MainActor () -> Void)?
 
     weak var viewController: UIViewController?
 
@@ -89,6 +90,7 @@ class Toast: UIView, ThemeApplicable, Notifiable {
                 guard viewController != nil else { return }
                 NSLayoutConstraint.activate(updateConstraintsOn(self))
                 self.layoutIfNeeded()
+                self.onPresentationChange?()
             }
 
             UIView.animate(
@@ -121,6 +123,7 @@ class Toast: UIView, ThemeApplicable, Notifiable {
             }
         ) { finished in
             self.removeFromSuperview()
+            self.onPresentationChange?()
             if !buttonPressed {
                 self.completionHandler?(false)
             }
@@ -136,26 +139,30 @@ class Toast: UIView, ThemeApplicable, Notifiable {
         if #available(iOS 26.0, *) {
             setupGlassEffect(theme: theme)
         } else {
-            toastView.backgroundColor = theme.colors.actionPrimary
+            toastView.backgroundColor = theme.isNova ? theme.colors.layerInverse : theme.colors.actionPrimary
             setupShadow(theme: theme)
         }
     }
 
+    private lazy var glassEffect: UIVisualEffect? = {
+        guard #available(iOS 26, *) else { return nil }
+        return UIGlassEffect()
+    }()
+
     @available(iOS 26.0, *)
     private func setupGlassEffect(theme: Theme) {
-        // Only add glass effect if it doesn't already exist
-        guard glassEffectView == nil else { return }
+        if let effect = glassEffect as? UIGlassEffect {
+            effect.tintColor = theme.isNova ? theme.colors.layerInverse : theme.colors.actionPrimary
+        }
+
+        // Only add the effect view once; later calls just refresh the tint
+        if let glassEffectView {
+            glassEffectView.effect = glassEffect
+            return
+        }
 
         let effectView = UIVisualEffectView()
-
-        #if canImport(FoundationModels)
-        let glassEffect = UIGlassEffect()
-        glassEffect.tintColor = theme.colors.actionPrimary
         effectView.effect = glassEffect
-        #else
-        effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
-        #endif
-
         effectView.layer.cornerRadius = UX.toastCornerRadius
         effectView.clipsToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false

@@ -7,7 +7,7 @@ import Common
 import UIKit
 
 final class MenuCell: UITableViewCell, ReusableCell, ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let contentMargin: CGFloat = 16
         static let horizontalMargin: CGFloat = 24
         static let iconSize: CGFloat = 24
@@ -33,6 +33,8 @@ final class MenuCell: UITableViewCell, ReusableCell, ThemeApplicable {
     }
 
     private var iconImageView: UIImageView = .build()
+
+    private lazy var novaSelectedBackgroundView: UIView = .build()
 
     private var horizontalMargin: CGFloat {
         if #available(iOS 26.0, *) {
@@ -135,10 +137,16 @@ final class MenuCell: UITableViewCell, ReusableCell, ThemeApplicable {
     func applyTheme(theme: Theme) {
         guard let model else { return }
         backgroundColor = theme.colors.layerSurfaceMedium.withAlphaComponent(mainMenuHelper?.backgroundAlpha() ?? 1.0)
+        if theme.isNova {
+            novaSelectedBackgroundView.backgroundColor = theme.colors.layer5Hover
+            selectedBackgroundView = novaSelectedBackgroundView
+        } else {
+            selectedBackgroundView = nil
+        }
         if model.isActive {
             titleLabel.textColor = theme.colors.textAccent
             descriptionLabel.textColor = theme.colors.textSecondary
-            iconImageView.tintColor = theme.colors.iconAccentBlue
+            iconImageView.tintColor = theme.isNova ? theme.colors.iconAccent : theme.colors.iconAccentBlue
         } else if !model.isEnabled {
             titleLabel.textColor = theme.colors.textDisabled
             descriptionLabel.textColor = theme.colors.textDisabled

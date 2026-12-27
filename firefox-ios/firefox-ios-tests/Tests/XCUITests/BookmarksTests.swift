@@ -5,9 +5,9 @@
 import Common
 import XCTest
 
-let url_1 = "test-example.html"
-let url_2 = ["url": "test-mozilla-org.html", "bookmarkLabel": "Internet for people, not profit — Mozilla"]
-let urlLabelExample_3 = "Example Domain"
+let url_1 = TestPages.exampleHTML
+let url_2 = ["url": TestPages.mozillaOrg, "bookmarkLabel": "Internet for people, not profit — Mozilla"]
+let urlLabelExample_3 = TestLabels.exampleDomain
 let url_3 = "localhost:\(serverPort)/test-fixture/test-example.html"
 
 class BookmarksTests: FeatureFlaggedTestBase {
@@ -21,6 +21,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
     private var mainMenu: MainMenuScreen!
     private var newTabsScreen: NewTabsScreen!
     private var tabTrayScreen: TabTrayScreen!
+    private var readingListScreen: ReadingListScreen!
 
     // Tests that launch with a pre-populated bookmarks/history database fixture.
     private let testsWithBookmarksFixture: Set<String> = [
@@ -53,6 +54,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
         mainMenu = MainMenuScreen(app: app)
         newTabsScreen = NewTabsScreen(app: app)
         tabTrayScreen = TabTrayScreen(app: app)
+        readingListScreen = ReadingListScreen(app: app)
     }
 
     override func tearDown() async throws {
@@ -98,7 +100,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
         waitForTabsButton()
         navigator.goto(TabTray)
         let identifier = "\(AccessibilityIdentifiers.TabTray.tabCell)_0_0"
-        XCTAssertEqual(app.cells[identifier].label, "Example Domain")
+        XCTAssertEqual(app.cells[identifier].label, TestLabels.exampleDomain)
         app.cells[identifier].waitAndTap()
         navigator.nowAt(BrowserTab)
         toolbarScreen.assertTabsButtonExists()
@@ -174,6 +176,9 @@ class BookmarksTests: FeatureFlaggedTestBase {
 
         // Enter new url
         toolbarScreen.openNewTabFromTabTray()
+        // Workaround: the microsurvey prompt on the second homepage view clears the address bar mid-typing.
+        // Remove once https://github.com/mozilla-mobile/firefox-ios/issues/36300 is fixed.
+        browserScreen.dismissMicrosurveyIfExists()
         browserScreen.tapOnAddressBar()
         browserScreen.typeOnSearchBar(text: "https://mozilla.org")
 
@@ -199,13 +204,19 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3936976
-    func testSearchBookmarkIconDisplay() {
+    // Smoketest
+    // Regression
+    func testSearchBookmarkIconDisplay() throws {
+        if !isFennec {
+            throw XCTSkip("Skipping test because bookmark search bar is off on Firefox")
+        }
         addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "bookmarks-search-feature")
         app.launch()
         // Step 1: Open Bookmarks panel — empty list, search icon is not displayed
         toolbarScreen.tapSettingsMenuButton()
         mainMenu.tapBookmarks()
         libraryScreen.assertBookmarkEmptyStateTextExists()
+        libraryScreen.assertEditButtonExists()
         libraryScreen.assertBottomSearchButtonExists(shouldExist: false)
 
         // Step 2: Create a new folder — search icon is displayed
@@ -223,36 +234,41 @@ class BookmarksTests: FeatureFlaggedTestBase {
         bookmark()
         toolbarScreen.tapSettingsMenuButton()
         mainMenu.tapBookmarks()
+        libraryScreen.assertEditButtonExists()
         libraryScreen.assertBottomSearchButtonExists(shouldExist: true)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3936981
-    func testBookmarkSearchResultContextMenu() {
-        launchWithBookmarksSearchEnabledAndOpenSearch()
+    // Regression
+    func testBookmarkSearchResultContextMenu() throws {
+        try launchWithBookmarksSearchEnabledAndOpenSearch()
         // Long-tap a searched bookmark — context menu shows expected options
         libraryScreen.longPressBookmarkInList(name: urlLabelExample_3)
-        assertBookmarkSearchContextMenuOptions()
+        libraryScreen.assertBookmarkContextMenuOptionsExist()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3937449
-    func testBookmarkSearchResultDisclosureContextMenu() {
-        launchWithBookmarksSearchEnabledAndOpenSearch()
+    // Regression
+    func testBookmarkSearchResultDisclosureContextMenu() throws {
+        try launchWithBookmarksSearchEnabledAndOpenSearch()
         // Tap the three-dot button on the search result — context menu shows expected options
         libraryScreen.tapBookmarkDisclosureButton()
-        assertBookmarkSearchContextMenuOptions()
+        libraryScreen.assertBookmarkContextMenuOptionsExist()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3936982
-    func testBookmarkSearchResultOpenInNewTab() {
-        launchWithBookmarksSearchEnabledAndOpenSearch()
+    // Regression
+    func testBookmarkSearchResultOpenInNewTab() throws {
+        try launchWithBookmarksSearchEnabledAndOpenSearch()
         // Long-tap a searched bookmark and select "Open in New Tab"
         libraryScreen.longPressBookmarkInList(name: urlLabelExample_3)
-        libraryScreen.tapContextMenuOption(option: "Open in New Tab")
+        libraryScreen.tapOpenInNewTabOption()
         // The "New Tab" toaster appears with a Switch button, and the bookmark opens in a new tab
         if !iPad() {
             newTabsScreen.assertSwitchButtonExists()
         }
         toolbarScreen.tapOnTabsButton()
+        tabTrayScreen.assertNewTabButtonExist()
         tabTrayScreen.assertTabCount(2)
         // The selected website is opened in the new tab
         if #available(iOS 26, *) {
@@ -262,11 +278,12 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3936983
-    func testBookmarkSearchResultOpenInNewPrivateTab() {
-        launchWithBookmarksSearchEnabledAndOpenSearch()
+    // Regression
+    func testBookmarkSearchResultOpenInNewPrivateTab() throws {
+        try launchWithBookmarksSearchEnabledAndOpenSearch()
         // Long-tap a searched bookmark and select "Open in a Private Tab"
         libraryScreen.longPressBookmarkInList(name: urlLabelExample_3)
-        libraryScreen.tapContextMenuOption(option: "Open in a Private Tab")
+        libraryScreen.tapOpenInPrivateTabOption()
         // The "New Private Tab" toaster appears on iPhone only (not shown on iPad)
         if !iPad() {
             newTabsScreen.assertSwitchButtonExists()
@@ -274,6 +291,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
         // The selected website is opened in a new private tab
         toolbarScreen.tapOnTabsButton()
         tabTrayScreen.switchToPrivateMode()
+        tabTrayScreen.assertNewTabButtonExist()
         tabTrayScreen.assertTabCount(1)
         if #available(iOS 26, *) {
             // To avoid flakiness, this validation will be performed only on iOS 26 and above
@@ -282,7 +300,11 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3967271
-    func testFolderIsUpdatedAfterDeletingBookmarkViaSearch() {
+    // Regression
+    func testFolderIsUpdatedAfterDeletingBookmarkViaSearch() throws {
+        if !isFennec {
+            throw XCTSkip("Skipping test because bookmark search bar is off on Firefox")
+        }
         addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "bookmarks-search-feature")
         app.launch()
         let folderName = "Test Folder"
@@ -307,7 +329,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
         libraryScreen.searchInBookmarksPanel(text: "Internet")
         libraryScreen.assertBookmarkExists(named: bookmarkLabel)
         libraryScreen.longPressBookmarkInList(name: bookmarkLabel)
-        libraryScreen.tapContextMenuOption(option: "Remove Bookmark")
+        libraryScreen.tapRemoveBookmarkOption()
 
         // Clear search, open the folder — it is empty
         libraryScreen.closeBookmarksSearch()
@@ -322,7 +344,10 @@ class BookmarksTests: FeatureFlaggedTestBase {
         libraryScreen.assertBookmarkListLabel(label: "Empty list")
     }
 
-    private func launchWithBookmarksSearchEnabledAndOpenSearch() {
+    private func launchWithBookmarksSearchEnabledAndOpenSearch() throws {
+        if !isFennec {
+            throw XCTSkip("Skipping test because bookmark search bar is off on Firefox")
+        }
         // Precondition: bookmarks are pre-populated via the test-fixtures places.db loaded in setUp
         addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "bookmarks-search-feature")
         app.launch()
@@ -338,18 +363,8 @@ class BookmarksTests: FeatureFlaggedTestBase {
         libraryScreen.assertBookmarkExists(named: urlLabelExample_3)
     }
 
-    private func assertBookmarkSearchContextMenuOptions() {
-        libraryScreen.assertContextMenuOptions([
-            "Open in New Tab",
-            "Open in a Private Tab",
-            "Edit Bookmark",
-            "Add to Shortcuts",
-            "Remove Bookmark",
-            "Share"
-        ])
-    }
-
     // https://mozilla.testrail.io/index.php?/cases/view/3168587
+    // Regression
     func testAddNewFolder() {
         app.launch()
         toolbarScreen.tapSettingsMenuButton()
@@ -359,6 +374,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3168596
+    // Regression
     func testDeleteEmptyFolderInEditMode() {
         app.launch()
         toolbarScreen.tapSettingsMenuButton()
@@ -377,7 +393,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
         mainMenu.tapBookmarks()
         libraryScreen.addFreshNewFolder(text: "Test Folder")
         libraryScreen.tapDoneButton()
-        libraryScreen.longPressAndSelectContextMenuOption(option: "Delete Folder")
+        libraryScreen.longPressFirstItemAndTapDeleteFolder()
         libraryScreen.assertBookmarkListLabel(label: "Empty list")
     }
 
@@ -410,6 +426,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3168649
+    // Regression
     func testDeleteBookmarkContextMenu() {
         app.launch()
         toolbarScreen.assertTabsButtonExists()
@@ -431,7 +448,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
         mainMenu.tapBookmarks()
         libraryScreen.assertBookmarkList()
         // Remove by long press and select option from context menu
-        libraryScreen.longPressAndSelectContextMenuOption(option: "Remove Bookmark")
+        libraryScreen.longPressFirstItemAndTapRemoveBookmark()
         // Check that the bookmark was deleted by ensuring an element of the empty state is visible
         libraryScreen.assertBookmarkList()
         libraryScreen.assertEmptyStateSignInButtonExists()
@@ -475,6 +492,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306911
+    // Regression
     func testRecentlyBookmarked() {
         app.launch()
         navigator.openURL(path(forTestPage: url_2["url"]!))
@@ -572,11 +590,6 @@ class BookmarksTests: FeatureFlaggedTestBase {
         navigator.nowAt(BrowserTab)
         bookmark()
         navigator.nowAt(NewTabScreen)
-        // issue 28625: iOS 15 may not open the menu fully.
-        if #unavailable(iOS 16) {
-            navigator.goto(BrowserTabMenu)
-            app.swipeUp()
-        }
         navigator.goto(HomeSettings)
         homepageSettingsScreen.assertBookmarkToggleExists()
         homepageSettingsScreen.disableBookmarkToggle()
@@ -589,10 +602,6 @@ class BookmarksTests: FeatureFlaggedTestBase {
         navigator.performAction(Action.OpenNewTabFromTabTray)
         browserScreen.tapCancelButtonIfExist()
         firefoxHomeScreen.assertBookmarksItemCellToNotExist()
-        // issue 28625: iOS 15 may not open the menu fully.
-        if #unavailable(iOS 16) {
-            app.swipeUp()
-        }
         navigator.goto(HomeSettings)
         homepageSettingsScreen.assertBookmarkToggleExists()
         homepageSettingsScreen.enableBookmarkToggle()
@@ -600,6 +609,72 @@ class BookmarksTests: FeatureFlaggedTestBase {
         navigator.nowAt(HomeSettings)
         navigator.goto(HomePanelsScreen)
         firefoxHomeScreen.assertBookmarksItemCellExist()
+    }
+
+    /// Bookmarks one page and leaves the homepage on screen with the Bookmarks section rendered.
+    /// The section is off by default and only renders once a bookmark exists, hence both steps.
+    private func showBookmarksSectionOnHomepage() {
+        navigator.openURL(url_3)
+        toolbarScreen.assertTabsButtonExists()
+        navigator.nowAt(BrowserTab)
+        bookmark()
+        navigator.nowAt(NewTabScreen)
+        navigator.goto(HomeSettings)
+        homepageSettingsScreen.assertBookmarkToggleExists()
+        homepageSettingsScreen.enableBookmarkToggle()
+        homepageSettingsScreen.assertBookmarkToggleIsEnabled()
+        navigator.nowAt(HomeSettings)
+
+        // A new tab is needed to reach the homepage: the tab underneath Settings is the bookmarked
+        // page, so leaving Settings would land back on it instead.
+        if !iPad() {
+            waitForTabsButton()
+        }
+        navigator.goto(TabTray)
+        navigator.performAction(Action.OpenNewTabFromTabTray)
+        browserScreen.tapCancelButtonIfExist()
+        firefoxHomeScreen.assertBookmarksItemCellExist()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/2784445
+    // Regression
+    func testBookmarksShowAllOpensBookmarksPanel() {
+        app.launch()
+        showBookmarksSectionOnHomepage()
+
+        // Tapping "Show All" in the section header opens the bookmarks panel
+        firefoxHomeScreen.tapBookmarksShowAll()
+        libraryScreen.assertBookmarkList()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/2784444
+    // Regression
+    func testReadingListItemIsNotAddedToHomepageBookmarks() {
+        // The summarizer replaces the reader mode button with a combined one, so the reading list
+        // cannot be reached from the toolbar while it is enabled.
+        addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "apple-summarizer-feature")
+        addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
+        app.launchArguments.append(LaunchArguments.SkipAppleIntelligence)
+        app.launch()
+        showBookmarksSectionOnHomepage()
+
+        // Add a different page to the reading list. Done here rather than with addContentToReaderView()
+        // because that rebuilds the navigator and routes to URLBarOpen through the tab tray.
+        navigator.nowAt(NewTabScreen)
+        navigator.openURL(path(forTestPage: TestPages.mozillaBook))
+        waitUntilPageLoad()
+        readingListScreen.addCurrentPageToReadingList()
+
+        // Back on the homepage, the bookmarked page is still listed but the read later one is not
+        navigator.nowAt(BrowserTab)
+        if !iPad() {
+            waitForTabsButton()
+        }
+        navigator.goto(TabTray)
+        navigator.performAction(Action.OpenNewTabFromTabTray)
+        browserScreen.tapCancelButtonIfExist()
+        firefoxHomeScreen.assertBookmarksItemCellExist()
+        firefoxHomeScreen.assertBookmarkItemNotExists(title: TestLabels.mozillaBook)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3168583
@@ -612,9 +687,11 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3168584
+    // Regression
     func testCheckDonebutton() {
         app.launch()
         toolbarScreen.tapSettingsMenuButton()
+        mainMenu.assertMenuOptionsExist()
         mainMenu.tapBookmarks()
         libraryScreen.assertBookmarkEmptyStateTextExists()
         libraryScreen.tapDoneButton()
@@ -652,6 +729,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3168628
+    // Regression
     func testVerifyFolderSpecialCharacters() {
         app.launch()
         toolbarScreen.tapSettingsMenuButton()
@@ -661,6 +739,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3168627
+    // Regression
     func testCreateFolderWithVeryLongName() {
         app.launch()
         let longFolderName = "A very long folder name used to verify that the title field " +
@@ -673,6 +752,7 @@ class BookmarksTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3168629
+    // Regression
     func testDuplicateFoldersNames() {
         app.launch()
         let folderName = "Sample Folder."
@@ -686,7 +766,26 @@ class BookmarksTests: FeatureFlaggedTestBase {
         libraryScreen.assertIdenticalFoldersNamesCreated(identifier: folderName, nrOfFolders: 2)
     }
 
+    // https://mozilla.testrail.io/index.php?/cases/view/4313009
+    func testSwipeBackFromBookmarkFolder() throws {
+        guard !iPad() else {
+            throw XCTSkip("XCUITest cannot drive the pop gesture in the inset iPad panel, it works manually")
+        }
+        app.launch()
+        let folderName = "Swipe Back Folder"
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenu.tapBookmarks()
+        libraryScreen.addFreshNewFolder(text: folderName)
+        libraryScreen.tapDoneButton()
+        libraryScreen.tapOnFolder(folderName: folderName)
+        libraryScreen.assertSelectedFolderOpens(folderName: folderName)
+
+        libraryScreen.swipeBackFromFolder(folderName: folderName)
+        libraryScreen.assertReturnedToBookmarksRoot(fromFolder: folderName)
+    }
+
     // https://mozilla.testrail.io/index.php?/cases/view/3168590
+    // Regression
     func testUserRedirectToMostRecentlyAccessedFolder() {
         app.launch()
         let secondFolder = "Folder2"
@@ -762,33 +861,21 @@ class BookmarksTests: FeatureFlaggedTestBase {
         bookmark()
         navigator.performAction(Action.GoToHomePage)
         app.buttons[AccessibilityIdentifiers.Browser.UrlBar.cancelButton].waitAndTap()
-        longPressBookmarkCell()
+        firefoxHomeScreen.longPressBookmarkCell()
         // The context menu opens, having the correct options
-        let contextMenuTable = app.tables["Context Menu"]
-        waitForElementsToExist(
-            [
-                contextMenuTable,
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.plus],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.privateMode],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.bookmarkSlash],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.share]
-            ]
-        )
+        firefoxHomeScreen.assertBookmarkContextMenuExists()
         // Tap to "Open in New Tab"
-        contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.plus].waitAndTap()
+        firefoxHomeScreen.tapBookmarkOpenInNewTab()
         // The webpage opens in a new tab
         switchToTabAndValidate(nrOfTabs: "4")
 
         // Tap to "Open in Private Tab"
         navigator.performAction(Action.GoToHomePage)
         app.buttons[AccessibilityIdentifiers.Browser.UrlBar.cancelButton].waitAndTap()
-        longPressBookmarkCell()
-        contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.privateMode].waitAndTap()
+        firefoxHomeScreen.longPressBookmarkCell()
+        firefoxHomeScreen.tapBookmarkOpenInPrivateTab()
         // The webpage opens in a new private tab
         switchToTabAndValidate(nrOfTabs: "1", isPrivate: true)
-        if #unavailable(iOS 16) {
-            navigator.performAction(Action.CloseURLBarOpen)
-        }
         waitForTabsButton()
         navigator.goto(TabTray)
         // Tap to "Remove bookmark"
@@ -801,10 +888,10 @@ class BookmarksTests: FeatureFlaggedTestBase {
         if iPad() {
             app.buttons[AccessibilityIdentifiers.Browser.UrlBar.cancelButton].waitAndTap()
         }
-        longPressBookmarkCell()
-        contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.bookmarkSlash].waitAndTap()
+        firefoxHomeScreen.longPressBookmarkCell()
+        firefoxHomeScreen.tapBookmarkRemoveBookmark()
         // The bookmark is removed
-        mozWaitForElementToNotExist(app.cells["BookmarksCell"])
+        firefoxHomeScreen.assertBookmarksItemCellToNotExist()
         app.buttons[AccessibilityIdentifiers.Browser.UrlBar.cancelButton].tapIfExists()
         navigator.goto(LibraryPanel_Bookmarks)
         checkEmptyBookmarkList()
@@ -814,13 +901,6 @@ class BookmarksTests: FeatureFlaggedTestBase {
         bookmark() // Bookmark the page
         bookmark() // Open the "Edit Bookmark" page
         mozWaitForElementToExist(app.navigationBars["Edit Bookmark"])
-    }
-
-    private func longPressBookmarkCell() {
-        let bookMarkCell = app.cells["BookmarksCell"]
-        scrollToElement(bookMarkCell)
-        let contextMenuTable = app.tables["Context Menu"]
-        bookMarkCell.pressWithRetry(duration: 1.5, element: contextMenuTable)
     }
 
     private func switchToTabAndValidate(nrOfTabs: String, isPrivate: Bool = false) {

@@ -6,7 +6,7 @@ import Common
 import Shared
 
 /// Child settings pages browsing actions
-protocol BrowsingSettingsDelegate: AnyObject {
+protocol BrowsingSettingsDelegate: AnyObject, SupportSettingsDelegate {
     @MainActor
     func pressedMailApp()
 
@@ -14,11 +14,18 @@ protocol BrowsingSettingsDelegate: AnyObject {
     func pressedAutoPlay()
 }
 
-class BrowsingSettingsViewController: SettingsTableViewController, FeatureFlaggable {
+final class BrowsingSettingsViewController: SettingsTableViewController, FeatureFlaggable {
     weak var parentCoordinator: BrowsingSettingsDelegate?
 
+    /// Keep the private theme override just for Settings, since this is also presented from the Site Menu.
+    private let _shouldUsePrivateOverride: Bool
+    override var shouldUsePrivateOverride: Bool { return _shouldUsePrivateOverride }
+    override var shouldBeInPrivateTheme: Bool { return false }
+
     init(profile: Profile,
-         windowUUID: WindowUUID) {
+         windowUUID: WindowUUID,
+         shouldUsePrivateOverride: Bool = true) {
+        self._shouldUsePrivateOverride = shouldUsePrivateOverride
         super.init(style: .grouped, windowUUID: windowUUID)
         self.profile = profile
         self.title = .Settings.Browsing.Title
@@ -28,12 +35,17 @@ class BrowsingSettingsViewController: SettingsTableViewController, FeatureFlagga
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(cellType: ThemedLearnMoreTableViewCell.self)
+    }
+
     private func getDefaultBrowserSetting() -> [SettingSection] {
         let footerTitle = NSAttributedString(
             string: String.FirefoxHomepage.HomeTabBanner.EvergreenMessage.HomeTabBannerDescription)
 
         return [SettingSection(footerTitle: footerTitle,
-                               children: [DefaultBrowserSetting(theme: themeManager.getCurrentTheme(for: windowUUID))])]
+                               children: [DefaultBrowserSetting(theme: currentTheme())])]
     }
 
     override func generateSettings() -> [SettingSection] {
@@ -42,7 +54,7 @@ class BrowsingSettingsViewController: SettingsTableViewController, FeatureFlagga
         var linksSettings: [Setting] = [OpenWithSetting(settings: self, settingsDelegate: parentCoordinator)]
         var contentSection = [Setting]()
         if let profile {
-            let theme = themeManager.getCurrentTheme(for: windowUUID)
+            let theme = currentTheme()
             let offerToOpenCopiedLinksSettings = BoolSetting(
                 prefs: profile.prefs,
                 theme: theme,
@@ -78,13 +90,23 @@ class BrowsingSettingsViewController: SettingsTableViewController, FeatureFlagga
 
             contentSection.append(autoplaySetting)
             if featureFlagsProvider.isEnabled(.adBlocker) {
-                contentSection.append(BoolSetting(
+                contentSection.append(AdBlockerSetting(
                     prefs: profile.prefs,
-                    theme: theme,
-                    prefKey: PrefsKeys.BlockAds,
-                    defaultValue: false,
-                    titleText: .Settings.Browsing.BlockAds
+                    supportDelegate: parentCoordinator,
+                    settingDidChange: { isEnabled in
+                        if isEnabled {
+                            Task {
+                                await ContentBlocker.shared.reloadAdBlockerList()
+                                ContentBlocker.shared.prefsChanged()
+                            }
+                        } else {
+                            ContentBlocker.shared.prefsChanged()
+                        }
+                    }
                 ))
+            }
+            if featureFlagsProvider.isEnabled(.backgroundAudio) {
+                contentSection.append(BackgroundAudioSetting(prefs: profile.prefs))
             }
             contentSection += [
                 BlockPopupSetting(prefs: profile.prefs),

@@ -9,11 +9,12 @@
 // increased startup times which may lead to termination by the OS.
 
 import Common
-import Account
 import Shared
 import Storage
 import AuthenticationServices
 
+import class Account.Autopush
+import class Account.RustFirefoxAccounts
 import class MozillaAppServices.RemoteSettingsService
 import struct MozillaAppServices.RemoteSettingsContext
 import enum MozillaAppServices.Level
@@ -39,7 +40,8 @@ public protocol SyncManager: Sendable {
     func syncTabs() -> Deferred<Maybe<SyncResult>>
     func syncHistory() -> Deferred<Maybe<SyncResult>>
     func syncNamedCollections(why: SyncReason, names: [String]) -> Deferred<Maybe<SyncResult>>
-    func syncPostSyncSettingsChange(why: SyncReason, names: [String])
+    func reportEngineToggledTelemetry(engine: String, enabled: Bool, enabledCount: Int32?)
+    func syncPostSyncSettingsChange(why: SyncReason, names: [String], perDeviceSyncEnabled: Bool)
     func reportOpenSyncSettingsMenuTelemetry()
     @discardableResult
     func syncEverything(why: SyncReason) -> Success
@@ -191,7 +193,8 @@ extension Profile {
 
     func populateCredentialStore(identities: [ASPasswordCredentialIdentity]) -> Deferred<Result<Void, Error>> {
         let deferred = Deferred<Result<Void, Error>>()
-        ASCredentialIdentityStore.shared.saveCredentialIdentities(identities) { (success, error) in
+        let credentialIdentities: [any ASCredentialIdentity] = identities
+        ASCredentialIdentityStore.shared.saveCredentialIdentities(credentialIdentities) { (success, error) in
             if success {
                 deferred.fill(.success(()))
             } else if let err = error {
@@ -224,9 +227,10 @@ open class BrowserProfile: Profile,
         do {
             return try self.files.getAndEnsureDirectory()
         } catch {
-            logger.log("Could not create directory at root path: \(error)",
+            logger.log("Could not create directory at root path",
                        level: .fatal,
-                       category: .setup)
+                       category: .setup,
+                       extra: ["error": "\(error)"])
             fatalError("Could not create directory at root path: \(error)")
         }
     }()
@@ -254,10 +258,16 @@ open class BrowserProfile: Profile,
      * A SentTabDelegate can be provided in this initializer, or once the profile is initialized.
      * However, if we provide it here, it's assumed that we're initializing it from the application.
      */
+    typealias RemoteSettingsServiceFactory = (String, RemoteSettingsConfig) -> RemoteSettingsService
+    private let remoteSettingsServiceFactory: RemoteSettingsServiceFactory
+
     init(localName: String,
          fxaCommandsDelegate: FxACommandsDelegate? = nil,
          clear: Bool = false,
-         logger: Logger = DefaultLogger.shared) {
+         logger: Logger = DefaultLogger.shared,
+         remoteSettingsServiceFactory: @escaping RemoteSettingsServiceFactory = { storageDir, config in
+            RemoteSettingsService(storageDir: storageDir, config: config)
+         }) {
         logger.log("Initing profile \(localName) on thread \(Thread.current).",
                    level: .debug,
                    category: .setup)
@@ -266,6 +276,7 @@ open class BrowserProfile: Profile,
         self.keychain = KeychainManager.shared
         self.logger = logger
         self.fxaCommandsDelegate = fxaCommandsDelegate
+        self.remoteSettingsServiceFactory = remoteSettingsServiceFactory
 
         if clear {
             do {
@@ -464,8 +475,7 @@ open class BrowserProfile: Profile,
             return $0.id
         }
 
-        let clientAndTabs = tabs.getRemoteClients(remoteDeviceIds: remoteDeviceIds)
-        return clientAndTabs
+        return tabs.getRemoteClients(remoteDeviceIds: remoteDeviceIds)
     }
 
     public func getClientsAndTabs() -> Deferred<Maybe<[ClientAndTabs]>> {
@@ -667,8 +677,9 @@ open class BrowserProfile: Profile,
         if !FileManager.default.fileExists(atPath: path) {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
-        let service = RemoteSettingsService(storageDir: path, config: config)
+        let service = remoteSettingsServiceFactory(path, config)
         #if !MOZ_TARGET_NOTIFICATIONSERVICE && !MOZ_TARGET_SHARETO && !MOZ_TARGET_CREDENTIAL_PROVIDER
+        service.setTelemetry(telemetry: RemoteSettingsGleanTelemetry())
         serviceSyncCoordinator = RemoteSettingsServiceSyncCoordinator(service: service, prefs: prefs)
         #endif
         return service
@@ -822,9 +833,6 @@ extension RemoteSettingsEnvironment {
         case .prod: return .prod
         case .stage: return .stage
         case .dev: return .dev
-        case .prodV2: return .prodV2
-        case .stageV2: return .stageV2
-        case .devV2: return .devV2
         }
     }
 }

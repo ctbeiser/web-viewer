@@ -15,8 +15,7 @@ let website_2 = [
     "label": "Example",
     "value": "example",
     "link": "More information...",
-    "moreLinkLongPressUrl": "iana.org",
-    "moreLinkLongPressInfo": "iana"
+    "moreLinkLongPressUrl": "localhost"
 ]
 let popUpTestUrl = path(forTestPage: "test-popup-blocker.html")
 
@@ -35,14 +34,34 @@ class NavigationTest: FeatureFlaggedTestSuite {
     var browserScreen: BrowserScreen!
     var sslScreen: SSLWarningScreen!
     var mainMenuScreen: MainMenuScreen!
+    var syncScreen: SyncScreen!
 
     override func setUp() async throws {
         try await super.setUp()
 
+        browserScreen = BrowserScreen(app: app)
+        toolbarScreen = ToolbarScreen(app: app)
+        syncScreen = SyncScreen(app: app)
+        settingsScreen = SettingScreen(app: app)
+        // These tests launch the app themselves through a deeplink
+        let deeplinkLaunchTests = ["testTapSigninShowsFxAFromSettings", "testPopUpBlocker",
+                                   "testValidatePopUpWindows", "testOpenExternalLink",
+                                   "testLongTapOnTextSelection"]
+        if !deeplinkLaunchTests.contains(where: name.contains) {
+            launchApp()
+        }
+    }
+
+    private func restartTheApp() {
+        app.terminate()
+        _ = app.wait(for: .notRunning, timeout: TIMEOUT)
         launchApp()
+        setUpScreenGraph()
+        waitForTabsButton()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441488
+    // Regression
     func testNavigation() {
         let urlPlaceholder = "Search or enter address"
         let searchTextField = AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField
@@ -61,7 +80,7 @@ class NavigationTest: FeatureFlaggedTestSuite {
             navigator.nowAt(NewTabScreen)
         }
         navigator.goto(URLBarOpen)
-        navigator.openURL(path(forTestPage: "test-example.html"))
+        navigator.openURL(path(forTestPage: TestPages.exampleHTML))
         waitUntilPageLoad()
         let url = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
         mozWaitForValueContains(url, value: "localhost")
@@ -69,7 +88,7 @@ class NavigationTest: FeatureFlaggedTestSuite {
         XCTAssertFalse(app.buttons[AccessibilityIdentifiers.Toolbar.forwardButton].isEnabled)
 
         // Once a second url is open, back button is enabled but not the forward one till we go back to url_1
-        navigator.openURL(path(forTestPage: "test-mozilla-org.html"))
+        navigator.openURL(path(forTestPage: TestPages.mozillaOrg))
         waitUntilPageLoad()
         mozWaitForValueContains(url, value: "localhost")
         XCTAssertTrue(app.buttons[AccessibilityIdentifiers.Toolbar.backButton].isEnabled)
@@ -98,60 +117,21 @@ class NavigationTest: FeatureFlaggedTestSuite {
         navigator.goto(Intro_FxASignin)
         navigator.performAction(Action.OpenEmailToSignIn)
         mozWaitForElementToExist(app.webViews.firstMatch, timeout: TIMEOUT_LONG)
-        if #available(iOS 17, *) {
-            mozWaitForElementToExist(app.webViews.staticTexts["Continue to your ⁨Mozilla account⁩"])
-        }
+        mozWaitForElementToExist(app.webViews.staticTexts["Continue to your ⁨Mozilla account⁩"], timeout: TIMEOUT_LONG)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441493
     func testTapSigninShowsFxAFromSettings() {
-        waitForTabsButton()
-        navigator.nowAt(NewTabScreen)
-        navigator.goto(SettingsScreen)
-        // Open FxAccount from settings menu and check the Sign in to Firefox screen
-        let signInToFirefoxStaticText = app.tables[AccessibilityIdentifiers.Settings.tableViewController]
-            .staticTexts[AccessibilityIdentifiers.Settings.FirefoxAccount.fxaSettingsButton]
-        signInToFirefoxStaticText.waitAndTap()
-        checkFirefoxSyncScreenShownViaSettings()
+        launchIntoSettings()
+        syncScreen.openSyncAndSaveDataFromSettings()
+        syncScreen.tapUseEmailInstead()
+        syncScreen.assertEmailFieldPlaceholder()
 
-        // After that it is possible to go back to Settings
-        let closeButton = app.navigationBars["Client.FxAWebView"].buttons.element(boundBy: 0)
-        closeButton.waitAndTap()
-
-        let closeButtonFxView = app.navigationBars[AccessibilityIdentifiers.Settings.FirefoxAccount.fxaNavigationBar]
-            .buttons["Settings"]
-        closeButtonFxView.waitAndTap()
-    }
-
-    // Because the Settings menu does not stretch tot the top we need a different function to check
-    // if the Firefox Sync screen is shown
-    private func checkFirefoxSyncScreenShownViaSettings() {
-        mozWaitForElementToExist(
-            app.navigationBars[AccessibilityIdentifiers.Settings.FirefoxAccount.fxaNavigationBar],
-            timeout: TIMEOUT_LONG
-        )
-        app.buttons["EmailSignIn.button"].waitAndTap()
-        mozWaitForElementToExist(app.webViews.textFields.element(boundBy: 0), timeout: TIMEOUT_LONG)
-
-        let email = app.webViews.textFields.element(boundBy: 0)
-        // Verify the placeholdervalues here for the textFields
-        let mailPlaceholder = "Enter your email"
-        var defaultMailPlaceholder: String
-        if #available(iOS 17, *) {
-            defaultMailPlaceholder = email.label
-            XCTAssertEqual(mailPlaceholder, defaultMailPlaceholder, "The mail placeholder does not show the correct value")
-        } else if #available(iOS 16, *), ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16 {
-            if let value = app.staticTexts["Enter your email"].value as? String {
-                defaultMailPlaceholder = value
-                XCTAssertEqual(mailPlaceholder,
-                               defaultMailPlaceholder,
-                               "The mail placeholder does not show the correct value")
-            } else {
-                XCTFail("The mail placeholder value is not a String")
-            }
-        } else {
-            mozWaitForElementToExist(app.staticTexts[mailPlaceholder])
-        }
+        // Close dismisses the whole sheet and returns to the browser
+        syncScreen.closeFxAWebView()
+        syncScreen.assertFxASheetDismissed()
+        settingsScreen.assertSettingsScreenDismissed()
+        toolbarScreen.assertTabsButtonExists()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441494
@@ -173,6 +153,7 @@ class NavigationTest: FeatureFlaggedTestSuite {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441495
+    // Regression
     func testScrollingBehaviorInAWebPage() {
         navigator.nowAt(HomePanelsScreen)
         navigator.openURL(website_1["url"]!)
@@ -199,18 +180,43 @@ class NavigationTest: FeatureFlaggedTestSuite {
         contextMenuScreen.waitForContextMenuOptions()
     }
 
+    // https://mozilla.testrail.io/index.php?/cases/view/2306835
+    // Regression
+    func testLongTapOnTextSelection() {
+        let tabTrayScreen = TabTrayScreen(app: app)
+        let photonActionSheetScreen = PhotonActionSheetScreen(app: app)
+        launchOpening(path(forTestPage: TestPages.mozillaBook))
+
+        // Long tap a word, copy it and paste it into the URL bar of a new tab
+        browserScreen.longPressWebPageWord("from")
+        browserScreen.assertTextSelectionMenuShown()
+        browserScreen.tapTextSelectionMenuCopy()
+        navigator.performAction(Action.OpenNewTabFromTabTray)
+        browserScreen.pasteAndAssertAddressBarContains("from")
+
+        // Go back to the website, long tap another word and share it
+        navigator.performAction(Action.CloseURLBarOpen)
+        waitForTabsButton()
+        navigator.goto(TabTray)
+        tabTrayScreen.tapOnCell(named: TestLabels.mozillaBook)
+        navigator.nowAt(BrowserTab)
+        browserScreen.longPressWebPageWord("cloud")
+        browserScreen.assertTextSelectionMenuShown()
+        browserScreen.tapTextSelectionMenuShare()
+        photonActionSheetScreen.assertShareSheetExists()
+    }
+
     // https://mozilla.testrail.io/index.php?/cases/view/2441496
+    // Regression
     func testCopyLink() {
         longPressLinkOptions(optionSelected: "Copy Link")
         let searchBar = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
-        searchBar.pressWithRetry(duration: 2, element: app.tables["Context Menu"])
-
-        mozWaitForElementToExist(app.tables["Context Menu"])
-        app.tables.buttons[AccessibilityIdentifiers.Photon.pasteAction].waitAndTap()
+        let pasteAction = app.cells.buttons[AccessibilityIdentifiers.Photon.pasteAction]
+        searchBar.pressWithRetry(duration: 2, element: pasteAction)
+        pasteAction.waitAndTap()
         app.buttons["Go"].waitAndTap()
         waitUntilPageLoad()
-        let url = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
-        mozWaitForValueContains(url, value: website_2["moreLinkLongPressInfo"]!)
+        browserScreen.assertReservedTLDNamesLinkExist()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441497
@@ -222,74 +228,30 @@ class NavigationTest: FeatureFlaggedTestSuite {
         mozWaitForElementToExist(app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField])
         app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField].press(forDuration: 2)
 
-        app.tables.buttons[AccessibilityIdentifiers.Photon.pasteAction].waitAndTap()
+        app.cells.buttons[AccessibilityIdentifiers.Photon.pasteAction].waitAndTap()
         app.buttons["Go"].waitAndTap()
         waitUntilPageLoad()
-        let url = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
-        mozWaitForValueContains(url, value: website_2["moreLinkLongPressInfo"]!)
+        browserScreen.assertReservedTLDNamesLinkExist()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441923
-    func testLongPressOnAddressBar() throws {
-        // Long press on the URL requires copy & paste permission
-        throw XCTSkip("Test needs to be updated")
-        /*
-            app.launch()
-            // This test is for populated clipboard only so we need to make sure there's something in Pasteboard
-            urlBarAddress.typeText("www.google.com")
-            // Tapping two times when the text is not selected will reveal the menu
-            urlBarAddress.tap()
-            mozWaitForElementToExist(urlBarAddress)
-            urlBarAddress.tap()
-            mozWaitForElementToExist(app.menuItems["Select All"])
-            XCTAssertTrue(app.menuItems["Select All"].exists)
-            XCTAssertTrue(app.menuItems["Select"].exists)
+    // Regression
+    func testLongPressOnAddressBar() {
+        // `Paste & Go` and `Paste` are only built when the pasteboard holds a string, so seed it
+        // from the test process rather than copying in-app, which triggers the cross-process paste
+        // permission prompt the previous version of this test was disabled for.
+        UIPasteboard.general.string = website_2["url"]!
 
-            // Tap on Select All option and make sure Copy, Cut, Paste, and Look Up are shown
-            app.menuItems["Select All"].tap()
-            mozWaitForElementToExist(app.menuItems["Copy"])
-            if iPad() {
-                XCTAssertTrue(app.menuItems["Copy"].exists)
-                XCTAssertTrue(app.menuItems["Cut"].exists)
-                XCTAssertTrue(app.menuItems["Paste"].exists)
-                XCTAssertTrue(app.menuItems["Open Link"].exists)
-                XCTAssertTrue(app.menuItems["Add to Reading List"].exists)
-                XCTAssertTrue(app.menuItems["Share…"].exists)
-                XCTAssertTrue(app.menuItems["Paste & Go"].exists)
-            } else {
-                XCTAssertTrue(app.menuItems["Copy"].exists)
-                XCTAssertTrue(app.menuItems["Cut"].exists)
-                XCTAssertTrue(app.menuItems["Paste"].exists)
-                XCTAssertTrue(app.menuItems["Open Link"].exists)
-            }
+        // Open a webpage so the selected tab has a display URL, which `Copy Address` requires.
+        navigator.openURL(website_1["url"]!)
+        waitUntilPageLoad()
+        navigator.nowAt(BrowserTab)
 
-            urlBarAddress.typeText("\n")
-            waitUntilPageLoad()
-            mozWaitForElementToNotExist(app.staticTexts["XCUITests-Runner pasted from Fennec"])
+        // Long press on the address bar reveals the menu with all its options.
+        browserScreen.longPressAddressBar()
+        browserScreen.assertAddressBarContextMenuOptionsExist()
 
-            app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField].press(forDuration: 3)
-            app.tables.otherElements[StandardImageIdentifiers.Large.link].tap()
-
-            sleep(2)
-            app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField].tap()
-            // Since the textField value appears all selected first time is clicked
-            // this workaround is necessary
-            mozWaitForElementToNotExist(app.staticTexts["XCUITests-Runner pasted from Fennec"])
-            urlBarAddress.waitAndTap()
-            mozWaitForElementToExist(app.menuItems["Copy"])
-            if iPad() {
-                XCTAssertTrue(app.menuItems["Cut"].exists)
-                XCTAssertTrue(app.menuItems["Copy"].exists)
-                XCTAssertTrue(app.menuItems["Open Link"].exists)
-                XCTAssertTrue(app.menuItems["Add to Reading List"].exists)
-                XCTAssertTrue(app.menuItems["Paste"].exists)
-            } else {
-                XCTAssertTrue(app.menuItems["Copy"].exists)
-                XCTAssertTrue(app.menuItems["Cut"].exists)
-                XCTAssertTrue(app.menuItems["Open Link"].exists)
-            }
-        }
-         */
+        browserScreen.dismissAddressBarContextMenu()
     }
 
     private func longPressLinkOptions(optionSelected: String) {
@@ -302,50 +264,43 @@ class NavigationTest: FeatureFlaggedTestSuite {
         navigator.performAction(Action.AcceptClearPrivateData)
 
         navigator.goto(HomePanelsScreen)
-        navigator.openURL(path(forTestPage: "test-example.html"))
+        navigator.openURL(path(forTestPage: TestPages.exampleHTML))
         waitUntilPageLoad()
         app.webViews.links[website_2["link"]!].press(forDuration: 2)
         app.buttons[optionSelected].waitAndTap()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441498
+    // Regression
     func testDownloadLink() {
         longPressLinkOptions(optionSelected: "Download Link")
-        mozWaitForElementToExist(app.tables["Context Menu"])
-        app.tables["Context Menu"].buttons[StandardImageIdentifiers.Large.download].waitAndTap()
+        app.buttons[AccessibilityIdentifiers.Alert.downloadNow].firstMatch.waitAndTap()
         navigator.goto(BrowserTabMenu)
         navigator.goto(LibraryPanel_Downloads)
         mozWaitForElementToExist(app.tables["DownloadsTable"])
         // There should be one item downloaded. It's name and size should be shown
         let downloadedList = app.tables["DownloadsTable"].cells.count
         XCTAssertEqual(downloadedList, 1, "The number of items in the downloads table is not correct")
-        mozWaitForElementToExist(app.tables.cells.staticTexts["example-domains.html"])
+        mozWaitForElementToExist(app.tables.cells.staticTexts[TestPages.exampleDomainsHTML])
 
         // Tap on the just downloaded link to check that the web page is loaded
-        app.tables.cells.staticTexts["example-domains.html"].waitAndTap()
+        app.tables.cells.staticTexts[TestPages.exampleDomainsHTML].waitAndTap()
         waitUntilPageLoad()
         let url = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
-        mozWaitForValueContains(url, value: "example-domains.html")
+        mozWaitForValueContains(url, value: TestPages.exampleDomainsHTML)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441499
+    // Regression
     func testShareLink() {
         longPressLinkOptions(optionSelected: "Share Link")
-        if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.cells["Copy"])
-        } else {
-            mozWaitForElementToExist(app.buttons["Copy"])
-        }
+        mozWaitForElementToExist(app.cells["Copy"])
         if #unavailable(iOS 18) {
             if !iPad() {
                 mozWaitForElementToExist(app.scrollViews.staticTexts["Messages"])
             }
         }
-        if #unavailable(iOS 17) {
-            mozWaitForElementToExist(app.scrollViews.cells["XCElementSnapshotPrivilegedValuePlaceholder"])
-        } else {
-            mozWaitForElementToExist(app.scrollViews.staticTexts["Reminders"])
-        }
+        mozWaitForElementToExist(app.scrollViews.staticTexts["Reminders"])
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441500
@@ -353,21 +308,13 @@ class NavigationTest: FeatureFlaggedTestSuite {
         navigator.nowAt(NewTabScreen)
         navigator.toggleOn(userState.isPrivate, withAction: Action.ToggleExperimentPrivateMode)
         longPressLinkOptions(optionSelected: "Share Link")
-        if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.cells["Copy"])
-        } else {
-            mozWaitForElementToExist(app.buttons["Copy"])
-        }
+        mozWaitForElementToExist(app.cells["Copy"])
         if #unavailable(iOS 18) {
             if !iPad() {
                 mozWaitForElementToExist(app.scrollViews.staticTexts["Messages"])
             }
         }
-        if #unavailable(iOS 17) {
-            mozWaitForElementToExist(app.scrollViews.cells["XCElementSnapshotPrivilegedValuePlaceholder"])
-        } else {
-            mozWaitForElementToExist(app.scrollViews.staticTexts["Reminders"])
-        }
+        mozWaitForElementToExist(app.scrollViews.staticTexts["Reminders"])
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441776
@@ -378,14 +325,12 @@ class NavigationTest: FeatureFlaggedTestSuite {
         let browserScreen = BrowserScreen(app: app)
 
         // Check that it is enabled by default
-        navigator.nowAt(BrowserTab)
-        toolbarScreen.assertTabToolbarMenuButtonExists()
+        launchIntoSettings()
         navigator.goto(BrowsingSettings)
         settingsScreen.waitForBrowsingLinksSection()
         settingsScreen.assertBlockPopUpsSwitchIsOn()
         // Navigate back to the homepage
-        navigator.goto(BrowserTab)
-        navigator.nowAt(NewTabScreen)
+        navigator.goto(NewTabScreen)
 
         // Check that there are no pop ups
         navigator.openURL(popUpTestUrl)
@@ -396,17 +341,12 @@ class NavigationTest: FeatureFlaggedTestSuite {
 
         // Now disable the Browsing -> Block PopUps option
         navigator.goto(BrowserTabMenu)
-        // issue 28625: iOS 15 may not open the menu fully.
-        if #unavailable(iOS 16) {
-            app.swipeUp()
-        }
         navigator.goto(BrowsingSettings)
         settingsScreen.waitForBrowsingLinksSection()
         settingsScreen.tapOnBlockPopupsSwitch()
         settingsScreen.assertBlockPopUpsSwitchIsOff()
         // Navigate back to the homepage
-        settingsScreen.navigateBackToHomePage()
-        navigator.nowAt(HomePanelsScreen)
+        navigator.goto(HomePanelsScreen)
 
         // Check that now pop ups are shown, two sites loaded
         navigator.goto(URLBarOpen)
@@ -418,12 +358,18 @@ class NavigationTest: FeatureFlaggedTestSuite {
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306858
     // Smoketest
-    func testSSL() {
+    func testSSL() throws {
         let sslScreen = SSLWarningScreen(app: app)
         let toolbarScreen = ToolbarScreen(app: app)
         let browserScreen = BrowserScreen(app: app)
+        // A local site with an untrusted certificate stands in for expired.badssl.com, whose
+        // TLS handshakes took from 1 s to over 20 s and made the test time out
+        let server = try UntrustedHTTPSServer()
+        try server.start()
+        addTeardownBlock { server.stop() }
+        let untrustedSite = server.siteURL
 
-        browserScreen.navigateToURL("https://expired.badssl.com/")
+        browserScreen.navigateToURL(untrustedSite)
         sslScreen.waitForWarning()
         sslScreen.assertWarningVisible()
 
@@ -431,30 +377,59 @@ class NavigationTest: FeatureFlaggedTestSuite {
         sslScreen.waitForWarningToDisappear()
 
         toolbarScreen.openNewTabFromTabTray()
-        browserScreen.navigateToURL("https://expired.badssl.com/")
+        browserScreen.navigateToURL(untrustedSite)
         sslScreen.waitForWarning()
         sslScreen.assertWarningVisible()
 
         sslScreen.tapAdvanced()
         sslScreen.tapVisitSiteAnyway()
-        sslScreen.waitForPageToLoadAfterBypass()
+        sslScreen.waitForUntrustedTestSiteToLoad()
+
+        restartTheApp()
+        browserScreen.navigateToURL(untrustedSite)
+        sslScreen.waitForWarning()
+        sslScreen.assertWarningVisible()
+        sslScreen.tapAdvanced()
+        sslScreen.tapVisitSiteAnyway()
+        sslScreen.waitForUntrustedTestSiteToLoad()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307022
     // In this test, the parent window opens a child and in the child it creates a fake link 'link-created-by-parent'
     func testValidatePopUpWindows() {
-        waitForTabsButton()
-        navigator.nowAt(NewTabScreen)
+        launchIntoSettings()
         navigator.goto(BrowsingSettings)
         let switchBlockPopUps = app.tables.cells.switches[AccessibilityIdentifiers.Settings.Browsing.blockPopUps]
         switchBlockPopUps.waitAndTap()
         let switchValueAfter = switchBlockPopUps.value!
         XCTAssertEqual(switchValueAfter as? String, "0")
         navigator.goto(HomePanelsScreen)
-        navigator.openURL(path(forTestPage: "test-mozilla-org.html"))
+        navigator.openURL(path(forTestPage: TestPages.mozillaOrg))
         waitUntilPageLoad()
         navigator.openURL(path(forTestPage: "test-window-opener.html"))
         mozWaitForElementToExist(app.links["link-created-by-parent"])
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3904118
+    // Regression
+    func testTapElementOpensDesignatedURLInNewTab() {
+        let browserScreen = BrowserScreen(app: app)
+        let toolbarScreen = ToolbarScreen(app: app)
+
+        // The page holding the element that triggers the navigation loads properly
+        waitForTabsButton()
+        navigator.nowAt(NewTabScreen)
+        navigator.openURL(path(forTestPage: TestPages.windowOpenOnTap))
+        waitUntilPageLoad()
+        browserScreen.assertOpenDesignatedURLButtonExists()
+        toolbarScreen.assertTabsButtonValue(expectedCount: "1")
+
+        // Tapping it opens the designated URL in a new tab
+        browserScreen.tapOpenDesignatedURLButton()
+        waitUntilPageLoad()
+        toolbarScreen.assertTabsButtonValue(expectedCount: "2")
+        browserScreen.assertExampleDomainTextExists()
+        browserScreen.addressToolbarContainValue(value: "localhost")
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441775
@@ -473,9 +448,15 @@ class NavigationTest: FeatureFlaggedTestSuite {
         browserScreen.assertAddressBarContains(value: "example.com")
         XCTAssertFalse(app.keyboards.count > 0, "The keyboard is shown")
         // swiftlint:enable empty_count
+
+        // Navigating away must leave edit mode, not just hide the keyboard, and the address bar has
+        // to stay tappable afterwards.
+        browserScreen.assertAddressBarLeftEditMode()
+        browserScreen.assertAddressBarRegainsKeyboardFocus()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441772
+    // Regression
     func testOpenInNewTab() {
         // Long-tap on an article link. Choose "Open in New Tab".
         openContextMenuForArticleLink()
@@ -483,13 +464,14 @@ class NavigationTest: FeatureFlaggedTestSuite {
         // A new tab loading the article page should open
         waitForTabsButton()
         navigator.goto(TabTray)
-        mozWaitForElementToExist(app.cells.elementContainingText("Example Domain"))
+        mozWaitForElementToExist(app.cells.elementContainingText(TestLabels.exampleDomain))
         let numTabs = app.otherElements[tabsTray].cells.count
         XCTAssertEqual(numTabs, 2, "Total number of opened tabs should be 2")
         mozWaitForElementToExist(app.otherElements[tabsTray].cells.elementContainingText("Example Domain."))
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441773
+    // Regression
     func testOpenInNewPrivateTab() {
         // Long-tap on an article link. Choose "Open in New Private Tab".
         openContextMenuForArticleLink()
@@ -514,6 +496,7 @@ class NavigationTest: FeatureFlaggedTestSuite {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2441774
+    // Regression
     func testBookmarkLink() {
         // Long-tap on an article link. Choose "Bookmark Link".
         openContextMenuForArticleLink()
@@ -529,11 +512,12 @@ class NavigationTest: FeatureFlaggedTestSuite {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2695828
+    // Regression
     func testBackArrowNavigation() {
         mozWaitForElementToExist(app.buttons[AccessibilityIdentifiers.Toolbar.settingsMenuButton])
         navigator.nowAt(NewTabScreen)
         closeFromAppSwitcherAndRelaunch()
-        navigator.openURL(path(forTestPage: "test-example.html"))
+        navigator.openURL(path(forTestPage: TestPages.exampleHTML))
         waitUntilPageLoad()
         app.links[website_2["link"]!].waitAndTap()
         waitUntilPageLoad()
@@ -543,21 +527,19 @@ class NavigationTest: FeatureFlaggedTestSuite {
         XCTAssertTrue(backButton.isEnabled, "Back button is disabled")
         backButton.waitAndTap()
         waitUntilPageLoad()
-        if #available(iOS 16, *) {
-            let url = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
-            mozWaitForValueContains(url, value: "localhost")
-            XCTAssertTrue(backButton.isHittable, "Back button is not hittable")
-            XCTAssertTrue(backButton.isEnabled, "Back button is disabled")
-            backButton.waitAndTap()
-            waitUntilPageLoad()
-            mozWaitForElementToExist(app.links[AccessibilityIdentifiers.FirefoxHomepage.TopSites.itemCell])
-        }
+        let url = app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField]
+        mozWaitForValueContains(url, value: "localhost")
+        XCTAssertTrue(backButton.isHittable, "Back button is not hittable")
+        XCTAssertTrue(backButton.isEnabled, "Back button is disabled")
+        backButton.waitAndTap()
+        waitUntilPageLoad()
+        mozWaitForElementToExist(app.links[AccessibilityIdentifiers.FirefoxHomepage.TopSites.itemCell])
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2721282
     func testOpenExternalLink() {
         // Go to Settings -> Browsing and disable "Block external links" toggle
-        navigator.nowAt(NewTabScreen)
+        launchIntoSettings()
         navigator.goto(BrowsingSettings)
         mozWaitForElementToExist(app.tables.otherElements[AccessibilityIdentifiers.Settings.Browsing.links])
         let switchBlockLinks = app.tables.cells.switches[AccessibilityIdentifiers.Settings.BlockExternal.title]
@@ -577,6 +559,7 @@ class NavigationTest: FeatureFlaggedTestSuite {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306833
+    // Regression
     func testLongTapFirefoxIconNewTab() throws {
         guard #available(iOS 18, *) else {
             throw XCTSkip("Test requires iOS 18+ due to app icon springboard behavior after app.terminate()")
@@ -603,13 +586,13 @@ class NavigationTest: FeatureFlaggedTestSuite {
     // https://mozilla.testrail.io/index.php?/cases/view/3408299
     func testLongTapFirefoxIconNewPrivateTab() throws {
         guard #available(iOS 18, *) else {
-            throw XCTSkip("Test requires iOS 18+ due to app icon springboard behavior after app.terminate()")
+            throw XCTSkip("Test requires iOS 18+ due to app icon springboard context menu behavior")
         }
         let springBoardScreen = SpringboardScreen(springboard: springboard)
         let browserScreen = BrowserScreen(app: app)
-        let onboardingScreen = OnboardingScreen(app: app, flowType: onboardingFlowType)
         waitForTabsButton()
-        app.terminate()
+        // Background instead of terminate: a SpringBoard cold-launch crashes on the simulator (code-sign kill).
+        springBoardScreen.pressHomeButton()
         if isFennec {
             springBoardScreen.assertFennecIconExists()
             springBoardScreen.longPressFennecIcon(at: 0, duration: 1.5)
@@ -618,9 +601,6 @@ class NavigationTest: FeatureFlaggedTestSuite {
             springBoardScreen.longPressFirefoxIcon(at: 0, duration: 1.5)
         }
         springBoardScreen.tapNewPrivateButton()
-        onboardingScreen.handleTermsOfService()
-        onboardingScreen.waitForCurrentScreenElements(waitForImage: false)
-        onboardingScreen.closeTourIfNeeded()
         browserScreen.assertPrivateModeMessageCardExists()
         navigator.openURL(website_1["url"]!)
         waitUntilPageLoad()
@@ -629,14 +609,33 @@ class NavigationTest: FeatureFlaggedTestSuite {
         browserScreen.assertWebViewLinkTextExists(text: "Legal")
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/edit/3408300
-    func testLongTapFirefoxIconOpenLastBookmark() throws {
+    // https://mozilla.testrail.io/index.php?/cases/view/4221455
+    func testLongTapFirefoxIconAppIcon() throws {
         guard #available(iOS 18, *) else {
             throw XCTSkip("Test requires iOS 18+ due to app icon springboard behavior after app.terminate()")
         }
         let springBoardScreen = SpringboardScreen(springboard: springboard)
+        waitForTabsButton()
+        springBoardScreen.pressHomeButton()
+        if isFennec {
+            springBoardScreen.assertFennecIconExists()
+            springBoardScreen.longPressFennecIcon(at: 0, duration: 1.5)
+        } else {
+            springBoardScreen.assertFirefoxIconExists()
+            springBoardScreen.longPressFirefoxIcon(at: 0, duration: 1.5)
+        }
+        springBoardScreen.assertAppIconButtonExists()
+        springBoardScreen.tapAppIconButton()
+        mozWaitForElementToExist(app.navigationBars["App Icon"])
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3408300
+    func testLongTapFirefoxIconOpenLastBookmark() throws {
+        guard #available(iOS 18, *) else {
+            throw XCTSkip("Test requires iOS 18+ due to app icon springboard context menu behavior")
+        }
+        let springBoardScreen = SpringboardScreen(springboard: springboard)
         let browserScreen = BrowserScreen(app: app)
-        let onboardingScreen = OnboardingScreen(app: app, flowType: onboardingFlowType)
 
         waitForTabsButton()
         navigator.nowAt(NewTabScreen)
@@ -646,8 +645,8 @@ class NavigationTest: FeatureFlaggedTestSuite {
         waitUntilPageLoad()
         bookmark(isLockIconOff: false)
 
-        // Terminate app and go to springboard
-        app.terminate()
+        // Background instead of terminate: a SpringBoard cold-launch crashes on the simulator (code-sign kill).
+        springBoardScreen.pressHomeButton()
 
         if isFennec {
             springBoardScreen.assertFennecIconExists()
@@ -660,11 +659,6 @@ class NavigationTest: FeatureFlaggedTestSuite {
         // Verify all context menu options are present
         springBoardScreen.assertAllContextMenuOptionsExist()
         springBoardScreen.tapOpenLastBookmarkButton()
-
-        // Close onboarding if it appears
-        onboardingScreen.handleTermsOfService()
-        onboardingScreen.waitForCurrentScreenElements(waitForImage: false)
-        onboardingScreen.closeTourIfNeeded()
 
         // Verify the bookmarked page opens
         waitUntilPageLoad()
@@ -688,9 +682,12 @@ class NavigationTest: FeatureFlaggedTestSuite {
     }
 
     private func openContextMenuForArticleLink() {
+        browserScreen.navigateToURLAndAssertExampleDomain(path(forTestPage: TestPages.exampleHTML))
         navigator.nowAt(BrowserTab)
-        navigator.openURL(path(forTestPage: "test-example.html"))
-        mozWaitForElementToExist(app.webViews.links[website_2["link"]!], timeout: TIMEOUT_LONG)
+        mozWaitForElementToExist(app.webViews.links[website_2["link"]!])
+        // Workaround: the Google Lens tip stays over the loaded page and swallows the long press.
+        // Remove once https://github.com/mozilla-mobile/firefox-ios/issues/36249 is fixed.
+        ToolbarScreen(app: app).dismissGoogleLensTipIfPresented()
         app.webViews.links[website_2["link"]!].press(forDuration: 2)
         mozWaitForElementToExist(app.otherElements.collectionViews.element(boundBy: 0))
     }

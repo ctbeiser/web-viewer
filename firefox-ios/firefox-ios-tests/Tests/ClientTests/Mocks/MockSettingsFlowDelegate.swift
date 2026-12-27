@@ -17,9 +17,11 @@ class MockSettingsFlowDelegate: SettingsFlowDelegate,
     var showCreditCardSettingsCalled = 0
     var didFinishShowingSettingsCalled = 0
     var showExperimentsCalled = 0
+    var showDebugSettingsCalled = 0
     var showPasswordManagerCalled = 0
     var savedShouldShowOnboarding = false
     var showQRCodeCalled = 0
+    var pressedVPNCalled = 0
 
     func showDevicePassCode() {
         showDevicePassCodeCalled += 1
@@ -31,6 +33,10 @@ class MockSettingsFlowDelegate: SettingsFlowDelegate,
 
     func didFinishShowingSettings() {
         didFinishShowingSettingsCalled += 1
+    }
+
+    func showDebugSettings() {
+        showDebugSettingsCalled += 1
     }
 
     func showExperiments() {
@@ -91,6 +97,10 @@ class MockSettingsFlowDelegate: SettingsFlowDelegate,
     func pressedCreditCard() {}
 
     func pressedClearPrivateData() {}
+
+    func pressedVPN() {
+        pressedVPNCalled += 1
+    }
 
     func pressedContentBlocker() {}
 

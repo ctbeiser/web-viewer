@@ -3,7 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 @MainActor
-struct HomepageDimensionCalculator {
+enum HomepageDimensionCalculator {
     static func isCompactLayout(
         traitCollection: UITraitCollection,
         for device: UIUserInterfaceIdiom = UIDevice.current.userInterfaceIdiom,
@@ -103,9 +103,7 @@ struct HomepageDimensionCalculator {
             availableWidth = availableWidth - cellWidth - HomepageSectionLayoutProvider.UX.standardSpacing
         }
         let minCardsConstant = TopSitesSectionLayoutProvider.UX.minCards
-        let tilesPerRowCount = numberOfTiles < minCardsConstant ? minCardsConstant : numberOfTiles
-
-        return tilesPerRowCount
+        return numberOfTiles < minCardsConstant ? minCardsConstant : numberOfTiles
     }
 
     // Returns the height of the tallest view from a collection of views constrained to a given width

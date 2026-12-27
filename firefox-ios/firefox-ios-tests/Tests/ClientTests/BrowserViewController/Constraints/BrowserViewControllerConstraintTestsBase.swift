@@ -15,12 +15,11 @@ class BrowserViewControllerConstraintTestsBase: XCTestCase {
         try await super.setUp()
         tabManager = MockTabManager()
         DependencyHelperMock().bootstrapDependencies(injectedTabManager: tabManager)
-        profile = MockProfile()
+        profile = makeProfile()
         setupNimbusHomepagePinnedHeaderTesting(isEnabled: false)
     }
 
     override func tearDown() async throws {
-        profile.shutdown()
         profile = nil
         tabManager = nil
         DependencyHelperMock().reset()
@@ -28,16 +27,13 @@ class BrowserViewControllerConstraintTestsBase: XCTestCase {
     }
 
     // MARK: - Subject Creation
-    func createSubject(isFeatureFlagEnabled: Bool = false, isBottomSearchBar: Bool = true) -> BrowserViewController {
-        // Setup feature flag to disabled by default and override only in the test that need it
-        setupNimbusSnapKitRemovalTesting(isEnabled: isFeatureFlagEnabled)
+    func createSubject(isBottomSearchBar: Bool = true) -> BrowserViewController {
         let subject = BrowserViewController(profile: profile,
                                             tabManager: tabManager)
         subject.isBottomSearchBar = isBottomSearchBar
         trackForMemoryLeaks(subject)
 
         // Trigger view loading and constraint setup
-        // SnapKit constraints are created in updateViewConstraints(), so we need to explicitly trigger it
         subject.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         subject.loadViewIfNeeded()
         subject.view.setNeedsUpdateConstraints()
@@ -47,14 +43,8 @@ class BrowserViewControllerConstraintTestsBase: XCTestCase {
         return subject
     }
 
-    func setupNimbusSnapKitRemovalTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.snapkitRemovalRefactor.with { _, _ in
-            return SnapkitRemovalRefactor(enabled: isEnabled)
-        }
-    }
-
     func setupNimbusHomepagePinnedHeaderTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.homepageRedesignFeature.with { _, _ in
+        FxNimbus.shared.features.homepageRedesignFeature.with { _ in
             return HomepageRedesignFeature(
                 categoriesEnabled: isEnabled,
                 pinnedHeaderEnabled: isEnabled
@@ -63,7 +53,7 @@ class BrowserViewControllerConstraintTestsBase: XCTestCase {
     }
 
     func selectTabWithFindInPage() {
-        let tab = Tab(profile: MockProfile(), windowUUID: .XCTestDefaultUUID)
+        let tab = Tab(profile: profile, windowUUID: .XCTestDefaultUUID)
         tab.isFindInPageMode = false
         tabManager.selectedTab = tab
     }

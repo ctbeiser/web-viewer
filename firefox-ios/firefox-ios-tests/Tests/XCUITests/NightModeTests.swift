@@ -4,49 +4,68 @@
 
 import XCTest
 class NightModeTests: BaseTestCase {
-    var nightModeOnCell: XCUIElement {
-        app.tables.cells["MainMenu.NightModeOn"]
+    private var browserScreen: BrowserScreen!
+    private var toolbarScreen: ToolbarScreen!
+    private var mainMenuScreen: MainMenuScreen!
+    private var settingScreen: SettingScreen!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        browserScreen = BrowserScreen(app: app)
+        toolbarScreen = ToolbarScreen(app: app)
+        mainMenuScreen = MainMenuScreen(app: app)
+        settingScreen = SettingScreen(app: app)
     }
 
-    private func checkNightModeOn() {
-        mozWaitForElementToExist(nightModeOnCell)
-        XCTAssertTrue(nightModeOnCell.label == "Website Dark Mode")
-        if !iPad() {
-            mozWaitForElementToExist(app.tables.staticTexts["On"])
-        } else {
-            mozWaitForElementToExist(app.tables.staticTexts.matching(identifier: "On").element(boundBy: 1))
-        }
-        // Turn off night mode
-        nightModeOnCell.waitAndTap()
+    // https://mozilla.testrail.io/index.php?/cases/view/3167643
+    // Regression
+    func testWebsiteDarkModeOption() {
+        browserScreen.navigateToURLAndAssertExampleDomain(path(forTestPage: TestPages.exampleHTML))
+        waitUntilPageLoad()
+        browserScreen.assertWebContentIs(dark: false)
+
+        openExpandedMainMenu()
+        mainMenuScreen.assertWebsiteDarkModeIs(on: false)
+        mainMenuScreen.tapWebsiteDarkMode()
+        browserScreen.assertWebContentIs(dark: true)
+
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.tapSettings()
+        settingScreen.assertSettingsTableIsLight()
+        settingScreen.closeSettingsWithDoneButton()
+
+        openExpandedMainMenu()
+        mainMenuScreen.assertWebsiteDarkModeIs(on: true)
+        mainMenuScreen.tapWebsiteDarkMode()
+        browserScreen.assertWebContentIs(dark: false)
+
+        openExpandedMainMenu()
+        mainMenuScreen.assertWebsiteDarkModeIs(on: false)
+        mainMenuScreen.closeMenu()
     }
 
-    private func checkNightModeOff() {
-        mozWaitForElementToExist(nightModeOnCell)
-        XCTAssertTrue(nightModeOnCell.label == "Website Dark Mode")
-        if !iPad() {
-            mozWaitForElementToExist(app.tables.staticTexts.matching(identifier: "Off").element(boundBy: 1))
-        } else {
-            mozWaitForElementToExist(app.tables.staticTexts["Off"])
-        }
+    private func openExpandedMainMenu() {
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.expandMenuIfNeeded()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307056
     func testNightModeUI() {
-        let url1 = "test-example.html"
         // Go to a webpage, and select night mode on and off, check it's applied or not
-        navigator.openURL(path(forTestPage: url1))
+        browserScreen.navigateToURL(path(forTestPage: TestPages.exampleHTML))
         waitUntilPageLoad()
+        browserScreen.assertWebContentIs(dark: false)
         // turn on the night mode
-        navigator.goto(BrowserTabMenuMore)
-        navigator.performAction(Action.ToggleNightMode)
-        navigator.nowAt(BrowserTab)
-        navigator.goto(BrowserTabMenuMore)
-        // checking night mode on or off
-        checkNightModeOn()
-
-        // checking night mode on or off
-        navigator.nowAt(BrowserTab)
-        navigator.goto(BrowserTabMenuMore)
-        checkNightModeOff()
+        openExpandedMainMenu()
+        mainMenuScreen.tapWebsiteDarkMode()
+        browserScreen.assertWebContentIs(dark: true)
+        // checking night mode is on, then turn it off
+        openExpandedMainMenu()
+        mainMenuScreen.assertWebsiteDarkModeIs(on: true)
+        mainMenuScreen.tapWebsiteDarkMode()
+        browserScreen.assertWebContentIs(dark: false)
+        // checking night mode is off
+        openExpandedMainMenu()
+        mainMenuScreen.assertWebsiteDarkModeIs(on: false)
     }
 }

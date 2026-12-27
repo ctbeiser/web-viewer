@@ -70,10 +70,10 @@ final class BlockedTrackersLearnMoreViewController: UIViewController, Themeable 
                 constant: TPMenuUX.UX.popoverTopDistance
             ),
             navigationView.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor
             ),
             navigationView.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor
             )
         ])
     }
@@ -91,10 +91,10 @@ final class BlockedTrackersLearnMoreViewController: UIViewController, Themeable 
                 equalTo: navigationView.bottomAnchor
             ),
             containerView.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor
             ),
             containerView.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor
             ),
             containerView.bottomAnchor.constraint(
                 equalTo: view.bottomAnchor
@@ -156,6 +156,6 @@ final class BlockedTrackersLearnMoreViewController: UIViewController, Themeable 
     func applyTheme() {
         let theme = currentTheme()
         navigationView.applyTheme(theme: theme)
-        view.backgroundColor = theme.colors.layer3
+        view.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
     }
 }

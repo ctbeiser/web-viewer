@@ -7,7 +7,7 @@ import UIKit
 import Common
 
 final class MenuTableView: UIView, UITableViewDelegate, UITableViewDataSource, UIScrollViewDelegate, ThemeApplicable {
-    struct UX {
+    enum UX {
         static let topPadding: CGFloat = 24
         static let menuSiteTopPadding: CGFloat = 12
         static let topPaddingWithBanner: CGFloat = 8
@@ -22,6 +22,10 @@ final class MenuTableView: UIView, UITableViewDelegate, UITableViewDataSource, U
 
     public var tableViewContentSize: CGFloat {
         tableView.contentSize.height
+    }
+
+    private var isAccessibilityCategory: Bool {
+        return UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
     }
 
     override init(frame: CGRect) {
@@ -63,7 +67,12 @@ final class MenuTableView: UIView, UITableViewDelegate, UITableViewDataSource, U
     }
 
     public func reloadTableView(with data: [MenuSection], isBannerVisible: Bool) {
-        tableHelper.updateData(data, theme: theme, isBannerVisible: isBannerVisible)
+        // The horizontal tabs do not fit side by side at accessibility text sizes,
+        // so there they are shown as regular rows instead.
+        let sections = isAccessibilityCategory
+            ? data.map { $0.isHorizontalTabsSection ? $0.asRegularSection() : $0 }
+            : data
+        tableHelper.updateData(sections, theme: theme, isBannerVisible: isBannerVisible)
         tableHelper.reload()
     }
 
@@ -110,7 +119,7 @@ final class MenuTableView: UIView, UITableViewDelegate, UITableViewDataSource, U
 
     // MARK: - UIScrollViewDelegate
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if tableHelper.isHomepage, !UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory {
+        if tableHelper.isHomepage, !isAccessibilityCategory {
             scrollView.contentOffset = .zero
             scrollView.showsVerticalScrollIndicator = false
         }

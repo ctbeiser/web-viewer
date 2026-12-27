@@ -71,6 +71,25 @@ final class UserFeaturePreferenceManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testGoogleLens_defaultsToNimbus_whenNoUserPrefSet() {
+        mockLayer.enabledFlags = [.googleLens]
+        let subject = createSubject(prefs: prefs, backendLayer: mockLayer, userInterfaceIdiom: .phone)
+
+        XCTAssertTrue(subject.getPreferenceFor(.googleLens))
+    }
+
+    @MainActor
+    func testGoogleLens_readsUserPref() {
+        let subject = createSubject(prefs: prefs, backendLayer: mockLayer, userInterfaceIdiom: .phone)
+
+        prefs.setBool(false, forKey: PrefsKeys.FeatureFlags.GoogleLens)
+        XCTAssertFalse(subject.getPreferenceFor(.googleLens))
+
+        prefs.setBool(true, forKey: PrefsKeys.FeatureFlags.GoogleLens)
+        XCTAssertTrue(subject.getPreferenceFor(.googleLens))
+    }
+
+    @MainActor
     func testHomepageBookmarksSection_readsUserPref() {
         let subject = createSubject(prefs: prefs, backendLayer: mockLayer, userInterfaceIdiom: .phone)
 
@@ -301,6 +320,20 @@ final class UserFeaturePreferenceManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testGetPreference_flagWithNoUserPrefsKey_passesPrefsToNimbusLayer() {
+        let subject = createSubject(prefs: prefs, backendLayer: mockLayer, userInterfaceIdiom: .phone)
+
+        _ = subject.getPreferenceFor(.microsurvey)
+
+        XCTAssertEqual(mockLayer.checkedFlags, [.microsurvey])
+        guard let receivedPrefs = mockLayer.checkedPrefs.first as? MockProfilePrefs else {
+            XCTFail("Expected layer to receive MockProfilePrefs")
+            return
+        }
+        XCTAssertTrue(receivedPrefs === prefs)
+    }
+
+    @MainActor
     func testSetPreference_flagWithNoUserPrefsKey_isNoOp() {
         let subject = createSubject(prefs: prefs, backendLayer: mockLayer, userInterfaceIdiom: .phone)
 
@@ -349,6 +382,7 @@ final class MockUserFeaturePreferences: UserFeaturePreferring, @unchecked Sendab
     var boolPreferences: [FeatureFlagID: Bool] = [:]
     var searchBarPosition = SearchBarPosition.bottom
     var startAtHomeSetting = StartAtHome.afterFourHours
+    var onSetPreference: (() -> Void)?
 
     func getPreferenceFor(_ flag: FeatureFlagID) -> Bool {
         return boolPreferences[flag] ?? false
@@ -356,6 +390,7 @@ final class MockUserFeaturePreferences: UserFeaturePreferring, @unchecked Sendab
 
     func setPreferenceFor(_ flag: FeatureFlagID, to value: Bool) {
         boolPreferences[flag] = value
+        onSetPreference?()
     }
 
     func setSearchBarPosition(_ position: SearchBarPosition) { searchBarPosition = position }

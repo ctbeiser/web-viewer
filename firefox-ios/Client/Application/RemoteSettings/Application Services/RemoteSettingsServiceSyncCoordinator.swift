@@ -15,13 +15,16 @@ final class RemoteSettingsServiceSyncCoordinator: @unchecked Sendable, Notifiabl
     private let logger: Logger
     private var syncTimer: Timer?
     private let maxSyncFrequency: Double = 60 * 60 * 24 // 24 hours
+    private let notificationCenter: NotificationProtocol
 
     init(service: RemoteSettingsService,
          prefs: Prefs,
-         logger: Logger = DefaultLogger.shared) {
+         logger: Logger = DefaultLogger.shared,
+         notificationCenter: NotificationProtocol = NotificationCenter.default) {
         self.service = service
         self.prefs = prefs
         self.logger = logger
+        self.notificationCenter = notificationCenter
 
         startObservingNotifications(
             withNotificationCenter: NotificationCenter.default,
@@ -61,10 +64,11 @@ final class RemoteSettingsServiceSyncCoordinator: @unchecked Sendable, Notifiabl
         // Don't perform sync immediately upon becoming active, give the app
         // some time to allow any other work or threads to take priority
         syncTimer?.invalidate()
-        syncTimer = Timer.scheduledTimer(withTimeInterval: 20.0, repeats: false) { _ in
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 20.0, repeats: false) { [weak self] _ in
+            guard let self else { return }
             // Sync needs to be scheduled on a background thread, otherwise it will block ui
-            DispatchQueue.global().async { [weak self] in
-                self?.syncIfNeeded()
+            DispatchQueue.global().async {
+                self.syncIfNeeded()
             }
         }
     }
@@ -96,6 +100,13 @@ final class RemoteSettingsServiceSyncCoordinator: @unchecked Sendable, Notifiabl
                 level: .info,
                 category: .remoteSettings
             )
+            if !syncResults.isEmpty {
+                notificationCenter.post(
+                    name: .remoteSettingsDidSync,
+                    withObject: nil,
+                    withUserInfo: ["updatedCollections": syncResults]
+                )
+            }
         } catch {
             logger.log(
                 "Remote Settings sync error: \(error)",

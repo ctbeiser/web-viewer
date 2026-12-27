@@ -15,9 +15,21 @@ protocol LocationTextFieldDelegate: AnyObject {
     func locationTextFieldDidBeginEditing(_ textField: UITextField)
     func locationTextFieldDidEndEditing()
     func locationTextFieldNeedsSearchReset()
+    func locationTextFieldDidDisplayEditingAccessoryButton(_ button: UIButton, contextualHintType: String)
+    func locationTextFieldDidHideEditingAccessoryButton()
 }
 
 final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable, Notifiable {
+    private enum UX {
+        static let editingAccessoryRightViewSize = CGSize(width: 44, height: 44)
+        static let editingAccessoryContentInsets = NSDirectionalEdgeInsets(
+            top: 12,
+            leading: 12,
+            bottom: 12,
+            trailing: 12
+        )
+    }
+
     public var notificationCenter: NotificationProtocol = NotificationCenter.default
 
     private var tintedClearImage: UIImage?
@@ -41,6 +53,23 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
     var clearButton: UIButton? {
         return value(forKey: "_clearButton") as? UIButton
     }
+
+    var editingAccessoryAction: ToolbarElement? {
+        didSet {
+            configureEditingAccessoryButton()
+            updateRightView()
+        }
+    }
+
+    private lazy var editingAccessoryRightView: ToolbarButton = {
+        let button = ToolbarButton()
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: UX.editingAccessoryRightViewSize.width),
+            button.heightAnchor.constraint(equalToConstant: UX.editingAccessoryRightViewSize.height)
+        ])
+        return button
+    }()
 
     // MARK: - Init
     override init(frame: CGRect) {
@@ -144,27 +173,35 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
     func setAutocompleteSuggestion(_ suggestion: String?) {
         let searchText = text ?? ""
 
-        guard let suggestion = suggestion, isEditing && markedTextRange == nil else {
-            hideCursor = false
+        guard let suggestion, isEditing && markedTextRange == nil else {
+            cancelPendingCompletion()
             return
         }
 
         let normalized = normalizeString(searchText)
         guard suggestion.hasPrefix(normalized) && normalized.count < suggestion.count else {
-            hideCursor = false
+            cancelPendingCompletion()
             return
         }
 
         let suggestionText = String(suggestion.dropFirst(normalized.count))
+        selectedTextRange = textRange(from: endOfDocument, to: endOfDocument)
         setMarkedText(suggestionText, selectedRange: NSRange())
         hideCursor = true
     }
 
     func handleInputModeDidChange() {
-        guard !lastMarkedText.isEmpty, let currentText = self.text else { return }
-        self.text = currentText.replacingOccurrences(of: lastMarkedText, with: "")
-        hideCursor = true
-        setMarkedText(lastMarkedText, selectedRange: NSRange())
+        guard !lastMarkedText.isEmpty, let currentText = text, currentText.hasSuffix(lastMarkedText) else { return }
+        // Re-applying the suggestion as marked text would hand it to the new keyboard's IME
+        // composition session, which swallows the next key press (e.g. Space). Restoring it
+        // as a text selection keeps the suggestion visible while remaining plain text.
+        unmarkText()
+        self.text = currentText
+        hideCursor = false
+        if let suggestionStart = position(from: endOfDocument, offset: -lastMarkedText.count),
+           let suggestionRange = textRange(from: suggestionStart, to: endOfDocument) {
+            selectedTextRange = suggestionRange
+        }
     }
 
     // MARK: - Notifiable
@@ -180,6 +217,7 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
         let colors = theme.colors
         tintColor = colors.layerSelectedText
         clearButtonTintColor = colors.iconPrimary
+        editingAccessoryRightView.applyTheme(theme: theme)
         markedTextStyle = [NSAttributedString.Key.backgroundColor: colors.layerAutofillText]
 
         // Force marked text to refresh with new style
@@ -191,6 +229,11 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
     }
 
     // MARK: - Private
+    private func cancelPendingCompletion() {
+        hideCursor = false
+        if markedTextRange == nil { lastMarkedText = "" }
+    }
+
     @objc
     private func textDidChange() {
         // When marked text (autocomplete suggestion) is set this method is called
@@ -204,6 +247,43 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
             notifyTextChanged?()
         } else {
             hideCursor = false
+        }
+        updateRightView()
+    }
+
+    private func configureEditingAccessoryButton() {
+        guard let editingAccessoryAction, editingAccessoryAction.iconName != nil else { return }
+
+        editingAccessoryRightView.configure(element: editingAccessoryAction)
+        var configuration = editingAccessoryRightView.configuration
+        configuration?.contentInsets = UX.editingAccessoryContentInsets
+        editingAccessoryRightView.configuration = configuration
+    }
+
+    private func updateRightView() {
+        let textIsEmpty = textWithoutSuggestion()?.isEmpty ?? true
+        let shouldShowEditingAccessory = editingAccessoryAction?.iconName != nil && isEditing && textIsEmpty
+        let wasShowingEditingAccessory = rightView != nil && rightView === editingAccessoryRightView
+
+        if shouldShowEditingAccessory {
+            rightView = editingAccessoryRightView
+            rightViewMode = .whileEditing
+            clearButtonMode = .never
+
+            if !wasShowingEditingAccessory,
+               let contextualHintType = editingAccessoryAction?.contextualHintType {
+                autocompleteDelegate?.locationTextFieldDidDisplayEditingAccessoryButton(
+                    editingAccessoryRightView,
+                    contextualHintType: contextualHintType
+                )
+            }
+        } else {
+            rightView = nil
+            rightViewMode = .never
+            clearButtonMode = .whileEditing
+            if wasShowingEditingAccessory {
+                autocompleteDelegate?.locationTextFieldDidHideEditingAccessoryButton()
+            }
         }
     }
 
@@ -245,6 +325,7 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
     private func clear() {
         text = ""
         removeCompletion()
+        updateRightView()
         autocompleteDelegate?.locationTextFieldDidEnterText("")
     }
 
@@ -275,6 +356,7 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
 
     // MARK: - UITextFieldDelegate
     public func textFieldDidBeginEditing(_ textField: UITextField) {
+        updateRightView()
         autocompleteDelegate?.locationTextFieldDidBeginEditing(self)
     }
 
@@ -286,6 +368,7 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
     public func textFieldDidEndEditing(_ textField: UITextField) {
         lastReplacement = nil
         textField.selectedTextRange = nil
+        updateRightView()
         autocompleteDelegate?.locationTextFieldDidEndEditing()
     }
 
@@ -318,6 +401,7 @@ final class LocationTextField: UITextField, UITextFieldDelegate, ThemeApplicable
     func textFieldShouldClear(_ textField: UITextField) -> Bool {
         text = ""
         removeCompletion()
+        updateRightView()
         return autocompleteDelegate?.locationTextFieldShouldClear() ?? true
     }
 

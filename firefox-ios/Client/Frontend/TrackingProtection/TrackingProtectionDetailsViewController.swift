@@ -23,7 +23,6 @@ struct TrackingProtectionDetailsModel {
     func getCertificatesModel() -> CertificatesModel {
         return CertificatesModel(
             topLevelDomain: topLevelDomain,
-            title: title,
             URL: URL,
             certificates: certificates
         )
@@ -31,7 +30,7 @@ struct TrackingProtectionDetailsModel {
 }
 
 class TrackingProtectionDetailsViewController: UIViewController, Themeable {
-    private struct UX {
+    private enum UX {
         static let baseCellHeight: CGFloat = 44
         static let baseDistance: CGFloat = 20
     }
@@ -94,6 +93,10 @@ class TrackingProtectionDetailsViewController: UIViewController, Themeable {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [UITraitPreferredContentSizeCategory.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         setupView()
 
         listenForThemeChanges(withNotificationCenter: notificationCenter)
@@ -128,8 +131,8 @@ class TrackingProtectionDetailsViewController: UIViewController, Themeable {
             scrollView.bottomAnchor.constraint(
                 greaterThanOrEqualTo: view.bottomAnchor
             ),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             baseView.topAnchor.constraint(
                 equalTo: scrollView.topAnchor,
                 constant: UX.baseDistance
@@ -149,8 +152,8 @@ class TrackingProtectionDetailsViewController: UIViewController, Themeable {
     private func setupHeaderView() {
         view.addSubview(headerView)
         let headerConstraints = [
-            headerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            headerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            headerView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             headerView.topAnchor.constraint(
                 equalTo: view.safeAreaLayoutGuide.topAnchor,
                 constant: TPMenuUX.UX.popoverTopDistance
@@ -211,8 +214,7 @@ class TrackingProtectionDetailsViewController: UIViewController, Themeable {
     }
 
     // MARK: View Transitions
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
         adjustLayout()
     }
 
@@ -266,7 +268,7 @@ class TrackingProtectionDetailsViewController: UIViewController, Themeable {
 extension TrackingProtectionDetailsViewController {
     func applyTheme() {
         let theme = currentTheme()
-        view.backgroundColor =  theme.colors.layer3
+        view.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
         connectionView.connectionImage.image = model.getLockIcon(theme.type)
         verifiedByView.applyTheme(theme: theme)
         viewCertificatesButton.applyTheme(theme: theme)

@@ -42,6 +42,8 @@ let BrowserTabMenuMore = "BrowserTabMenuMore"
 let ToolsMenu = "ToolsMenu"
 let FindInPage = "FindInPage"
 let SettingsScreen = "SettingsScreen"
+let DebugSettingsScreen = "DebugSettingsScreen"
+let SettingsDeeplinkEntry = "SettingsDeeplinkEntry"
 let SyncSettings = "SyncSettings"
 let FxASigninScreen = "FxASigninScreen"
 let FxCreateAccount = "FxCreateAccount"
@@ -88,6 +90,8 @@ let AutofillPasswordSettings = "AutofillsPasswordsSettings"
 let Shortcuts = "Shortcuts"
 let AutoplaySettings = "AutoplaySettings"
 let AppIconSettings = "AppIconSettings"
+let FirefoxSuggestSettings = "FirefoxSuggestSettings"
+let ExperimentsScreen = "ExperimentsScreen"
 
 let HistoryPanelContextMenu = "HistoryPanelContextMenu"
 let TopSitesPanelContextMenu = "TopSitesPanelContextMenu"
@@ -138,12 +142,20 @@ let iOS_Settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
 @MainActor
 let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
+/// iPhone Duo reports `.phone` as its idiom, so it is identified by its simulator model identifier.
+func isIPhoneDuo() -> Bool {
+    return ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4"
+}
+
 @MainActor
 func navigationControllerBackAction(for app: XCUIApplication) -> () -> Void {
     return {
-        let backButton = app.navigationBars.element(boundBy: 0).buttons.element(boundBy: 0)
+        // On iPhone Duo the back button lives in a toolbar, not the navigation bar.
+        let backButton = isIPhoneDuo()
+            ? app.buttons["BackButton"].firstMatch
+            : app.navigationBars.element(boundBy: 0).buttons.element(boundBy: 0)
         backButton.mozWaitElementHittable(timeout: TIMEOUT)
-        app.navigationBars.element(boundBy: 0).buttons.element(boundBy: 0).waitAndTap()
+        backButton.waitAndTap()
     }
 }
 
@@ -173,10 +185,9 @@ func type(text: String, in app: XCUIApplication) {
      }
 }
 
-class Action {
+enum Action {
     static let LoadURL = "LoadURL"
     static let LoadURLByTyping = "LoadURLByTyping"
-    static let LoadURLByPasting = "LoadURLByPasting"
 
     static let SetURL = "SetURL"
     static let SetURLByTyping = "SetURLByTyping"
@@ -215,7 +226,6 @@ class Action {
 
     static let ToggleStoriesInNewTab = "ToggleStoriesInNewTab"
     static let ToggleHistoryInNewTab = "ToggleHistoryInNewTab"
-    static let ToggleRecentlySaved = "ToggleRecentlySaved"
     static let ToggleJumpBackIn = "ToggleJumpBackIn"
 
     static let SelectNewTabAsBlankPage = "SelectNewTabAsBlankPage"
@@ -230,6 +240,10 @@ class Action {
     static let ClickSearchButton = "ClickSearchButton"
 
     static let OpenSiriFromSettings = "OpenSiriFromSettings"
+    static let OpenSecretSettings = "OpenSecretSettings"
+    static let IngestNewSuggestionsNow = "IngestNewSuggestionsNow"
+    static let ListAllExperiments = "ListAllExperiments"
+    static let EnrollExperiment = "EnrollExperiment"
 
     static let AcceptClearPrivateData = "AcceptClearPrivateData"
     static let AcceptClearAllWebsiteData = "AcceptClearAllWebsiteData"
@@ -267,9 +281,6 @@ class Action {
     static let SelectLightTheme = "SelectLightTheme"
     static let SelectDarkTheme = "SelectDarkTheme"
     static let SelectBrowserDarkTheme = "SelectBrowserDarkTheme"
-
-    static let AddCustomSearchEngine = "AddCustomSearchEngine"
-    static let RemoveCustomSearchEngine = "RemoveCustomSearchEngine"
 
     static let ExitMobileBookmarksFolder = "ExitMobileBookmarksFolder"
     static let CloseBookmarkPanel = "CloseBookmarkPanel"
@@ -376,6 +387,7 @@ extension XCUIElement {
         }
 
         var cellNum: UInt = 0
+        var previousCellNum = UInt.max
         var screenNum = 0
 
         while true {
@@ -386,7 +398,20 @@ extension XCUIElement {
             if cellNum == UInt.min {
                 return
             }
-            firstCell.swipeUp()
+
+            // No-progress guard: if cellNum hasn't advanced, the list can't scroll further
+            if cellNum == previousCellNum {
+                return
+            }
+            previousCellNum = cellNum
+
+            // Swipe on the cell if it's hittable; fall back to swiping the table itself
+            // (cell.swipeUp() throws "visible frame is empty" when the cell is offscreen)
+            if firstCell.isHittable {
+                firstCell.swipeUp()
+            } else {
+                self.swipeUp()
+            }
             screenNum += 1
         }
     }

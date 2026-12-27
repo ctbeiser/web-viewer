@@ -13,12 +13,10 @@ public struct AddressToolbarUXConfiguration {
     let locationTextFieldTrailingPadding: CGFloat
     let shouldBlur: Bool
     let backgroundAlpha: CGFloat
-    /// Alpha value that controls element visibility during scroll-based address bar transitions.
-    /// Changes between 0 (hidden) and 1 (visible) based on scroll direction.
-    let scrollAlpha: CGFloat
+    let isAddressBarMinimized: Bool
 
     public static func experiment(backgroundAlpha: CGFloat = 1.0,
-                                  scrollAlpha: CGFloat = 1.0,
+                                  isAddressBarMinimized: Bool = false,
                                   shouldBlur: Bool = false,
                                   hasAlternativeLocationColor: Bool = false) -> AddressToolbarUXConfiguration {
         AddressToolbarUXConfiguration(
@@ -28,12 +26,12 @@ public struct AddressToolbarUXConfiguration {
             locationTextFieldTrailingPadding: 0,
             shouldBlur: shouldBlur,
             backgroundAlpha: backgroundAlpha,
-            scrollAlpha: scrollAlpha
+            isAddressBarMinimized: isAddressBarMinimized
         )
     }
 
     public static func `default`(backgroundAlpha: CGFloat = 1.0,
-                                 scrollAlpha: CGFloat = 1.0,
+                                 isAddressBarMinimized: Bool = false,
                                  shouldBlur: Bool = false,
                                  hasAlternativeLocationColor: Bool = false) -> AddressToolbarUXConfiguration {
         AddressToolbarUXConfiguration(
@@ -44,11 +42,13 @@ public struct AddressToolbarUXConfiguration {
             locationTextFieldTrailingPadding: 8.0,
             shouldBlur: shouldBlur,
             backgroundAlpha: backgroundAlpha,
-            scrollAlpha: scrollAlpha
+            isAddressBarMinimized: isAddressBarMinimized
         )
     }
 
     func addressToolbarBackgroundColor(theme: some Theme) -> UIColor {
+        guard !isAddressBarMinimized else { return .clear }
+
         let backgroundColor = isLocationTextCentered ? theme.colors.layerSurfaceLow : theme.colors.layer1
         if shouldBlur {
             return backgroundColor.withAlphaComponent(backgroundAlpha)
@@ -58,16 +58,28 @@ public struct AddressToolbarUXConfiguration {
     }
 
     func locationContainerBackgroundColor(theme: some Theme) -> UIColor {
-        guard !scrollAlpha.isZero else { return .clear }
+        guard !isAddressBarMinimized else { return .clear }
+        guard isLocationTextCentered else { return theme.colors.layerEmphasis }
 
-        if hasAlternativeLocationColor {
-            return isLocationTextCentered ? theme.colors.layerSurfaceMediumAlt : theme.colors.layerEmphasis
-        } else {
-            return isLocationTextCentered ? theme.colors.layerSurfaceMedium : theme.colors.layerEmphasis
+        if #available(iOS 26, *) {
+            if theme.isNova {
+                return theme.colors.layerSurfaceMediumAltGlass
+            }
+
+            return hasAlternativeLocationColor
+                ? theme.colors.layerSurfaceMediumAlt
+                : theme.colors.layerSurfaceMedium
         }
+
+        // On iOS 18, Nova always uses the alternative color.
+        return (theme.isNova || hasAlternativeLocationColor)
+            ? theme.colors.layerSurfaceMediumAlt
+            : theme.colors.layerSurfaceMedium
     }
 
-    public func locationViewVerticalPaddings(addressBarPosition: AddressToolbarPosition) -> (top: CGFloat, bottom: CGFloat) {
+    public static func locationViewVerticalPaddings(
+        addressBarPosition: AddressToolbarPosition
+    ) -> (top: CGFloat, bottom: CGFloat) {
         return switch addressBarPosition {
         case .top:
             (top: 8, bottom: 8)

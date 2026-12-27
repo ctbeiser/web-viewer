@@ -6,7 +6,6 @@ import Common
 import Foundation
 import Shared
 import SiteImageView
-import Storage
 import UIKit
 
 /// The TopSite cell that appears for the homepage rebuild project.
@@ -15,7 +14,7 @@ class TopSiteCell: UICollectionViewCell, ReusableCell {
 
     private var homeTopSite: TopSiteConfiguration?
 
-    struct UX {
+    enum UX {
         static let imageBackgroundSize = CGSize(width: 60, height: 60)
         static let addShortcutIconSize = CGSize(width: 24, height: 24)
         static let pinIconSize = CGSize(width: 8, height: 8)
@@ -23,9 +22,13 @@ class TopSiteCell: UICollectionViewCell, ReusableCell {
         static let faviconCornerRadius: CGFloat = 16
         static let faviconTransparentBackgroundInset: CGFloat = 8
         static let transparencyThreshold: CGFloat = 15
+        static let darkFaviconLuminanceThreshold: CGFloat = 0.3
+        static let lightFaviconLuminanceThreshold: CGFloat = 0.9
+        static let darkFaviconTileColor: UIColor = LightTheme().colors.layer5
+        static let lightFaviconTileColor: UIColor = DarkTheme().colors.layer5
     }
 
-    private var rootContainer: UIView = .build { view in
+    private(set) var rootContainer: UIView = .build { view in
         view.backgroundColor = .clear
         view.layer.cornerRadius = UX.faviconCornerRadius
     }
@@ -50,8 +53,9 @@ class TopSiteCell: UICollectionViewCell, ReusableCell {
         stackView.distribution = .fillProportionally
     }
 
-    private lazy var pinImageView: UIImageView = .build { imageView in
-        imageView.image = UIImage(named: StandardImageIdentifiers.ExtraSmall.pin)?.withRenderingMode(.alwaysTemplate)
+    private(set) lazy var pinImageView: UIImageView = .build { imageView in
+        imageView.image = UIImage.templateImageNamed(StandardImageIdentifiers.ExtraSmall.pin)?
+            .imageFlippedForRightToLeftLayoutDirection()
         imageView.isHidden = true
     }
 
@@ -91,6 +95,16 @@ class TopSiteCell: UICollectionViewCell, ReusableCell {
     private var textColor: UIColor?
     private var imageViewConstraints: [NSLayoutConstraint] = []
     private var theme: Theme?
+    private var transparentFaviconLuminance: CGFloat?
+
+    var contextMenuPreviewPath: UIBezierPath {
+        let path = UIBezierPath(roundedRect: rootContainer.bounds,
+                                cornerRadius: UX.faviconCornerRadius)
+        if !pinImageView.isHidden {
+            path.append(UIBezierPath(ovalIn: pinImageView.frame))
+        }
+        return path
+    }
 
     // MARK: - Inits
 
@@ -115,6 +129,7 @@ class TopSiteCell: UICollectionViewCell, ReusableCell {
         imageView.isHidden = true
         addShortcutImageView.isHidden = true
         imageViewConstraints.forEach { $0.constant = 0 }
+        transparentFaviconLuminance = nil
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -262,9 +277,8 @@ class TopSiteCell: UICollectionViewCell, ReusableCell {
 
     // Add insets to favicons with transparent backgrounds
     private func configureFaviconWithTransparency() {
-        guard let image = imageView.image,
-              let percentTransparent = image.percentTransparent,
-              percentTransparent > UX.transparencyThreshold else { return }
+        guard let analysis = imageView.image?.pixelAnalysis,
+              analysis.percentTransparent > UX.transparencyThreshold else { return }
 
         self.imageViewConstraints.forEach { constraint in
             if constraint.firstAttribute == .trailing || constraint.firstAttribute == .bottom {
@@ -275,6 +289,24 @@ class TopSiteCell: UICollectionViewCell, ReusableCell {
             // Inner corner radius = outer corner radius - inset
             self.imageView.layer.cornerRadius = UX.faviconCornerRadius - UX.faviconTransparentBackgroundInset
         }
+
+        transparentFaviconLuminance = analysis.averageVisibleLuminance
+        if let theme {
+            adjustBlur(theme: theme)
+        }
+    }
+
+    // Solid tile color for transparent favicons whose logo would blend into the tile, nil to keep the normal tile
+    private func faviconTileColor(theme: Theme) -> UIColor? {
+        guard let luminance = transparentFaviconLuminance else { return nil }
+
+        let isDarkTheme = theme.type.getInterfaceStyle() == .dark
+        if isDarkTheme && luminance < UX.darkFaviconLuminanceThreshold {
+            return UX.darkFaviconTileColor
+        } else if !isDarkTheme && luminance > UX.lightFaviconLuminanceThreshold {
+            return UX.lightFaviconTileColor
+        }
+        return nil
     }
 
     private func setupShadow(theme: Theme) {
@@ -304,7 +336,11 @@ extension TopSiteCell: ThemeApplicable {
 // MARK: - Blurrable
 extension TopSiteCell: Blurrable {
     func adjustBlur(theme: Theme) {
-        if shouldApplyWallpaperBlur {
+        if let tileColor = faviconTileColor(theme: theme) {
+            rootContainer.removeVisualEffectView()
+            rootContainer.backgroundColor = tileColor
+            setupShadow(theme: theme)
+        } else if shouldApplyWallpaperBlur {
             rootContainer.layoutIfNeeded()
             rootContainer.addBlurEffect(using: .systemThickMaterial)
         } else {

@@ -16,12 +16,12 @@ struct BlockedTrackerItem: Hashable {
 }
 
 // MARK: BlockedTrackersTableViewController
-class BlockedTrackersTableViewController: UIViewController,
+final class BlockedTrackersTableViewController: UIViewController,
                                           Themeable,
                                           UITableViewDelegate,
                                           Notifiable,
                                           UITextViewDelegate {
-    private struct UX {
+    private enum UX {
         static let baseCellHeight: CGFloat = 44
         static let baseDistance: CGFloat = 20
         static let headerDistance: CGFloat = 8
@@ -72,6 +72,10 @@ class BlockedTrackersTableViewController: UIViewController,
     // MARK: View Lifecycle
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [UITraitPreferredContentSizeCategory.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         setupView()
         setupDataSource()
         applySnapshot()
@@ -105,10 +109,10 @@ class BlockedTrackersTableViewController: UIViewController,
                 constant: TPMenuUX.UX.popoverTopDistance
             ),
             navigationView.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor
             ),
             navigationView.leadingAnchor.constraint(
-                equalTo: view.leadingAnchor
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor
             )
         ]
         constraints.append(contentsOf: navigationViewContraints)
@@ -138,16 +142,17 @@ class BlockedTrackersTableViewController: UIViewController,
 
     private func setupDataSource() {
         trackersTable.diffableDataSource =
-        UITableViewDiffableDataSource<Int, BlockedTrackerItem>(tableView: trackersTable) { (tableView, indexPath, item)
-            -> UITableViewCell? in
-            guard let cell = tableView.dequeueReusableCell(
+        UITableViewDiffableDataSource<Int, BlockedTrackerItem>(
+            tableView: trackersTable
+        ) { [weak self] tableView, indexPath, item -> UITableViewCell? in
+            guard let self, let cell = tableView.dequeueReusableCell(
                 withIdentifier: BlockedTrackerCell.cellIdentifier,
                 for: indexPath
             ) as? BlockedTrackerCell else { return UITableViewCell() }
 
-            let isLastItem = indexPath.row == (self.model.getItems().count - 1)
+            let isLastItem = indexPath.row == model.getItems().count - 1
             cell.configure(with: item, hideDivider: isLastItem)
-            cell.applyTheme(theme: self.currentTheme())
+            cell.applyTheme(theme: currentTheme())
             return cell
         }
     }
@@ -209,18 +214,34 @@ class BlockedTrackersTableViewController: UIViewController,
         return UITableView.automaticDimension
     }
 
-    func textView(_ textView: UITextView,
-                  shouldInteractWith URL: URL,
-                  in characterRange: NSRange,
-                  interaction: UITextItemInteraction) -> Bool {
+    func textView(
+        _ textView: UITextView,
+        primaryActionFor textItem: UITextItem,
+        defaultAction: UIAction
+    ) -> UIAction? {
+        guard case let .link(url) = textItem.content else { return defaultAction }
+        return UIAction { [weak self] _ in
+            self?.showLearnMore(url: url)
+        }
+    }
+
+    func textView(
+        _ textView: UITextView,
+        menuConfigurationFor textItem: UITextItem,
+        defaultMenu: UIMenu
+    ) -> UITextItem.MenuConfiguration? {
+        guard case .link = textItem.content else { return UITextItem.MenuConfiguration(menu: defaultMenu) }
+        return nil
+    }
+
+    private func showLearnMore(url: URL) {
         let viewController = BlockedTrackersLearnMoreViewController(
             windowUUID: windowUUID,
             notificationCenter: notificationCenter,
             themeManager: themeManager,
-            url: URL
+            url: url
         )
         navigationController?.pushViewController(viewController, animated: true)
-        return false
     }
 
     @objc
@@ -261,8 +282,7 @@ class BlockedTrackersTableViewController: UIViewController,
     }
 
     // MARK: View Transitions
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
         adjustLayout()
     }
 
@@ -292,6 +312,6 @@ class BlockedTrackersTableViewController: UIViewController,
         let theme = currentTheme()
         navigationView.applyTheme(theme: theme)
         trackersTable.applyTheme(theme: theme)
-        view.backgroundColor = theme.colors.layer3
+        view.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
     }
 }

@@ -3,7 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import XCTest
-@testable import MLPAKit
+@testable import AppAttestKit
 
 /// NOTE: This test is intentionally in `ClientTests` instead of `BrowserKit/Tests` since bare SPM packages
 /// cannot have keychain entitlement meaning these tests will always fail for the wrong reasons.
@@ -11,6 +11,10 @@ final class KeychainAppAttestKeyIDStoreTests: XCTestCase {
     // Use a unique service per test run to avoid polluting real keychain entries.
     private static let testService = "org.mozilla.browserkit.appattest.keyid.test"
     private static let testAccount = "test"
+
+    override func setUp() {
+        super.setUp()
+    }
 
     override func tearDown() {
         // Clean up after each test so keychain state doesn't leak between tests.

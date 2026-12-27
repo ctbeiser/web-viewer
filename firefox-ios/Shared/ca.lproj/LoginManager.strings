@@ -22,11 +22,20 @@
 /* Label for the button used to delete the current login. */
 "DeleteLoginAlert.DeleteButton.Title.v122" = "Elimina";
 
+/* Primary button in the password deletion confirmation dialog. Tapping it deletes the saved password. */
+"DeleteLoginAlert.DeleteButton.Title.v162" = "Suprimeix";
+
 /* Prompt message warning the user that deleting non-synced logins will permanently remove them, when they attempt to do so */
 "DeleteLoginAlert.Message.Local.v122" = "Aquesta acció no es pot desfer.";
 
 /* Prompt message warning the user that deleted logins will remove logins from all connected devices */
 "DeleteLoginAlert.Message.Synced.v122" = "Això eliminarà la contrasenya de tots els dispositius sincronitzats.";
+
+/* Message in the password deletion confirmation dialog when the user has a sync account. %@ is the app name (e.g. Firefox). Deleting the password also deletes it from the user's synced devices. */
+"DeleteLoginAlert.Message.Synced.v162" = "Això suprimirà la contrasenya del %@ en tots els dispositius sincronitzats.";
+
+/* Title of the confirmation dialog shown when the user deletes a saved password. */
+"DeleteLoginAlert.Title.v162" = "Voleu suprimir la contrasenya?";
 
 /* Title for the prompt that appears when the user deletes a login. */
 "DeleteLoginsAlert.Title.v122" = "Voleu eliminar la contrasenya?";
@@ -41,22 +50,22 @@
 "Hide" = "Amaga";
 
 /* This message appears briefly as a notification (toast) to inform the user that a password has been successfully removed. */
-"LoginList.DeleteToast.v135" = "S'ha eliminat la contrasenya";
+"LoginList.DeleteToast.v135" = "S’ha eliminat la contrasenya";
 
 /* Prompt message warning the user that deleting non-synced logins will permanently remove them */
-"Logins will be permanently removed." = "Les dades d'inici de sessió s'eliminaran permanentment.";
+"Logins will be permanently removed." = "Les dades d’inici de sessió s’eliminaran permanentment.";
 
 /* Prompt message warning the user that deleted logins will remove logins from all connected devices */
-"Logins will be removed from all connected devices." = "Les dades d'inici de sessió s'eliminaran de tots els dispositius connectats.";
+"Logins will be removed from all connected devices." = "Les dades d’inici de sessió s’eliminaran de tots els dispositius connectats.";
 
 /* Label describing when the current login was last modified. %@ is the timestamp. */
 "Modified %@" = "Modificat: %@";
 
 /* Label displayed when no logins are found after searching. */
-"No logins found" = "No s'ha trobat cap inici de sessió";
+"No logins found" = "No s’ha trobat cap inici de sessió";
 
 /* Label displayed when no logins are found after searching. */
-"NoLoginsFound.Title.v122" = "No s'ha trobat cap contrasenya";
+"NoLoginsFound.Title.v122" = "No s’ha trobat cap contrasenya";
 
 /* Open and Fill website text selection menu item */
 "Open & Fill" = "Obre i emplena";
@@ -71,7 +80,7 @@
 "Search" = "Cerca";
 
 /* Accessibility label for the search input field in the Logins list */
-"Search Input Field" = "Camp d'entrada de la cerca";
+"Search Input Field" = "Camp d’entrada de la cerca";
 
 /* Title for the search field at the top of the Logins list screen */
 "SearchInput.Title.Search.v106" = "Cerca";
@@ -80,7 +89,7 @@
 "Select All" = "Marca-ho tot";
 
 /* Label displayed above the username row in Login Detail View. */
-"Username" = "Nom d'usuari";
+"Username" = "Nom d’usuari";
 
 /* Label displayed above the website row in Login Detail View. */
 "Website" = "Lloc web";

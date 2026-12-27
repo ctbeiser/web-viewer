@@ -1,0 +1,47 @@
+# The configuration for the vpnFeature feature
+features:
+  vpn-feature:
+    no-lint: [MISSING_CONTACTS]
+    description: >
+      Configuration feature for VPN
+    variables:
+      enabled:
+        description: >
+          Whether or not this feature is enabled
+        type: Boolean
+        default: false
+      leak-guard-toast:
+        description: >
+          Shows a toast when the proxy leak guard blocks content that would bypass the VPN.
+        type: Boolean
+        default: false
+      reconnect-at-launch:
+        description: >
+          Reconnects the VPN at launch if it was on when the app was closed, blocking browsing until it connects.
+        type: Boolean
+        default: false
+      status-pill:
+        description: >
+          Briefly shows the VPN status below the top bar when returning to the app.
+        type: Boolean
+        default: false
+      reload-after-expired-pass:
+        description: >
+          Reloads the selected tab if it shows a VPN connection error after an expired proxy pass is rotated on resume.
+        type: Boolean
+        default: false
+    defaults:
+      - channel: beta
+        value:
+          enabled: true
+          leak-guard-toast: true
+          reconnect-at-launch: false
+          status-pill: true
+          reload-after-expired-pass: true
+      - channel: developer
+        value:
+          enabled: true
+          leak-guard-toast: true
+          reconnect-at-launch: true
+          status-pill: true
+          reload-after-expired-pass: true

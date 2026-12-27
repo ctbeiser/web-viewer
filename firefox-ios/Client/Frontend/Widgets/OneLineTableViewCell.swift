@@ -25,7 +25,7 @@ class OneLineTableViewCell: UITableViewCell,
                             ThemeApplicable {
     // Tableview cell items
 
-    struct UX {
+    enum UX {
         static let imageSize: CGFloat = 29
         static let borderViewMargin: CGFloat = 16
         static let verticalMargin: CGFloat = 8
@@ -94,7 +94,7 @@ class OneLineTableViewCell: UITableViewCell,
         updateReorderControl()
 
         // Position the accessory at the trailing edge of the cell, accounting for safe area and padding
-        if let accessoryView {
+        if !isEditing, let accessoryView {
             if UIView.userInterfaceLayoutDirection(for: semanticContentAttribute) == .rightToLeft {
                 accessoryView.frame.origin.x = UX.accessoryViewTrailingPadding + safeAreaInsets.left
             } else {

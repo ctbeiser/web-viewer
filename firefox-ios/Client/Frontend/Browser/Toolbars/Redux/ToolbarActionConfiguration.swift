@@ -5,6 +5,13 @@
 import Foundation
 import ToolbarKit
 
+struct ToolbarMenuElementConfiguration: Equatable {
+    let actionType: ToolbarActionConfiguration.ActionType
+    let title: String
+    let imageName: String?
+    let a11yIdentifier: String?
+}
+
 struct ToolbarActionConfiguration: Equatable {
     enum ActionType {
         case back
@@ -19,6 +26,9 @@ struct ToolbarActionConfiguration: Equatable {
         case stopLoading
         case trackingProtection
         case locationView
+        case googleLens
+        case googleLensPhotoLibrary
+        case googleLensTakePhoto
         case readerMode
         case readerModeWithSummarizer
         case summarizer
@@ -32,6 +42,9 @@ struct ToolbarActionConfiguration: Equatable {
     var badgeImageName: String?
     /// The image for the bottom badge in a `ToolbarButton`.
     var bottomBadgeImage: UIImage?
+    var bottomLeadingBadgeImage: UIImage?
+    var bottomLeadingBadgeShadowColor: UIColor?
+    var usesFramedTabThumbnails = false
     var maskImageName: String?
     var templateModeForImage = true
     var loadingConfig: LoadingConfig?
@@ -50,16 +63,17 @@ struct ToolbarActionConfiguration: Equatable {
     var a11yId: String
     var cacheId: String?
     var a11yCustomActionName: String?
+    var menuElements: [ToolbarMenuElementConfiguration] = []
 
-    func canPerformLongPressAction(isShowingTopTabs: Bool?) -> Bool {
-        return actionType == .back ||
-               actionType == .forward ||
-               actionType == .reload ||
-               actionType == .newTab ||
-               actionType == .readerMode ||
-               actionType == .readerModeWithSummarizer ||
-               actionType == .summarizer ||
-               actionType == .translate ||
-               (actionType == .tabs && isShowingTopTabs == false)
+    var canPerformLongPressAction: Bool {
+        switch actionType {
+        case .back, .forward, .reload, .newTab, .tabs, .readerMode,
+             .readerModeWithSummarizer, .summarizer, .translate:
+            return true
+        case .home, .search, .menu, .share, .stopLoading, .trackingProtection,
+             .locationView, .googleLens, .googleLensPhotoLibrary, .googleLensTakePhoto,
+             .cancelEdit:
+            return false
+        }
     }
 }

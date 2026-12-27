@@ -1,6 +1,15 @@
 /* Title for the cancel button in the remove address alert. */
 "Addresses.EditAddress.Alert.CancelButton.v129" = "Cancel";
 
+/* Primary button in the address deletion confirmation dialog. Tapping it deletes the saved address. */
+"Addresses.EditAddress.Alert.DeleteButton.v162" = "Delete";
+
+/* Message in the address deletion confirmation dialog when the user has a sync account. %@ is the app name (e.g. Firefox). Deleting the address also deletes it from the user's synced devices. */
+"Addresses.EditAddress.Alert.DeleteMessage.v162" = "This will delete the address from %@ on all of your synced devices.";
+
+/* Title of the confirmation dialog shown when the user deletes a saved address. */
+"Addresses.EditAddress.Alert.DeleteTitle.v162" = "Delete Address?";
+
 /* Message explaining the consequences of removing an address from all synced devices. */
 "Addresses.EditAddress.Alert.Message.v129" = "The address will be removed from all of your synced devices.";
 
@@ -95,7 +104,7 @@
 "Addresses.EditAddress.AutofillAddressVillageTownship.v129" = "Village or Township";
 
 /* Label for the ZIP code field, primarily used in the United States for mail sorting. Key for autofill to accurately complete addresses for shipping, billing, and service provision. */
-"Addresses.EditAddress.AutofillAddressZip.v129" = "Postal Code";
+"Addresses.EditAddress.AutofillAddressZip.v129" = "ZIP Code";
 
 /* Label for the button to cancel the current autofill operation or exit the form without saving changes. Provides users with an option to back out of a process without making any modifications. */
 "Addresses.EditAddress.AutofillCancelButton.v129" = "Cancel";

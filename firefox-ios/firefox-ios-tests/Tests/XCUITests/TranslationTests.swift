@@ -24,9 +24,9 @@ final class TranslationsTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3211480
+    // Regression
     func testTranslationFlow_withDifferentStates_translationExperimentOn() {
-        addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "translations-feature")
-        app.launch()
+        launchWithTranslationsEnabled()
 
         navigateToTranslationTestPage()
         browserScreen.assertWebPageText(with: "例示用ドメイン")
@@ -35,9 +35,12 @@ final class TranslationsTests: FeatureFlaggedTestBase {
         toolBarScreen.assertTranslateButtonExists(with: .inactive)
         toolBarScreen.tapTranslateButton(with: .inactive)
 
+        // A language picker may appear before translating; select English if it does
+        toolBarScreen.selectTranslationLanguageIfPresented()
+
         // Check that translation icon switches to loading (spinner) and eventually active mode (blue button)
-        toolBarScreen.assertTranslateButtonExists(with: .loading)
-        toolBarScreen.assertTranslateButtonExists(with: .active)
+        toolBarScreen.assertTranslationInProgressOrCompleted()
+        toolBarScreen.waitForTranslateButtonToBecomeActive()
         browserScreen.assertWebPageText(with: "Example domain")
 
         toolBarScreen.tapTranslateButton(with: .active)
@@ -47,15 +50,56 @@ final class TranslationsTests: FeatureFlaggedTestBase {
         browserScreen.assertWebPageText(with: "例示用ドメイン")
     }
 
+    // https://mozilla.testrail.io/index.php?/cases/view/3240671
+    // Regression
+    func testInactiveTranslateButtonNextToShareButton_translationExperimentOn() {
+        launchWithTranslationsEnabled()
+
+        navigateToTranslationTestPage()
+        toolBarScreen.assertTranslateButtonExists(with: .inactive)
+        toolBarScreen.assertTranslateButtonIsNextToShareButton()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3480570
+    // Regression
+    func testLongPressInactiveTranslateButtonShowsLanguagePicker_translationExperimentOn() {
+        launchWithTranslationsEnabled()
+
+        navigateToTranslationTestPage()
+        browserScreen.assertWebPageText(with: "例示用ドメイン")
+        toolBarScreen.assertTranslateButtonExists(with: .inactive)
+
+        toolBarScreen.longPressTranslateButton()
+        toolBarScreen.assertTranslationLanguagePickerShowsSingleLanguage("English")
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3486262
+    // Regression
+    func testLongPressActiveTranslateButtonShowsTranslatedLanguagePicker_translationExperimentOn() {
+        launchWithTranslationsEnabled()
+
+        openTranslationSettings()
+        addPreferredLanguage(searchTerm: "German", nativeName: "Deutsch")
+        dismissTranslationSettingsScreen()
+
+        navigateToTranslationTestPage()
+        translatePageToEnglish()
+
+        toolBarScreen.longPressTranslateButton(with: .active)
+        toolBarScreen.assertActiveTranslationLanguagePicker(translatedTo: "English", otherLanguages: ["Deutsch (German)"])
+
+        toolBarScreen.tapShowOriginal()
+        toolBarScreen.assertTranslationLanguagePickerIsDismissed()
+        browserScreen.assertWebPageText(with: "例示用ドメイン")
+        toolBarScreen.assertTranslateButtonExists(with: .inactive)
+    }
+
     // https://mozilla.testrail.io/index.php?/cases/view/3240821
     func testTranslationSettingsShouldShow_translationExperimentOn() {
-        addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "translations-feature")
-        app.launch()
-
-        openSettingsFromToolbarMenu()
+        launchWithTranslationsEnabled()
 
         // Check that translation feature setting is on
-        settingsScreen.openTranslationSettings()
+        openTranslationSettings()
         translationSettingScreen.assertTranslationSwitchIsOn()
 
         dismissTranslationSettingsScreen()
@@ -67,10 +111,15 @@ final class TranslationsTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3379185
-    func testTranslationSettingsDoesNotAppear_translationExperimentOff() {
+    func testTranslationSettingsDoesNotAppear_translationExperimentOff() throws {
+        try XCTSkipIf(
+            isFirefoxBeta || isFirefox,
+            "Skipping test because on Firefox and FirefoxBeta addLaunchArgument cannot override the " +
+            "default experiment value, so the translations feature cannot be forced off"
+        )
         addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "translations-feature")
         app.launch()
-        openSettingsFromToolbarMenu()
+        toolBarScreen.openSettingsFromMenu()
 
         // Check that translation setting is hidden
         settingsScreen.assertTranslationSettingsDoesNotExist()
@@ -83,54 +132,145 @@ final class TranslationsTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3210769
+    // Regression
     func testTranslationSettingsFromToggleOnToOff_translationExperimentOn() {
-        addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "translations-feature")
-        app.launch()
+        launchWithTranslationsEnabled()
+
+        // Check that translation feature setting is on by default
+        openTranslationSettings()
+        translationSettingScreen.assertTranslationSwitchIsOn()
+        dismissTranslationSettingsScreen()
 
         navigateToTranslationTestPage()
-
-        // Check that translation icon is shown in toolbar
-        toolBarScreen.assertTranslateButtonExists(with: .inactive)
-
-        openSettingsFromToolbarMenu()
-
-        // Check that translation feature setting is on
-        settingsScreen.openTranslationSettings()
-        translationSettingScreen.assertTranslationSwitchIsOn()
+        assertPageCanBeTranslated()
 
         // Switch setting to be off
+        openTranslationSettings()
         translationSettingScreen.tapOnTranslationSwitch()
         translationSettingScreen.assertTranslationSwitchIsOff()
-
         dismissTranslationSettingsScreen()
 
-        // Check that translation icon is no longer shown in toolbar
+        // Check that translation is no longer available from the toolbar or the main menu
+        navigateToTranslationTestPage()
         toolBarScreen.assertTranslateButtonDoesNotExist(with: .inactive)
+        toolBarScreen.tapSettingsMenuButton()
+        mainMenuScreen.assertTranslatePageItemDoesNotExist()
+        mainMenuScreen.closeMenu()
 
-        openSettingsFromToolbarMenu()
-
-        // Check that translation feature setting is off
-        settingsScreen.openTranslationSettings()
+        // Switch setting back on
+        openTranslationSettings()
         translationSettingScreen.assertTranslationSwitchIsOff()
-
-        // Switch setting to be on
         translationSettingScreen.tapOnTranslationSwitch()
         translationSettingScreen.assertTranslationSwitchIsOn()
-
         dismissTranslationSettingsScreen()
 
-        // Check that translation icon is shown in toolbar
+        navigateToTranslationTestPage()
+        assertPageCanBeTranslated()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3904778
+    // Regression
+    func testSelectLanguageSheet_translationExperimentOn() {
+        launchWithTranslationsEnabled()
+
+        openTranslationSettings()
+        translationSettingScreen.tapAddLanguage()
+        translationSettingScreen.assertLanguagePickerIsDisplayed()
+        translationSettingScreen.assertLanguagePickerListIsNotEmpty()
+
+        translationSettingScreen.tapLanguagePickerSearchField()
+        translationSettingScreen.assertLanguagePickerSearchIsActive()
+        translationSettingScreen.tapLanguagePickerSearchCancelButton()
+        translationSettingScreen.assertLanguagePickerSearchIsInactive()
+
+        translationSettingScreen.searchLanguagePicker(for: "German")
+        translationSettingScreen.assertLanguagePickerListIsFiltered(to: "German")
+        translationSettingScreen.selectLanguageInPicker("German")
+        translationSettingScreen.assertLanguagePickerIsDismissed()
+        translationSettingScreen.assertPreferredLanguageExists("Deutsch")
+
+        translationSettingScreen.tapAddLanguage()
+        translationSettingScreen.assertLanguagePickerIsDisplayed()
+        translationSettingScreen.tapLanguagePickerCloseButton()
+        translationSettingScreen.assertLanguagePickerIsDismissed()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3917536
+    // Regression
+    func testDeviceLanguageCannotBeRemoved_translationExperimentOn() {
+        launchWithTranslationsEnabled()
+
+        openTranslationSettings()
+        addPreferredLanguage(searchTerm: "German", nativeName: "Deutsch")
+        translationSettingScreen.assertDeviceLanguageExists()
+
+        translationSettingScreen.tapEditButton()
+        translationSettingScreen.assertLanguageIsRemovable("Deutsch")
+        translationSettingScreen.assertDeviceLanguageIsNotRemovable()
+
+        translationSettingScreen.removeLanguage("Deutsch")
+        translationSettingScreen.assertPreferredLanguageDoesNotExist("Deutsch")
+        translationSettingScreen.assertDeviceLanguageIsNotRemovable()
+
+        translationSettingScreen.tapDoneButton()
+        translationSettingScreen.assertPreferredLanguageDoesNotExist("Deutsch")
+        translationSettingScreen.assertDeviceLanguageExists()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3919023
+    // Regression
+    func testAddLanguageHiddenInEditMode_translationExperimentOn() {
+        launchWithTranslationsEnabled()
+
+        openTranslationSettings()
+        addPreferredLanguage(searchTerm: "German", nativeName: "Deutsch")
+        translationSettingScreen.assertAddLanguageIs(visible: true)
+
+        translationSettingScreen.tapEditButton()
+        translationSettingScreen.assertLanguageIsRemovable("Deutsch")
+        translationSettingScreen.assertReorderHandleExists(for: "Deutsch")
+        translationSettingScreen.assertReorderHandleExists(for: "English")
+        translationSettingScreen.assertAddLanguageIs(visible: false)
+    }
+
+    private func addPreferredLanguage(searchTerm: String, nativeName: String) {
+        translationSettingScreen.tapAddLanguage()
+        translationSettingScreen.searchLanguagePicker(for: searchTerm)
+        translationSettingScreen.selectLanguageInPicker(searchTerm)
+        translationSettingScreen.assertLanguagePickerIsDismissed()
+        translationSettingScreen.assertPreferredLanguageExists(nativeName)
+    }
+
+    private func assertPageCanBeTranslated() {
+        browserScreen.assertWebPageText(with: "例示用ドメイン")
+        translatePageToEnglish()
+
+        // Revert the translation so the page is back in its original language
+        toolBarScreen.tapTranslateButton(with: .active)
         toolBarScreen.assertTranslateButtonExists(with: .inactive)
+        browserScreen.assertWebPageText(with: "例示用ドメイン")
+    }
+
+    private func translatePageToEnglish() {
+        toolBarScreen.tapTranslateButton(with: .inactive)
+        toolBarScreen.selectTranslationLanguageIfPresented()
+        toolBarScreen.waitForTranslateButtonToBecomeActive()
+        browserScreen.assertWebPageText(with: "Example domain")
+    }
+
+    private func launchWithTranslationsEnabled() {
+        addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "translations-feature")
+        app.launch()
+    }
+
+    private func openTranslationSettings() {
+        toolBarScreen.openSettingsFromMenu()
+        settingsScreen.openTranslationSettings()
     }
 
     private func dismissTranslationSettingsScreen() {
         translationSettingScreen.tapOnBackButton()
         settingsScreen.closeSettingsWithDoneButton()
-    }
-
-    private func openSettingsFromToolbarMenu() {
-        toolBarScreen.tapSettingsMenuButton()
-        mainMenuScreen.tapSettings()
     }
 
     private func navigateToTranslationTestPage() {

@@ -19,7 +19,7 @@ struct InfoViewModel {
 class InfoView: UIView,
                 UITextViewDelegate,
                  ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let labelHorizontalPadding: CGFloat = 44.0
         static let actionButtonTopPadding: CGFloat = 32.0
         static let actionButtonInsets = NSDirectionalEdgeInsets(
@@ -34,20 +34,16 @@ class InfoView: UIView,
         $0.isEditable = false
         $0.isScrollEnabled = false
         $0.textAlignment = .center
+        $0.showsLargeContentViewer = true
+        $0.addInteraction(UILargeContentViewerInteraction())
     }
     private let actionButton: UIButton = .build {
-        // This checks for Xcode 26 sdk availability thus we can compile on older Xcode version too
-        #if canImport(FoundationModels)
         if #available(iOS 26, *) {
             $0.configuration = .prominentClearGlass()
         } else {
             $0.configuration = .filled()
             $0.configuration?.cornerStyle = .capsule
         }
-        #else
-            $0.configuration = .filled()
-            $0.configuration?.cornerStyle = .capsule
-        #endif
         $0.configuration?.contentInsets = UX.actionButtonInsets
     }
     private var viewModel: InfoViewModel?
@@ -84,6 +80,7 @@ class InfoView: UIView,
     func configure(viewModel: InfoViewModel) {
         self.viewModel = viewModel
         contentView.attributedText = viewModel.content
+        contentView.largeContentTitle = viewModel.content?.string
         contentView.accessibilityIdentifier = viewModel.contentA11yId
         actionButton.configuration?.title = viewModel.actionButtonLabel
         actionButton.accessibilityIdentifier = viewModel.actionButtonA11yId
@@ -96,12 +93,22 @@ class InfoView: UIView,
     // MARK: - UITextViewDelegate
     func textView(
         _ textView: UITextView,
-        shouldInteractWith URL: URL,
-        in characterRange: NSRange,
-        interaction: UITextItemInteraction
-    ) -> Bool {
-        viewModel?.linkCallback(URL)
-        return false
+        primaryActionFor textItem: UITextItem,
+        defaultAction: UIAction
+    ) -> UIAction? {
+        guard case let .link(url) = textItem.content else { return defaultAction }
+        return UIAction { [weak self] _ in
+            self?.viewModel?.linkCallback(url)
+        }
+    }
+
+    func textView(
+        _ textView: UITextView,
+        menuConfigurationFor textItem: UITextItem,
+        defaultMenu: UIMenu
+    ) -> UITextItem.MenuConfiguration? {
+        guard case .link = textItem.content else { return UITextItem.MenuConfiguration(menu: defaultMenu) }
+        return nil
     }
 
     // MARK: - ThemeApplicable

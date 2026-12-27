@@ -9,10 +9,9 @@ class MockRouter: NSObject, Router {
     var navigationController: NavigationController
     var rootViewController: UIViewController?
     var onPresent: (() -> Void)?
+    var onDismiss: (() -> Void)?
 
-    var isPresenting: Bool {
-        return presentCalled != 0
-    }
+    private(set) var isPresenting = false
 
     var presentedViewController: UIViewController?
     var presentCalled = 0
@@ -37,6 +36,7 @@ class MockRouter: NSObject, Router {
         savedCompletion = completion
         presentedViewController = viewController
         presentCalled += 1
+        isPresenting = true
         onPresent?()
     }
 
@@ -46,11 +46,15 @@ class MockRouter: NSObject, Router {
                  presentationStyle: UIModalPresentationStyle) {
         presentedViewController = viewController
         presentCalledWithAnimation += 1
+        isPresenting = true
+        onPresent?()
     }
 
     func dismiss(animated: Bool, completion: (() -> Void)?) {
         savedCompletion = completion
         dismissCalled += 1
+        isPresenting = false
+        onDismiss?()
     }
 
     func push(_ viewController: UIViewController, animated: Bool, completion: (() -> Void)?) {

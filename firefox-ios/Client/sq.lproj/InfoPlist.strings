@@ -1,3 +1,6 @@
+/* iOS Home screen shortcut menu: Option to launch the app to the app icon customization screen */
+"App Icon" = "Ikonë Aplikacioni";
+
 /* (No Comment) */
 "New Private Tab" = "Skedë e Re Private";
 
@@ -5,7 +8,7 @@
 "New Tab" = "Skedë e Re";
 
 /* Privacy - Camera Usage Description */
-"NSCameraUsageDescription" = "Firefox-i përdor kamerën tuaj për të skanuar kode QR dhe për të bërë foto dhe video.";
+"NSCameraUsageDescription" = "Firefox-i mund të përdorë kamerën tuaj për të skanuar kode QR, ose për të bërë foto dhe video.";
 
 /* Privacy - Face ID Usage Description */
 "NSFaceIDUsageDescription" = "Firefox-i lyp Face ID që të hyjë në fjalëkalimet dhe metoda pagesash tuajat të ruajtura.";
@@ -20,7 +23,7 @@
 "NSPhotoLibraryAddUsageDescription" = "Kjo ju lejon të ruani foto.";
 
 /* Privacy - Speech Recognition Usage Description */
-"NSSpeechRecognitionUsageDescription" = "Firefox-i përdor njohje të folure për të shndërruar zërin tuaj në tekst për kërkime me zë.";
+"NSSpeechRecognitionUsageDescription" = "Kjo e lejon Firefox-in të transkriptojë audion tuaj.";
 
 /* (No Comment) */
 "Scan QR Code" = "Skanonin Kodin QR";

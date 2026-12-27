@@ -7,8 +7,6 @@ import Glean
 
 // FIXME: FXIOS-13537 Make this type actually Sendable, or isolate or otherwise protect any mutable state
 public final class Nimbus: NimbusInterface, @unchecked Sendable {
-    private let _userDefaults: UserDefaults?
-
     private let nimbusClient: NimbusClientProtocol
 
     private let resourceBundles: [Bundle]
@@ -31,13 +29,11 @@ public final class Nimbus: NimbusInterface, @unchecked Sendable {
 
     init(nimbusClient: NimbusClientProtocol,
          resourceBundles: [Bundle],
-         userDefaults: UserDefaults?,
          errorReporter: @escaping NimbusErrorReporter)
     {
         self.errorReporter = errorReporter
         self.nimbusClient = nimbusClient
         self.resourceBundles = resourceBundles
-        _userDefaults = userDefaults
         NilVariables.instance.set(bundles: resourceBundles)
     }
 }
@@ -104,10 +100,6 @@ extension Nimbus: NimbusEventStore {
 }
 
 extension Nimbus: FeaturesInterface {
-    public var userDefaults: UserDefaults? {
-        _userDefaults
-    }
-
     public func recordExposureEvent(featureId: String, experimentSlug: String? = nil) {
         catchAll {
             nimbusClient.recordFeatureExposure(featureId: featureId, slug: experimentSlug)
@@ -156,7 +148,8 @@ extension Nimbus: FeaturesInterface {
             case .disqualification:
                 GleanMetrics.NimbusEvents.disqualification.record(GleanMetrics.NimbusEvents.DisqualificationExtra(
                     branch: event.branchSlug,
-                    experiment: event.experimentSlug
+                    experiment: event.experimentSlug,
+                    language: event.language
                 ))
             case .unenrollment:
                 GleanMetrics.NimbusEvents.unenrollment.record(GleanMetrics.NimbusEvents.UnenrollmentExtra(
@@ -270,6 +263,11 @@ extension Nimbus {
         let changes = try nimbusClient.resetTelemetryIdentifiers()
         postEnrollmentCalculation(changes)
     }
+
+    func setLocaleOnThisThread(_ locale: String) throws {
+        try nimbusClient.setLocale(locale: locale)
+        postEnrollmentCalculation([])
+    }
 }
 
 extension Nimbus: NimbusUserConfiguration {
@@ -328,6 +326,12 @@ extension Nimbus: NimbusUserConfiguration {
     public func resetTelemetryIdentifiers() {
         _ = catchAll(dbQueue) { _ in
             try self.resetTelemetryIdentifiersOnThisThread()
+        }
+    }
+
+    public func setLocale(_ locale: String) {
+        _ = catchAll(dbQueue) { _ in
+            try self.setLocaleOnThisThread(locale)
         }
     }
 }
@@ -502,6 +506,8 @@ public extension NimbusDisabled {
     func optIn(_: String, branch _: String) {}
 
     func resetTelemetryIdentifiers() {}
+
+    func setLocale(_: String) {}
 
     func recordExposureEvent(featureId _: String, experimentSlug _: String? = nil) {}
 

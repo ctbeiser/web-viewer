@@ -9,6 +9,13 @@ import MappaMundi
 func registerSettingsNavigation(in map: MMScreenGraph<FxUserState>, app: XCUIApplication) {
     let table = app.tables.element(boundBy: 0)
 
+    // Where `launchIntoSettings` places the navigator: the browser behind Settings, reached through a deeplink.
+    // Entering Settings from here gives it a back edge, which `nowAt(SettingsScreen)` would not.
+    map.addScreenState(SettingsDeeplinkEntry) { screenState in
+        screenState.noop(to: SettingsScreen)
+        screenState.noop(to: NewTabScreen)
+    }
+
     map.addScreenState(SettingsScreen) { screenState in
         screenState.tap(table.cells["Sync"], to: SyncSettings, if: "fxaUsername != nil")
         screenState.tap(table.cells["SignInToSync"], to: Intro_FxASignin, if: "fxaUsername == nil")
@@ -37,6 +44,16 @@ func registerSettingsNavigation(in map: MMScreenGraph<FxUserState>, app: XCUIApp
         }
         screenState.tap(
             table.cells[AccessibilityIdentifiers.Settings.AppIconSelection.settingsRowTitle], to: AppIconSettings)
+        registerSecretSettingsAccess(on: screenState, table: table, app: app)
+        // On iPhone Duo the root Settings screen is left with Done rather than a back button
+        screenState.backAction = isIPhoneDuo()
+            ? { app.buttons[AccessibilityIdentifiers.Settings.navigationBarItem].waitAndTap() }
+            : navigationControllerBackAction(for: app)
+    }
+
+    map.addScreenState(DebugSettingsScreen) { screenState in
+        screenState.tap(table.cells["Firefox Suggest"], to: FirefoxSuggestSettings)
+        screenState.tap(table.cells["Experiments"], to: ExperimentsScreen)
         screenState.backAction = navigationControllerBackAction(for: app)
     }
 
@@ -53,16 +70,6 @@ func registerSettingsNavigation(in map: MMScreenGraph<FxUserState>, app: XCUIApp
             to: AddCustomSearchSettings
         )
         screenState.backAction = navigationControllerBackAction(for: app)
-        screenState.gesture(forAction: Action.RemoveCustomSearchEngine) {userSTate in
-            // Screengraph will go back to main Settings screen. Manually tap on settings
-            app.navigationBars[AccessibilityIdentifiers.Settings.Search.searchNavigationBar].buttons["Edit"].waitAndTap()
-            if #unavailable(iOS 17) {
-                app.tables.buttons["Delete Mozilla Engine"].waitAndTap()
-            } else {
-                app.tables.buttons[AccessibilityIdentifiers.Settings.Search.deleteMozillaEngine].waitAndTap()
-            }
-            app.tables.buttons[AccessibilityIdentifiers.Settings.Search.deleteButton].waitAndTap()
-        }
     }
 
     map.addScreenState(BrowsingSettings) { screenState in
@@ -168,20 +175,6 @@ func registerSettingsNavigation(in map: MMScreenGraph<FxUserState>, app: XCUIApp
     }
 
     map.addScreenState(AddCustomSearchSettings) { screenState in
-        screenState.gesture(forAction: Action.AddCustomSearchEngine) { userState in
-            app.tables.textViews["customEngineTitle"].staticTexts["Search Engine"].waitAndTap()
-            app.typeText("Mozilla Engine")
-            app.tables.textViews["customEngineUrl"].waitAndTap()
-
-            let searchEngineUrl = "https://developer.mozilla.org/search?q=%s"
-            let tablesQuery = app.tables
-            let customengineurlTextView = tablesQuery.textViews["customEngineUrl"]
-            let pasteAction = app.staticTexts["Paste"]
-            UIPasteboard.general.string = searchEngineUrl
-            customengineurlTextView.mozWaitForElementToExist()
-            customengineurlTextView.pressWithRetry(duration: 1.5, element: pasteAction)
-            pasteAction.waitAndTap()
-        }
         screenState.backAction = navigationControllerBackAction(for: app)
     }
 
@@ -229,4 +222,42 @@ func registerSettingsNavigation(in map: MMScreenGraph<FxUserState>, app: XCUIApp
     map.addScreenState(AppIconSettings) { screenState in
         screenState.backAction = navigationControllerBackAction(for: app)
     }
+
+    map.addScreenState(FirefoxSuggestSettings) { screenState in
+        screenState.gesture(forAction: Action.IngestNewSuggestionsNow) { userState in
+            app.cells["Ingest new suggestions now"].waitAndTap()
+        }
+        screenState.backAction = navigationControllerBackAction(for: app)
+    }
+
+    map.addScreenState(ExperimentsScreen) { screenState in
+        screenState.gesture(forAction: Action.ListAllExperiments) { userState in
+            app.buttons["Edit"].waitAndTap()
+            app.buttons["Reset"].waitAndTap()
+            app.navigationBars.buttons["BackButton"].waitAndTap()
+        }
+        screenState.gesture(forAction: Action.EnrollExperiment) { userState in
+            app.staticTexts[userState.experimentToEnroll].waitAndTap()
+            app.staticTexts["control"].waitAndTap()
+            app.navigationBars.buttons["BackButton"].waitAndTap()
+        }
+        screenState.backAction = navigationControllerBackAction(for: app)
+    }
+}
+
+@MainActor
+private func registerSecretSettingsAccess(
+    on screenState: MMScreenStateNode<FxUserState>,
+    table: XCUIElement,
+    app: XCUIApplication
+) {
+    screenState.gesture(forAction: Action.OpenSecretSettings) { userState in
+        for _ in 0..<5 {
+            app.cells[AccessibilityIdentifiers.Settings.Version.title].waitAndTap()
+        }
+        userState.secretSettingsRevealed = true
+    }
+    screenState.tap(table.cells[AccessibilityIdentifiers.Settings.Debug.menu],
+                    to: DebugSettingsScreen,
+                    if: "secretSettingsRevealed == true")
 }

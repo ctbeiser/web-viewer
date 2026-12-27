@@ -9,22 +9,26 @@ import Foundation
 /// Reference at https://danger.systems/swift/reference.html
 let danger = Danger()
 let standardImageIdentifiersPath = "./BrowserKit/Sources/Common/Constants/StandardImageIdentifiers.swift"
+let stringsPath = "firefox-ios/Shared/Strings.swift"
+let versionPath = "version.txt"
 
 let releaseCheck = ReleaseBranchCheck()
 if releaseCheck.isReleaseBranch {
     releaseCheck.postReleaseBranchComment()
 } else {
-    checkStringsFile()
     checkForFunMetrics()
     checkAlphabeticalOrder(inFile: standardImageIdentifiersPath)
+    StandardImageVectorDataChecker().run()
     checkForSpecificFileChange()
     checkForGleanFileChange()
+    checkForNimbusFeatureChange()
+    StringKeyVersionChecker(stringsPath: stringsPath, versionPath: versionPath).run()
     CodeUsageDetector().checkForCodeUsage()
-    let coverageGate = CodeCoverageGate()
-    coverageGate.failOnFiles(type: .newFiles)
-    coverageGate.failOnFiles(type: .modifiedFiles)
+    let codeCoverageGate = CodeCoverageGate()
+    codeCoverageGate.run()
     BrowserViewControllerChecker().failsOnAddedExtension()
     checkCodeCoverage()
+    codeCoverageGate.reportFilesWithoutCoverage()
 }
 
 // Add some fun comments in Danger to have positive feedback on PRs
@@ -102,6 +106,8 @@ func checkCodeCoverage() {
 class CodeCoverageGate {
     private let coverageBypassLabel = "ignore-code-coverage"
     private let jsonPath = "coverage.json"
+    /// Gated files missing from coverage.json or with no executable lines, e.g. protocols or enums with only cases
+    private var filesWithoutCoverage: [String] = []
 
     enum CoverageType {
         case newFiles
@@ -121,34 +127,6 @@ class CodeCoverageGate {
             }
         }
 
-        var label: String {
-            switch self {
-            case .newFiles: return "New file"
-            case .modifiedFiles: return "Existing file"
-            }
-        }
-
-        var emptyMessage: String {
-            switch self {
-            case .newFiles: return "No new file detected so code coverage gate wasn't ran."
-            case .modifiedFiles: return "No modified file detected so code coverage gate wasn't ran."
-            }
-        }
-
-        var insufficientChangesMessage: String {
-            switch self {
-            case .newFiles: return "No new file had significant enough changes for the coverage gate to run."
-            case .modifiedFiles: return "No modified file had significant enough changes for the coverage gate to run."
-            }
-        }
-
-        var allPassMessage: String {
-            switch self {
-            case .newFiles: return "All new files meet their thresholds**."
-            case .modifiedFiles: return "All modified files meet their thresholds."
-            }
-        }
-
         var thresholdRange: (min: Double, max: Double) {
             switch self {
             case .newFiles: return (min: 0.4, max: 0.7)
@@ -157,43 +135,50 @@ class CodeCoverageGate {
         }
     }
 
-    func failOnFiles(type: CoverageType) {
+    enum GateOutcome {
+        case noCandidates
+        case noSignificantChanges
+        case allPass
+        case failures([String]) // pre-formatted markdown table rows
+    }
+
+    func run() {
         guard let coverageFiles = parseCoverageFiles() else { return }
+        let newOutcome = evaluate(type: .newFiles, coverageFiles: coverageFiles)
+        let modifiedOutcome = evaluate(type: .modifiedFiles, coverageFiles: coverageFiles)
 
-        let candidates = swiftSourceCandidates(from: type.sourceFiles)
+        var failureRows: [String] = []
+        if case .failures(let rows) = newOutcome { failureRows += rows }
+        if case .failures(let rows) = modifiedOutcome { failureRows += rows }
 
-        guard !candidates.isEmpty else {
-            markdown("""
-            ### ✅ \(type.label) code coverage
-            \(type.emptyMessage)
-            """)
-            return
+        if !failureRows.isEmpty {
+            reportCoverageFailure(rows: failureRows)
+        } else {
+            reportCoverageSuccess(newOutcome: newOutcome, modifiedOutcome: modifiedOutcome)
         }
+    }
+
+    private func evaluate(type: CoverageType, coverageFiles: [[String: Any]]) -> GateOutcome {
+        let candidates = swiftSourceCandidates(from: type.sourceFiles)
+        guard !candidates.isEmpty else { return .noCandidates }
 
         // Ignore tiny edits: only gate files with at least `type.minimumLines`
         let gated = candidates.filter { addedLines(in: $0) >= type.minimumLines }
+        guard !gated.isEmpty else { return .noSignificantChanges }
 
-        guard !gated.isEmpty else {
-            markdown("""
-            ### ✅ \(type.label) code coverage
-            \(type.insufficientChangesMessage)
-            """)
-            return
-        }
-
-        // Collect failures
         var rows: [String] = []
         for file in gated {
-            // Find matching coverage entry
-            let entry = coverageMatch(repoPath: file, coverageFiles: coverageFiles)
+            guard let entry = coverageMatch(repoPath: file, coverageFiles: coverageFiles) else {
+                filesWithoutCoverage.append(file)
+                continue
+            }
 
             // Extract percentage (supports 0..1 or 0..100 in lineCoverage)
             let percent: Double = {
-                guard let entry, let raw = entry["lineCoverage"] as? Double else { return 0 }
+                let raw = lineCoverage(of: entry)
                 return raw <= 1.000001 ? raw * 100.0 : raw
             }()
 
-            // Calculate threshold based on file length
             let lineCount = countLines(in: file)
             let threshold = scaledPercentage(for: Double(lineCount), in: type.thresholdRange) * 100.0
 
@@ -202,26 +187,53 @@ class CodeCoverageGate {
             }
         }
 
-        guard !rows.isEmpty else {
-            markdown("""
-            ### ✅ \(type.label) code coverage
-            \(type.allPassMessage)
-            """)
-            return
-        }
+        return rows.isEmpty ? .allPass : .failures(rows)
+    }
 
-        reportCoverageFailure(rows: rows, label: type.label)
+    private func reportCoverageSuccess(newOutcome: GateOutcome, modifiedOutcome: GateOutcome) {
+        let body: String
+        switch (newOutcome, modifiedOutcome) {
+        case (.noCandidates, .noCandidates):
+            body = "No new or modified files detected so the code coverage gate wasn't run."
+        case (.allPass, .allPass):
+            body = "All new and modified files meet their coverage thresholds."
+        default:
+            body = """
+            - \(successLine(for: newOutcome, type: .newFiles))
+            - \(successLine(for: modifiedOutcome, type: .modifiedFiles))
+            """
+        }
+        markdown("""
+        ### ✅ Code coverage
+        \(body)
+        """)
+    }
+
+    private func successLine(for outcome: GateOutcome, type: CoverageType) -> String {
+        let noun = (type == .newFiles) ? "new" : "modified"
+        switch outcome {
+        case .noCandidates:
+            return "No \(noun) files detected so the coverage gate wasn't run."
+        case .noSignificantChanges:
+            return "No \(noun) files had significant enough changes for the coverage gate to run."
+        case .allPass:
+            return "All \(noun) files meet their coverage thresholds."
+        case .failures:
+            return ""
+        }
     }
 
     private func swiftSourceCandidates(from files: [String]) -> [String] {
         files.filter {
             $0.hasSuffix(".swift") &&
+            !$0.hasPrefix("focus-ios/") &&
             !$0.contains("Tests/") &&
             !$0.contains("/Generated/") &&
             !$0.contains("/Strings.swift") &&
             !$0.contains("/AccessibilityIdentifiers.swift") &&
             !$0.contains("ImageIdentifiers.swift") &&
             !$0.contains("Protocol.swift") &&
+            !$0.contains("/Preview/") &&
             !$0.contains("Dangerfile.swift")
         }
     }
@@ -257,9 +269,9 @@ class CodeCoverageGate {
         }
     }
 
-    private func reportCoverageFailure(rows: [String], label: String) {
+    private func reportCoverageFailure(rows: [String]) {
         let header = """
-        ### ❌ \(label) code coverage
+        ### ❌ Code coverage
         The following file(s) are below their scaled coverage:
 
         | File | Coverage | Required |
@@ -274,6 +286,22 @@ class CodeCoverageGate {
             let owners = "Please also tag a member of the \(team) if the bypass is used."
             fail("\(header)\n\n\(tip) \(owners)")
         }
+    }
+
+    /// Posts a table matching the DangerSwiftCoverage report format, so call it after `checkCodeCoverage()`
+    func reportFilesWithoutCoverage() {
+        guard !filesWithoutCoverage.isEmpty else { return }
+        let rows = filesWithoutCoverage.map {
+            "| \(URL(fileURLWithPath: $0).lastPathComponent) |\n"
+        }.joined()
+        markdown("""
+        ## No coverage
+        No coverage generated for these files, confirm if this is expected
+
+        | File |
+        | --- |
+        \(rows)
+        """)
     }
 
     /// Maps an input value to a percentage using logarithmic scaling within the given range.
@@ -311,30 +339,23 @@ class CodeCoverageGate {
         String(format: "%.1f%%", value)
     }
 
-    // Match repo file to coverage entry by filename/suffix
+    // Match repo file to coverage entries by absolute path. A file compiled into several targets
+    // (e.g. a BrowserKit file in both Client.app and its package test bundle) appears once per
+    // target, so the best-covered entry is used. Entries without executable lines are ignored.
     private func coverageMatch(repoPath: String, coverageFiles: [[String: Any]]) -> [String: Any]? {
-        let repoFile = URL(fileURLWithPath: repoPath).lastPathComponent
-        // Exact filename match first
-        let sameName = coverageFiles.filter {
-            URL(fileURLWithPath: ($0["name"] as? String) ?? "").lastPathComponent == repoFile
-        }
-        if sameName.count == 1 { return sameName.first }
-        if sameName.count > 1 {
-            // Disambiguate by longest common suffix with repoPath
-            func commonSuffixLen(_ a: String, _ b: String) -> Int {
-                let ar = Array(a.reversed()), br = Array(b.reversed())
-                var i = 0; while i < ar.count && i < br.count && ar[i] == br[i] { i += 1 }; return i
-            }
-            return sameName.max { a, b in
-                let sa = (a["name"] as? String) ?? "", sb = (b["name"] as? String) ?? ""
-                return commonSuffixLen(sa, repoPath) < commonSuffixLen(sb, repoPath)
-            }
-        }
-        // Fallback: raw suffix match
-        return coverageFiles.first { entry in
-            guard let name = entry["name"] as? String else { return false }
-            return name.hasSuffix(repoPath) || repoPath.hasSuffix(name)
-        }
+        coverageFiles
+            .filter { ($0["path"] as? String)?.hasSuffix("/\(repoPath)") ?? false }
+            .filter { hasExecutableLines($0) }
+            .max { lineCoverage(of: $0) < lineCoverage(of: $1) }
+    }
+
+    private func lineCoverage(of entry: [String: Any]) -> Double {
+        entry["lineCoverage"] as? Double ?? 0
+    }
+
+    private func hasExecutableLines(_ entry: [String: Any]) -> Bool {
+        guard let executableLines = entry["executableLines"] as? Int else { return true }
+        return executableLines > 0
     }
 }
 
@@ -343,6 +364,9 @@ class CodeCoverageGate {
 // swiftlint:disable line_length
 // Encourage smaller PRs
 func checkBigPullRequest() {
+    // Skip size commentary and tech lead heads-up for bot-authored PRs.
+    if danger.github.pullRequest.user.login.hasSuffix("[bot]") { return }
+
     let mediumPRThreshold = 400
     let bigPRThreshold = 800
     let monsterPRThreshold = 2000
@@ -376,6 +400,14 @@ func checkBigPullRequest() {
         Smaller PRs are easier to review. Thanks for making life easy for reviewers! ✨
         """)
     }
+
+    if additionsAndDeletions > bigPRThreshold {
+        markdown("""
+        ### 👀 **Tech lead review**
+        Because this PR is large, the `@mozilla-mobile/firefox-ios-tech-leads` team \
+        will be auto-assigned as reviewer by GitHub Actions.
+        """)
+    }
 }
 
 // Detect and tag specific people whenever specific files are modified
@@ -399,7 +431,7 @@ func checkForSpecificFileChange() {
                 ].contains { file.hasSuffix($0) }
             },
             message: "Detected tab related changes in:",
-            contacts: "(cc @lmarceau)"
+            contacts: "(cc @yoanarios)"
         ),
         FileCheck(
             fileMatches: { $0.hasSuffix(".sh") },
@@ -411,7 +443,7 @@ func checkForSpecificFileChange() {
                 file.contains("firefox-ios/Client/Glean/") && (file.hasSuffix(".yaml"))
             },
             message: "Detected telemetry changes in:",
-            contacts: "(cc @ih-codes @adudenamedruby)"
+            contacts: "(cc @ih-codes @Foxbolts @adudenamedruby)"
         )
     ]
 
@@ -472,6 +504,43 @@ func checkForGleanFileChange() {
     }
 }
 
+// Detect added/removed Nimbus features and request a spreadsheet update
+func checkForNimbusFeatureChange() {
+    let nimbusFeaturesPath = "firefox-ios/nimbus-features/"
+    let nimbusManifestPath = "firefox-ios/nimbus.fml.yaml"
+    let spreadsheetURL = "https://docs.google.com/spreadsheets/d/1j5Eo0kY3LDgfKdeVu44PxYmkWMRJ1QaU07NTCl2c0Kg/edit?gid=842661143#gid=842661143"
+
+    let isFeatureFile: (String) -> Bool = { file in
+        file.contains(nimbusFeaturesPath) && file.hasSuffix(".yaml")
+    }
+    let createdFeatures = danger.git.createdFiles.filter(isFeatureFile)
+    let deletedFeatures = danger.git.deletedFiles.filter(isFeatureFile)
+    let manifestModified = danger.git.modifiedFiles.contains(nimbusManifestPath)
+
+    guard !createdFeatures.isEmpty || !deletedFeatures.isEmpty || manifestModified else { return }
+
+    var sections: [String] = []
+    if !createdFeatures.isEmpty {
+        let bullets = createdFeatures.map { "• `\($0)`" }.joined(separator: "\n")
+        sections.append("**Added feature file(s):**\n\(bullets)")
+    }
+    if !deletedFeatures.isEmpty {
+        let bullets = deletedFeatures.map { "• `\($0)`" }.joined(separator: "\n")
+        sections.append("**Removed feature file(s):**\n\(bullets)")
+    }
+    if manifestModified {
+        sections.append("**Manifest modified:** `\(nimbusManifestPath)`")
+    }
+
+    markdown("""
+    ### 🧪 **Nimbus feature changes detected**
+    \(sections.joined(separator: "\n\n"))
+
+    If a feature was added or removed, please update the \
+    [Nimbus features tracking spreadsheet](\(spreadsheetURL)) to reflect the change.
+    """)
+}
+
 private func saferFileDiff(for file: String) -> Result<FileDiff, Error> {
     let baseSHA = danger.github.pullRequest.base.sha
     let headSHA = danger.github.pullRequest.head.sha
@@ -500,6 +569,98 @@ private func saferFileDiff(for file: String) -> Result<FileDiff, Error> {
     }
 }
 
+// MARK: - Localized string key version
+// Ensures newly introduced localized string keys in Strings.swift end with the current version from version.txt.
+// Keys are compared by value between the merge base and the PR head, so moved or reformatted keys are not
+// treated as new. Keys inside the body of the `OldStrings` enum are ignored.
+final class StringKeyVersionChecker {
+    private let stringsPath: String
+    private let versionPath: String
+
+    init(stringsPath: String, versionPath: String) {
+        self.stringsPath = stringsPath
+        self.versionPath = versionPath
+    }
+
+    func run() {
+        let isCreated = danger.git.createdFiles.contains(stringsPath)
+        guard isCreated || danger.git.modifiedFiles.contains(stringsPath) else { return }
+
+        do {
+            guard let expectedVersion = try currentMajorVersion() else { return }
+            let headContents = try String(contentsOfFile: stringsPath, encoding: .utf8)
+            let baseContents = isCreated ? "" : try mergeBaseContents()
+
+            let baseKeys = Set(try keys(in: baseContents, excludingOldStrings: false))
+            let newKeys = try keys(in: headContents, excludingOldStrings: true).filter { !baseKeys.contains($0) }
+            let versionMarker = ".v\(expectedVersion)"
+            let invalidKeys = newKeys.filter { key in
+                let versionRange = key.range(of: versionMarker)
+                return versionRange?.upperBound != key.endIndex
+            }
+            reportInvalidKeys(invalidKeys, expectedVersion: expectedVersion)
+        } catch {
+            warn("Failed to check string key versions: \(error)")
+        }
+    }
+
+    private func currentMajorVersion() throws -> String? {
+        let rawVersion = try String(contentsOfFile: versionPath, encoding: .utf8)
+        let trimmedVersion = rawVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedVersion.split(separator: ".").first.map(String.init)
+    }
+
+    /// Contents of the strings file at the point where the PR branched off the base branch.
+    private func mergeBaseContents() throws -> String {
+        let baseSHA = danger.github.pullRequest.base.sha
+        let headSHA = danger.github.pullRequest.head.sha
+        let mergeBase = (try? danger.utils.spawn("git", arguments: ["merge-base", baseSHA, headSHA]))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? baseSHA
+        return try danger.utils.spawn("git", arguments: ["show", "\(mergeBase):\(stringsPath)"])
+    }
+
+    private func keys(in contents: String, excludingOldStrings: Bool) throws -> [String] {
+        let pattern = #"""
+            (?mx) ^ \h* (?:\w+\h+)* let \h+ \w+
+            (?: \h* : \h* String )? \s* = \s* MZLocalizedString \s* \(
+            (?: \s | // [^\r\n]* )* key \s* : \s* "((?:\\.|[^"\\\r\n])*)"
+            """#
+        let keyRegex = try NSRegularExpression(pattern: pattern)
+        let excludedRange = excludingOldStrings ? try oldStringsRange(in: contents) : nil
+        let fullRange = NSRange(contents.startIndex..., in: contents)
+
+        return keyRegex.matches(in: contents, range: fullRange).compactMap { match in
+            guard let keyRange = Range(match.range(at: 1), in: contents),
+                  excludedRange?.contains(keyRange.lowerBound) != true
+            else { return nil }
+            return String(contents[keyRange])
+        }
+    }
+
+    // Strings.swift aligns the enum's closing brace with its declaration.
+    private func oldStringsRange(in contents: String) throws -> Range<String.Index>? {
+        let pattern = #"(?ms)^([ \t]*)enum[ \t]+OldStrings[ \t]*\{[ \t]*(?:\}|\r?\n.*?^\1\})[ \t]*$"#
+        let regex = try NSRegularExpression(pattern: pattern)
+        let range = NSRange(contents.startIndex..., in: contents)
+        guard let match = regex.firstMatch(in: contents, range: range) else { return nil }
+        return Range(match.range, in: contents)
+    }
+
+    private func reportInvalidKeys(_ keys: [String], expectedVersion: String) {
+        guard !keys.isEmpty else { return }
+
+        let bullets = keys.map { "• `\($0)`" }.joined(separator: "\n")
+        failOrWarn("""
+        ### 🔤 String key has the wrong version!!
+        The following newly added string keys in `Strings.swift` do not end with the current version `v\(expectedVersion)`:
+        \(bullets)
+
+        New strings must end their key with the major version found in `version.txt`, \
+        e.g. `Section.Name.v\(expectedVersion)`. Please update the key(s) listed above.
+        """)
+    }
+}
+
 // MARK: - Detect code usage
 
 // Detects Keywords in PR so certain functions are not used in new code.
@@ -519,6 +680,11 @@ class CodeUsageDetector {
 
     private enum Keywords: CaseIterable {
         static let commonLoggerSentence = " Please remove this usage from production code or use BrowserKit Logger."
+        static let commonOrientationSentence = """
+        Per Apple's WWDC 26 "Modernize your UIKit app" guidance, avoid interface orientation checks for layout \
+        decisions. In a resizable environment the supported orientation is only a preference and may be ignored \
+        (e.g. iPhone Mirroring on Mac always reports portrait). Use size classes or trait-based layout instead.
+        """
 
         case print
         case nsLog
@@ -529,6 +695,14 @@ class CodeUsageDetector {
         case notifiable
         case unsafe
         case cspHeader
+        case userInterfaceIdiom
+        case uiScreenMain
+        case screenBounds
+        case screenScale
+        case deviceOrientation
+        case isPortrait
+        case isLandscape
+        case interfaceOrientation
 
         var bundledHeader: String {
             switch self {
@@ -543,7 +717,7 @@ class CodeUsageDetector {
             case .swiftUIText:
                 return "### ⚠️ SwiftUI `Text(\"\")` usage detected\nSwiftUI 'Text(\"\"' needs to be avoided, use Strings.swift localization instead."
             case .task:
-                let contacts = "@Cramsden @ih-codes @lmarceau"
+                let contacts = "@Cramsden @ih-codes"
                 return "### 🧑‍💻 New `Task {}` detected\nNew `Task {}` added. Please add a concurrency reviewer on your PR: \(contacts)"
             case .notifiable:
                 return "### ⚠️ `NotificationCenter.default.addObserver` detected\nPlease prefer Notifiable over `NotificationCenter` unless specific circumstances."
@@ -551,6 +725,53 @@ class CodeUsageDetector {
                 return "### 🔒 Security: CSP `unsafe-` detected\nPlease request a security review."
             case .cspHeader:
                 return "### 🔒 Security: `Content-Security-Policy` change detected\nPlease request a security review."
+            case .userInterfaceIdiom:
+                return """
+                ### ⚠️ `userInterfaceIdiom` usage detected
+                Per Apple's WWDC 26 "Modernize your UIKit app" guidance, avoid checking `userInterfaceIdiom` for layout \
+                decisions. iPhone apps running on iPad or in iPhone Mirroring on Mac still report the phone idiom. \
+                Prefer size classes or trait-based layout instead.
+                """
+            case .uiScreenMain:
+                return """
+                ### ⚠️ `UIScreen.main` usage detected
+                Per Apple's WWDC 26 "Modernize your UIKit app" guidance, avoid referencing `UIScreen.main`. Access the \
+                screen dynamically from a window's window scene, or better, remove screen references altogether and \
+                rely on the view's/window's bounds or trait-based layout.
+                """
+            case .screenBounds:
+                return """
+                ### ⚠️ `UIScreen.main.bounds` usage detected
+                Per Apple's WWDC 26 "Modernize your UIKit app" guidance, avoid using `UIScreen.main.bounds`. In an \
+                adaptive environment, your scene may not span the full screen. Use the view's or window's bounds, \
+                size classes, or trait-based layout instead.
+                """
+            case .screenScale:
+                return """
+                ### ⚠️ `UIScreen.main.scale` usage detected
+                Per Apple's WWDC 26 "Modernize your UIKit app" guidance, avoid using `UIScreen.main.scale`. \
+                Use the trait collection's `displayScale` instead.
+                """
+            case .deviceOrientation:
+                return """
+                ### ⚠️ `UIDevice.current.orientation` usage detected
+                \(Keywords.commonOrientationSentence)
+                """
+            case .isPortrait:
+                return """
+                ### ⚠️ `.isPortrait` usage detected
+                \(Keywords.commonOrientationSentence)
+                """
+            case .isLandscape:
+                return """
+                ### ⚠️ `.isLandscape` usage detected
+                \(Keywords.commonOrientationSentence)
+                """
+            case .interfaceOrientation:
+                return """
+                ### ⚠️ `interfaceOrientation` usage detected
+                \(Keywords.commonOrientationSentence)
+                """
             }
         }
 
@@ -574,6 +795,22 @@ class CodeUsageDetector {
                 return "unsafe-"
             case .cspHeader:
                 return "Content-Security-Policy"
+            case .userInterfaceIdiom:
+                return "userInterfaceIdiom"
+            case .uiScreenMain:
+                return "UIScreen.main"
+            case .screenBounds:
+                return "UIScreen.main.bounds"
+            case .screenScale:
+                return "UIScreen.main.scale"
+            case .deviceOrientation:
+                return "UIDevice.current.orientation"
+            case .isPortrait:
+                return ".isPortrait"
+            case .isLandscape:
+                return ".isLandscape"
+            case .interfaceOrientation:
+                return "interfaceOrientation"
             }
         }
 
@@ -599,7 +836,8 @@ class CodeUsageDetector {
         // Decide if we want to `warn` instead of `fail` on the pull request.
         var shouldWarn: Bool {
             switch self {
-            case .deferred, .notifiable:
+            case .deferred, .notifiable, .userInterfaceIdiom, .uiScreenMain, .screenBounds, .screenScale,
+                 .deviceOrientation, .isPortrait, .isLandscape, .interfaceOrientation:
                 return true
             default:
                 return false
@@ -611,6 +849,16 @@ class CodeUsageDetector {
             switch self {
             case .cspHeader: return true
             default: return false
+            }
+        }
+
+        // Skip lines already covered by a more specific keyword to avoid double-flagging
+        func isSupersededOnLine(_ line: String) -> Bool {
+            switch self {
+            case .uiScreenMain:
+                return line.contains(Keywords.screenBounds.keyword) || line.contains(Keywords.screenScale.keyword)
+            default:
+                return false
             }
         }
     }
@@ -690,7 +938,9 @@ class CodeUsageDetector {
                 let isRemovedLine = lineStr.starts(with: "-")
                 if isRemovedLine {
                     oldLineCount += 1
-                    if keyword.detectsRemovals && lineStr.contains(keyword.keyword) {
+                    if keyword.detectsRemovals
+                        && lineStr.contains(keyword.keyword)
+                        && !keyword.isSupersededOnLine(lineStr) {
                         let lineNumber = hunk.oldLineStart + oldLineCount - 1
                         detections.append(Detection(keyword: keyword, file: file, lineNumber: lineNumber, isRemoval: true))
                     }
@@ -698,7 +948,9 @@ class CodeUsageDetector {
                     // Context or added line: exists in both old and new file
                     newLineCount += 1
                     oldLineCount += 1
-                    if isAddedLine && lineStr.contains(keyword.keyword) {
+                    if isAddedLine
+                        && lineStr.contains(keyword.keyword)
+                        && !keyword.isSupersededOnLine(lineStr) {
                         let lineNumber = hunk.newLineStart + newLineCount - 1
                         detections.append(Detection(keyword: keyword, file: file, lineNumber: lineNumber, isRemoval: false))
                     }
@@ -715,7 +967,7 @@ class CodeUsageDetector {
     private func collect(keyword: Keywords, inLines lines: [String], file: String) -> [Detection] {
         guard !shouldSkip(keyword, for: file) else { return [] }
         return lines.enumerated().compactMap { index, line in
-            guard line.contains(keyword.keyword) else { return nil }
+            guard line.contains(keyword.keyword), !keyword.isSupersededOnLine(line) else { return nil }
             return Detection(keyword: keyword, file: file, lineNumber: index + 1, isRemoval: false)
         }
     }
@@ -806,19 +1058,112 @@ func checkAlphabeticalOrder(inFile filePath: String) {
     }
 }
 
-// Check if there's String file changes, and if so ask the l10n reviewers
-func checkStringsFile() {
-    let edited = danger.git.modifiedFiles
-    let touchedStrings = edited.filter { path in
-        path.localizedCaseInsensitiveContains("/Strings.swift")
+// MARK: - Acorn Preserve Vector Data
+// Standard images (the acorn icons listed in StandardImageIdentifiers.swift) must be PDF-backed
+// and keep "Preserve Vector Data" enabled so they stay crisp when rendered above their nominal size.
+final class StandardImageVectorDataChecker {
+    func run() {
+        let identifiers = standardImageIdentifiers()
+        guard !identifiers.isEmpty else { return }
+
+        let createdContents = danger.git.createdFiles.filter { $0.hasSuffix(".imageset/Contents.json") }
+        var nonPDFOffenders: [String] = []
+        var missingFlagOffenders: [String] = []
+
+        for path in createdContents {
+            guard let imagesetName = imagesetName(fromPath: path),
+                  identifiers.contains(imagesetName) else { continue }
+
+            guard let data = FileManager.default.contents(atPath: path),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                warn("Could not parse `\(path)` to verify its vector data settings.")
+                continue
+            }
+
+            let filenames = imageFilenames(in: json)
+            guard !filenames.isEmpty else { continue }
+
+            if filenames.contains(where: { !$0.hasSuffix(".pdf") }) {
+                nonPDFOffenders.append(path)
+                continue
+            }
+
+            let properties = json["properties"] as? [String: Any]
+            let preservesVectorData = properties?["preserves-vector-representation"] as? Bool ?? false
+            if !preservesVectorData { missingFlagOffenders.append(path) }
+        }
+
+        reportNonPDFOffenders(nonPDFOffenders)
+        reportMissingFlagOffenders(missingFlagOffenders)
     }
 
-    if !touchedStrings.isEmpty {
-        markdown("""
-        ### ✍️ **Strings Updated**
-        Detected changes in `Shared/Strings.swift`.
-        To keep strings up to standards, please add a member of the [firefox-ios-l10n team](https://github.com/orgs/mozilla-mobile/teams/firefox-ios-l10n) as reviewer. 🌍
+    private func reportNonPDFOffenders(_ offenders: [String]) {
+        guard !offenders.isEmpty else { return }
+
+        let bullets = offenders.map { "• `\($0)`" }.joined(separator: "\n")
+        failOrWarn("""
+        ### 🖼️ Standard image is not a PDF!!
+        The following newly added standard image asset(s) contain non-PDF file(s):
+        \(bullets)
+
+        Assets referenced by `StandardImageIdentifiers.swift` must be **PDF** vector assets. \
+        Please export the icon as a PDF and replace the other format(s) in the imageset.
         """)
+    }
+
+    private func reportMissingFlagOffenders(_ offenders: [String]) {
+        guard !offenders.isEmpty else { return }
+
+        let bullets = offenders.map { "• `\($0)`" }.joined(separator: "\n")
+        failOrWarn("""
+        ### 🖼️ Standard image is missing "Preserve Vector Data!!"
+        The following newly added standard image asset(s) do not have **Preserve Vector Data** enabled:
+        \(bullets)
+
+        Assets referenced by `StandardImageIdentifiers.swift` are rendered at multiple sizes across the app, \
+        so they must keep their vector representation. Without it, the PDF is rasterized at build time and \
+        the icon becomes blurry when drawn above its nominal size (e.g. with Dynamic Type).
+
+        **How to fix:** select the imageset in Xcode's asset catalog and tick **Preserve Vector Data** in the \
+        Attributes inspector, or add this to the imageset's `Contents.json`:
+        ```json
+        "properties" : {
+          "preserves-vector-representation" : true
+        }
+        ```
+        """)
+    }
+
+    // Extracts the asset names (the string values) from StandardImageIdentifiers.swift
+    private func standardImageIdentifiers() -> Set<String> {
+        guard let fileContent = try? String(contentsOfFile: standardImageIdentifiersPath, encoding: .utf8),
+              let regex = try? NSRegularExpression(pattern: #"public static let \w+ = "([^"]+)""#) else {
+            warn("Could not read \(standardImageIdentifiersPath) to check Preserve Vector Data on new assets.")
+            return []
+        }
+
+        let range = NSRange(fileContent.startIndex..<fileContent.endIndex, in: fileContent)
+        let matches = regex.matches(in: fileContent, options: [], range: range)
+        let names = matches.compactMap { match -> String? in
+            guard let range = Range(match.range(at: 1), in: fileContent) else { return nil }
+            return String(fileContent[range])
+        }
+        return Set(names)
+    }
+
+    // Extracts the imageset name from a Contents.json path, which is also the image's identifier,
+    // e.g. "bookmarkLarge" from ".../bookmarkLarge.imageset/Contents.json"
+    private func imagesetName(fromPath path: String) -> String? {
+        let components = path.split(separator: "/")
+        guard components.count >= 2 else { return nil }
+        let folder = String(components[components.count - 2])
+        guard folder.hasSuffix(".imageset") else { return nil }
+        return String(folder.dropLast(".imageset".count))
+    }
+
+    private func imageFilenames(in contentsJSON: [String: Any]) -> [String] {
+        let images = contentsJSON["images"] as? [[String: Any]] ?? []
+        return images.compactMap { ($0["filename"] as? String)?.lowercased() }
     }
 }
 
@@ -886,7 +1231,7 @@ struct ReleaseBranchCheck {
         markdown("""
         # ‼️ ATTENTION ‼️
         ### 🎯 This PR targets a **release branch**.
-        Please ensure you've followed the [uplift request process](https://github.com/mozilla-mobile/firefox-ios/wiki/Requesting-an-uplift-to-a-release-branch).
+        Please ensure you've followed the [uplift request process](https://mozilla-hub.atlassian.net/wiki/x/OgAbog).
         """)
     }
 }

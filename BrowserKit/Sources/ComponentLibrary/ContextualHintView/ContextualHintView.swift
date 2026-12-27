@@ -13,7 +13,7 @@ public final class ContextualHintView: UIView, ThemeApplicable, Notifiable {
     private var stackViewTopConstraint: NSLayoutConstraint?
     private var closeButtonTopConstraint: NSLayoutConstraint?
 
-    struct UX {
+    enum UX {
         static let closeButtonSize = CGSize(width: 35, height: 35)
         static let maxCloseButtonSize = CGSize(width: closeButtonSize.width * 2.0, height: closeButtonSize.height * 2.0)
         static let closeButtonTrailing: CGFloat = 5
@@ -177,7 +177,7 @@ public final class ContextualHintView: UIView, ThemeApplicable, Notifiable {
         closeButton.tintColor = theme.colors.textOnDark
         titleLabel.textColor = theme.colors.textOnDark
         descriptionLabel.textColor = theme.colors.textOnDark
-        gradient.colors = theme.colors.layerGradient.cgColors
+        gradient.colors = (theme.isNova ? theme.colors.gradient : theme.colors.layerGradient).cgColors
     }
 
     private func updateButtonSizeForDynamicFont() {

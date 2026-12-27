@@ -54,15 +54,31 @@ class TabWebViewTests: XCTestCaseRootViewController, UIGestureRecognizerDelegate
         XCTAssertNil(subject.subviews.first(where: { $0 is PullRefreshView }))
     }
 
+    func testCanPerformAction_selectionMenuItems_whenDelegateAllows_returnsTrue() async throws {
+        let subject = try await createSubject()
+        tabWebViewDelegate.shouldShowSelectionMenuItems = true
+
+        XCTAssertTrue(subject.canPerformAction(MenuHelperWebViewModel.selectorSearchWith, withSender: nil))
+        XCTAssertTrue(subject.canPerformAction(MenuHelperWebViewModel.selectorFindInPage, withSender: nil))
+    }
+
+    func testCanPerformAction_selectionMenuItems_whenDelegateDisallows_returnsFalse() async throws {
+        let subject = try await createSubject()
+        tabWebViewDelegate.shouldShowSelectionMenuItems = false
+
+        XCTAssertFalse(subject.canPerformAction(MenuHelperWebViewModel.selectorSearchWith, withSender: nil))
+        XCTAssertFalse(subject.canPerformAction(MenuHelperWebViewModel.selectorFindInPage, withSender: nil))
+    }
+
     func testTabWebView_doesntLeak() {
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.createWebview(configuration: configuration)
 
         trackForMemoryLeaks(tab)
     }
 
     func testTabWebView_load_doesntLeak() {
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.createWebview(configuration: configuration)
         tab.loadRequest(URLRequest(url: URL(string: "https://www.mozilla.com")!))
 
@@ -70,7 +86,7 @@ class TabWebViewTests: XCTestCaseRootViewController, UIGestureRecognizerDelegate
     }
 
     func testTabWebView_withLegacySessionData_doesntLeak() {
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.url = URL(string: "http://yahoo.com/")!
         tab.createWebview(configuration: configuration)
 
@@ -78,14 +94,14 @@ class TabWebViewTests: XCTestCaseRootViewController, UIGestureRecognizerDelegate
     }
 
     func testTabWebView_withSessionData_doesntLeak() {
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.createWebview(with: Data(), configuration: configuration)
 
         trackForMemoryLeaks(tab)
     }
 
     func testTabWebView_withURL_doesntLeak() {
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.url = URL(string: "https://www.mozilla.com")!
         tab.createWebview(configuration: configuration)
 
@@ -93,7 +109,7 @@ class TabWebViewTests: XCTestCaseRootViewController, UIGestureRecognizerDelegate
     }
 
     func testHasOnlySecureContent_returnsTrue_ForLocalPDFFile() throws {
-        let tab = Tab(profile: MockProfile(), windowUUID: windowUUID)
+        let tab = Tab(profile: makeProfile(), windowUUID: windowUUID)
         tab.url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("test.pdf")
         tab.createWebview(configuration: configuration)
 
@@ -108,7 +124,8 @@ class TabWebViewTests: XCTestCaseRootViewController, UIGestureRecognizerDelegate
                        line: UInt = #line) async throws -> TabWebView {
         let subject = TabWebView(frame: CGRect(origin: .zero, size: CGSize(width: 100, height: 100)),
                                  configuration: .init(),
-                                 windowUUID: windowUUID)
+                                 windowUUID: windowUUID,
+                                 certStore: makeProfile().certStore)
         try await Task.sleep(nanoseconds: sleepTime)
         subject.configure(delegate: tabWebViewDelegate, navigationDelegate: navigationDelegate)
         trackForMemoryLeaks(subject)
@@ -124,8 +141,14 @@ class MockTabWebViewDelegate: TabWebViewDelegate {
     func tabWebViewSearchWithFirefox(_ tabWebViewSearchWithFirefox: TabWebView,
                                      didSelectSearchWithFirefoxForSelection selection: String) {}
 
+    var shouldShowSelectionMenuItems = true
+
     func tabWebViewShouldShowAccessoryView(_ tabWebView: TabWebView) -> Bool {
         return true
+    }
+
+    func tabWebViewShouldShowSelectionMenuItems(_ tabWebView: TabWebView) -> Bool {
+        return shouldShowSelectionMenuItems
     }
 }
 

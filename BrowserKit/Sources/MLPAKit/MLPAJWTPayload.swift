@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import AppAttestKit
 import Foundation
 import JWTKit
 
@@ -9,7 +10,8 @@ import JWTKit
 /// request construction and server contract fields.
 public enum MLPAServiceType: String, Sendable {
     case s2s = "s2s"
-    case quickAnswers = "search"
+    case quickAnswersExa = "answer"
+    case quickAnswersLiner = "liner-answer"
 }
 
 public enum MLPAConstants {

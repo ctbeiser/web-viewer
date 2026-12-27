@@ -6,12 +6,12 @@ if [[ "$(uname -m)" == "arm64" ]]; then
     export PATH="/opt/homebrew/bin:$PATH"
 fi
 
-if ! command -v swiftlint >/dev/null 2>&1; then
-    echo "warning: SwiftLint not installed, download from https://github.com/realm/SwiftLint"
+REPO_ROOT="${SRCROOT}/.."
+if ! SWIFTLINT=$("${REPO_ROOT}/scripts/install-swiftlint.sh" --path-only || command -v swiftlint); then
+    echo "warning: SwiftLint not installed, run ./bootstrap.sh focus"
     exit 0
 fi
 
-REPO_ROOT="${SRCROOT}/.."
 CONFIG_FILE="${SRCROOT}/.swiftlint.yml"
 BASELINE_FILE="${REPO_ROOT}/.swiftlint-baseline.json"
 
@@ -43,4 +43,4 @@ if [[ -f "${BASELINE_FILE}" ]]; then
     SWIFTLINT_ARGS+=(--baseline "${BASELINE_FILE}")
 fi
 
-swiftlint "${SWIFTLINT_ARGS[@]}" "${MODIFIED_FILES[@]}"
+"${SWIFTLINT}" "${SWIFTLINT_ARGS[@]}" "${MODIFIED_FILES[@]}"

@@ -7,7 +7,9 @@ import UIKit
 
 struct TabTrayPanelSwipeTheme: Theme {
     var type: ThemeType
-    var colors: ThemeColourPalette
+    var isNova: Bool
+    private var palette: TabTrayPanelSwipePalette
+    var colors: ThemeColourPalette { palette }
 
     init(from: Theme, to: Theme, progress: CGFloat) {
         let mixColor = Self.mixColors(from: from.colors, to: to.colors, progress: progress)
@@ -25,11 +27,24 @@ struct TabTrayPanelSwipeTheme: Theme {
             borderAccent: mixColor(\.borderAccent),
             borderAccentPrivate: mixColor(\.borderAccentPrivate),
             shadowDefault: mixColor(\.shadowDefault),
-            iconDisabled: mixColor(\.iconDisabled)
+            iconDisabled: mixColor(\.iconDisabled),
+            layer2: mixColor(\.layer2),
+            layerSurfaceLow: mixColor(\.layerSurfaceLow),
+            layerGlassTintNova: from.isNova ? mixColor(\.layerGlassTintNova) : .clear,
+            iconInverted: from.isNova ? mixColor(\.iconInverted) : .clear,
+            actionPrimary: mixColor(\.actionPrimary)
         )
 
         self.type = from.type
-        self.colors = TabTrayPanelSwipePalette(base: from.colors, overrides: overrides)
+        self.isNova = from.isNova
+        self.palette = TabTrayPanelSwipePalette(base: from.colors, overrides: overrides)
+    }
+
+    func withAccentGradient(from panelTheme: Theme) -> Self {
+        guard isNova, panelTheme.isNova else { return self }
+        var swipeTheme = self
+        swipeTheme.palette.accentGradientOverride = panelTheme.colors.gradientAccent
+        return swipeTheme
     }
 
     private static func mixColors(

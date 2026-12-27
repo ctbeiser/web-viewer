@@ -46,4 +46,21 @@ final class NewsScreen {
     func assertFirstStoryCellExists(timeout: TimeInterval = TIMEOUT) {
         BaseTestCase().mozWaitForElementToExist(sel.FIRST_STORY_CELL.element(in: app).firstMatch, timeout: timeout)
     }
+
+    func longPressFirstStoryCell(duration: TimeInterval = 1.5) {
+        let firstStory = sel.FIRST_STORY_CELL.element(in: app).staticTexts.firstMatch
+        BaseTestCase().mozWaitForElementToExist(firstStory)
+        firstStory.press(forDuration: duration)
+    }
+
+    func assertStoryContextMenuExists() {
+        BaseTestCase().waitForElementsToExist(
+            [
+                sel.STORY_OPEN_IN_NEW_TAB.element(in: app),
+                sel.STORY_OPEN_IN_PRIVATE_TAB.element(in: app),
+                sel.STORY_BOOKMARK.element(in: app),
+                sel.STORY_SHARE.element(in: app)
+            ]
+        )
+    }
 }

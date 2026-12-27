@@ -1457,7 +1457,7 @@
 "Settings.Search.Edit.Button" = "Szerkesztés";
 
 /* title for a link that explains how mozilla collects telemetry */
-"Settings.SendUsage.Link" = "További tudnivalók";
+"Settings.SendUsage.Link" = "További tudnivalók.";
 
 /* A short description that explains why mozilla collects usage data. */
 "Settings.SendUsage.Message" = "A Mozilla arra törekszik, hogy csak azt gyűjtse, ami a Firefox fejlesztéséhez és támogatásához szükséges.";
@@ -1500,6 +1500,9 @@
 
 /* Button label that appears in the settings to prompt the user to sign in to Firefox for iOS sync service to sync and save data. */
 "Settings.Sync.ButtonTitle.v103" = "Adatok szinkronizálása és mentése";
+
+/* In the settings account row, shown transiently while the user is being signed out of their account. */
+"Settings.Sync.SigningOut.Title.v154" = "Kijelentkezés…";
 
 /* Title for the page where the user sign in to their Firefox Sync account. */
 "Settings.Sync.SignInView.Title.v103" = "Adatok szinkronizálása és mentése";
@@ -1551,6 +1554,9 @@
 
 /* Footer information for tracker protection level. */
 "Settings.TrackingProtection.ProtectionLevel.Footer.Lock" = "Ha egy webhely nem a várt módon működik, akkor koppintson a lakatra a címsorban, és kapcsolja ki a fokozott követés elleni védelmet azon az oldalon.";
+
+/* Footer information for tracker protection level. */
+"Settings.TrackingProtection.ProtectionLevel.Footer.Strict.v161" = "Ha egy webhely nem működik, nyissa meg a menüt, és próbálja meg kikapcsolni a fokozott követés elleni védelmet.";
 
 /* Description for standard level tracker protection */
 "Settings.TrackingProtection.ProtectionLevelStandard.Description" = "Néhány hirdetéskövető engedélyezése, hogy a weboldalak megfelelően működjenek.";

@@ -48,7 +48,7 @@ class StoryTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306924
-    func testNewsStoriesEnabledByDefault() {
+    func testNewsStoriesEnabledByDefault() throws {
         app.launch()
 
         navigator.goto(NewTabScreen)
@@ -77,30 +77,23 @@ class StoryTests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2855360
-    func testValidateNewsContextMenu() {
+    func testValidateNewsContextMenu() throws {
         app.launch()
 
         navigator.goto(NewTabScreen)
         app.partialSwipeUp(distance: 0.2)
         mozWaitForElementToExist(app.otherElements["News"])
         // Long tap on one of the stories
-        let newsCell = AccessibilityIdentifiers.FirefoxHomepage.Pocket.itemCell
-        app.collectionViews.cells.matching(identifier: newsCell).staticTexts.firstMatch.press(forDuration: 1.5)
+        newsScreen.longPressFirstStoryCell()
         // Validate Context menu
-        let contextMenuTable = app.tables["Context Menu"]
-        waitForElementsToExist(
-            [
-                contextMenuTable.otherElements.staticTexts.firstMatch,
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.plus],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.privateMode],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.bookmark],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.share]
-            ]
-        )
+        newsScreen.assertStoryContextMenuExists()
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/XXXXXXX
-    func testNewsStoryCategoriesFilterStories() {
+    // https://mozilla.testrail.io/index.php?/cases/view/4569812
+    func testNewsStoryCategoriesFilterStories() throws {
+        if !isFennec {
+            throw XCTSkip("Skipping testNewsStoryCategoriesFilterStories on Firefox or FirefoxBeta schemas")
+        }
         addLaunchArgument(jsonFileName: "homepageStoryCategoriesOn", featureName: "homepage-redesign-feature")
         app.launch()
 

@@ -11,7 +11,7 @@ class SyncedTabCell: UICollectionViewCell,
                      ThemeApplicable,
                      Blurrable,
                      Notifiable {
-    struct UX {
+    enum UX {
         static let heroImageSize = CGSize(width: 108, height: 80)
         static let syncedDeviceImageSize = CGSize(width: 24, height: 24)
         static let tabStackTopAnchorConstant: CGFloat = 72
@@ -307,7 +307,8 @@ class SyncedTabCell: UICollectionViewCell,
         tabItemTitle.textColor = theme.colors.textPrimary
         syncedDeviceLabel.textColor = theme.colors.textSecondary
         syncedTabsButton.tintColor = theme.colors.iconPrimary
-        syncedDeviceImage.image = syncedDeviceImage.image?.tinted(withColor: theme.colors.iconSecondary)
+        let syncedDeviceRawImage = UIImage(named: StandardImageIdentifiers.Large.syncTabs)
+        syncedDeviceImage.image = syncedDeviceRawImage?.tinted(withColor: theme.colors.iconSecondary)
 
         let heroImageColors = HeroImageViewColor(faviconTintColor: theme.colors.iconPrimary,
                                                  faviconBackgroundColor: theme.colors.layer1,

@@ -12,16 +12,16 @@ let newTopSite = [
     "topSiteLabel": "Mozilla",
     "bookmarkLabel": "Mozilla - Internet for people, not profit (US)"
 ]
-let allDefaultTopSites = ["Facebook", "YouTube", "Amazon", "Wikipedia", "X"]
+let allDefaultTopSites = ["Facebook", "YouTube", "Amazon", "Wikipedia"]
 let tabsTray = AccessibilityIdentifiers.TabTray.tabsTray
 
 class ActivityStreamTest: FeatureFlaggedTestBase {
     private var topSites: TopSitesScreen!
-    private var contextMenu: ContextMenuScreen!
     private var tabTray: TabTrayScreen!
     private var browser: BrowserScreen!
     private var toolbar: ToolbarScreen!
     private var homePage: HomePageScreen!
+    private var mainMenu: MainMenuScreen!
 
     typealias TopSites = AccessibilityIdentifiers.FirefoxHomepage.TopSites
     let TopSiteCellgroup = XCUIApplication().links[TopSites.itemCell]
@@ -45,11 +45,11 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         launchArguments.append(LaunchArguments.SkipSponsoredShortcuts)
         try await super.setUp()
         topSites = TopSitesScreen(app: app)
-        contextMenu = ContextMenuScreen(app: app)
         tabTray = TabTrayScreen(app: app)
         browser = BrowserScreen(app: app)
         toolbar = ToolbarScreen(app: app)
         homePage = HomePageScreen(app: app)
+        mainMenu = MainMenuScreen(app: app)
     }
 
     override func tearDown() async throws {
@@ -63,7 +63,7 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         app.launch()
 
         topSites.assertVisible()
-        topSites.assertTopSitesCount(5)
+        topSites.assertTopSitesCount(4)
         topSites.assertDefaultTopSites()
     }
 
@@ -71,7 +71,7 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
     func testTopSites2Add() {
         app.launch()
         if iPad() {
-            checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 12)
+            checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 11)
         } else {
             checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 8)
         }
@@ -80,10 +80,13 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
     // https://mozilla.testrail.io/index.php?/cases/view/2272219
     func testTopSitesRemoveAllExceptDefaultClearPrivateData() {
         app.launch()
-        waitForExistence(app.links.staticTexts["Internet for people, not profit — Mozilla (US)"], timeout: TIMEOUT_LONG)
+        mozWaitForElementToExist(
+            app.links.staticTexts["Internet for people, not profit — Mozilla (US)"],
+            timeout: TIMEOUT_LONG
+        )
         // A new site has been added to the top sites
         if iPad() {
-            checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 12)
+            checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 11)
         } else {
             checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 8)
         }
@@ -96,14 +99,14 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
             navigator.nowAt(ClearPrivateDataSettings)
             navigator.goto(BrowserTab)
         }
-        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 5)
+        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 4)
         mozWaitForElementToNotExist(app.cells.staticTexts[newTopSite["bookmarkLabel"]!])
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2272220
     func testTopSitesRemoveAllExceptPinnedClearPrivateData() {
         app.launch()
-        waitForExistence(TopSiteCellgroup)
+        mozWaitForElementToExist(TopSiteCellgroup)
         if iPad() {
             app.textFields.element(boundBy: 0).waitAndTap()
             app.typeText("mozilla.org\n")
@@ -127,41 +130,25 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
             app.buttons[AccessibilityIdentifiers.Browser.UrlBar.cancelButton].waitAndTap()
         }
         let topSitesCells = app.collectionViews.links["TopSitesCell"]
-        if #available(iOS 16, *) {
-            waitForExistence(topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!], timeout: TIMEOUT_LONG)
-        } else {
-            waitForExistence(topSitesCells.staticTexts["Mozilla — Internet for people, not profit"], timeout: TIMEOUT_LONG)
-        }
-        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 6)
-        if #available(iOS 16, *) {
-            topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!].press(forDuration: 1)
-        } else {
-            topSitesCells.staticTexts["Mozilla — Internet for people, not profit"].press(forDuration: 1)
-        }
+        mozWaitForElementToExist(topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!], timeout: TIMEOUT_LONG)
+        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 5)
+        topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!].press(forDuration: 1)
 
-        selectOptionFromContextMenu(option: "Pin")
-        if #available(iOS 16, *) {
-            waitForExistence(topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!], timeout: TIMEOUT_LONG)
-        } else {
-            waitForExistence(topSitesCells.staticTexts["Mozilla — Internet for people, not profit"], timeout: TIMEOUT_LONG)
-        }
+        topSites.tapPin()
+        mozWaitForElementToExist(topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!], timeout: TIMEOUT_LONG)
         navigator.nowAt(NewTabScreen)
         navigator.goto(SettingsScreen)
         navigator.goto(ClearPrivateDataSettings)
         navigator.performAction(Action.AcceptClearPrivateData)
         navigator.goto(HomePanelsScreen)
-        if #available(iOS 16, *) {
-            waitForExistence(topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!], timeout: TIMEOUT_LONG)
-        } else {
-            waitForExistence(topSitesCells.staticTexts["Mozilla — Internet for people, not profit"], timeout: TIMEOUT_LONG)
-        }
-        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 6)
+        mozWaitForElementToExist(topSitesCells.staticTexts[newTopSite["bookmarkLabel"]!], timeout: TIMEOUT_LONG)
+        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 5)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2272514
     func testTopSitesShiftAfterRemovingOne() {
         app.launch()
-        // Check top site in first and second cell
+        // Check top site in first and second cell3
         let allTopSites = app.collectionViews.links.matching(identifier: "TopSitesCell")
         let topSiteFirstCell = allTopSites.element(boundBy: 0).label
         let topSiteSecondCell = allTopSites.element(boundBy: 1).label
@@ -169,18 +156,15 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         XCTAssertTrue(topSiteFirstCell == allDefaultTopSites[0])
         XCTAssertTrue(topSiteSecondCell == allDefaultTopSites[1])
         // Remove facebook top sites, first cell
-        waitForExistence(allTopSites.element(boundBy: 0))
+        mozWaitForElementToExist(allTopSites.element(boundBy: 0))
         allTopSites.element(boundBy: 0).press(forDuration: 1)
-        selectOptionFromContextMenu(option: "Remove")
-        if #unavailable(iOS 16) {
-            mozWaitForElementToNotExist(app.staticTexts[topSiteFirstCell])
-        }
+        topSites.tapRemove()
         mozWaitForElementToExist(allTopSites.staticTexts[topSiteSecondCell])
         mozWaitForElementToNotExist(allTopSites.staticTexts[topSiteFirstCell])
-        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 4)
+        checkNumberOfExpectedTopSites(numberOfExpectedTopSites: 3)
         // Check top site in first cell now
         let updatedAllTopSites = app.collectionViews.links.matching(identifier: "TopSitesCell")
-        waitForExistence(updatedAllTopSites.element(boundBy: 0))
+        mozWaitForElementToExist(updatedAllTopSites.element(boundBy: 0))
         let topSiteCells = updatedAllTopSites.staticTexts
         let topSiteFirstCellAfter = updatedAllTopSites.element(boundBy: 0).label
         mozWaitForElementToExist(updatedAllTopSites.element(boundBy: 0))
@@ -204,7 +188,7 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         // Long press on the Wikipedia top site using the screen object
         topSites.longPressOnSite(named: "Wikipedia")
         // Open the private tab using the context menu screen object
-        contextMenu.openInPrivateTab()
+        topSites.tapOpenInPrivateTab()
         // Assert the homepage is visible again after the context menu action
         topSites.assertVisible()
         // Toggle private mode and navigate to the Tab Tray
@@ -232,7 +216,7 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         // Long tap on the default Top Site
         let siteName = defaultTopSite["bookmarkLabel"]!
         topSites.longPressOnSite(named: siteName)
-        contextMenu.openInPrivateTab()
+        topSites.tapOpenInPrivateTab()
         navigator.nowAt(HomePanelsScreen)
         BaseTestCase().waitForTabsButton()
         navigator.toggleOn(userState.isPrivate, withAction: Action.ToggleExperimentPrivateMode)
@@ -255,17 +239,9 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         // can't scroll only to that area. Needs investigation
         if iPad() {
             XCUIDevice.shared.orientation = .landscapeLeft
-            waitForExistence(TopSiteCellgroup)
+            mozWaitForElementToExist(TopSiteCellgroup)
             app.collectionViews.links.staticTexts["Wikipedia"].press(forDuration: 1)
-            waitForElementsToExist(
-                [
-                    app.tables["Context Menu"],
-                    app.otherElements["Action Sheet"]
-                ]
-            )
-            let contextMenuHeight = app.tables["Context Menu"].frame.size.height
-            let parentViewHeight = app.otherElements["Action Sheet"].frame.size.height
-            XCTAssertLessThanOrEqual(contextMenuHeight, parentViewHeight)
+            topSites.assertOpenInTabContextMenuOptionsExist()
             // Go back to portrait mode
             XCUIDevice.shared.orientation = .portrait
         }
@@ -274,19 +250,10 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
     // https://mozilla.testrail.io/index.php?/cases/view/2436086
     func testLongTapOnTopSiteOptions() {
         app.launch()
-        waitForExistence(app.links[TopSites.itemCell])
+        mozWaitForElementToExist(app.links[TopSites.itemCell])
         app.collectionViews.links.element(boundBy: 3).press(forDuration: 1)
         // Verify options given
-        let contextMenuTable = app.tables["Context Menu"]
-        waitForElementsToExist(
-            [
-                contextMenuTable,
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.pin],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.plus],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.privateMode],
-                contextMenuTable.cells.buttons[StandardImageIdentifiers.Large.cross]
-            ]
-        )
+        topSites.assertUnpinnedSiteContextMenuOptionsExist()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2855325
@@ -294,17 +261,48 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         app.launch()
         addWebsiteToShortcut(website: url_3)
         let itemCell = app.links[AccessibilityIdentifiers.FirefoxHomepage.TopSites.itemCell]
-        let cell = itemCell.staticTexts["Example Domain"]
+        let cell = itemCell.staticTexts[TestLabels.exampleDomain]
         mozWaitForElementToExist(cell)
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2861436
-    func testShortcutsToggle() {
+    // https://mozilla.testrail.io/index.php?/cases/view/3167644
+    // Regression
+    func testAddToShortcutsOpensSavedWebsite() {
         app.launch()
-        mozWaitForElementToExist(TopSiteCellgroup, timeout: TIMEOUT_LONG)
-        mozWaitForElementToExist(app.buttons[AccessibilityIdentifiers.Toolbar.settingsMenuButton])
+        pinExampleDomainFromMainMenu()
+        topSites.assertTopSitePinned(named: TestLabels.exampleDomain)
+
+        topSites.tapOnPinnedSite(named: TestLabels.exampleDomain)
+        waitUntilPageLoad()
+        browser.assertAddressBarContains(value: "localhost")
+        browser.assertExampleDomainTextExists()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/3167645
+    // Regression
+    func testRemoveFromShortcutsOption() {
+        app.launch()
+        pinExampleDomainFromMainMenu()
+        topSites.tapOnPinnedSite(named: TestLabels.exampleDomain)
+        waitUntilPageLoad()
+        browser.assertExampleDomainTextExists()
+
+        toolbar.tapSettingsMenuButton()
+        mainMenu.expandMenuIfNeeded()
+        mainMenu.assertRemoveFromShortcutsExists()
+        mainMenu.tapRemoveFromShortcuts()
+        mainMenu.assertMenuIsDismissed()
+        browser.assertAddressBarContains(value: "localhost")
+        browser.assertExampleDomainTextExists()
+
+        toolbar.tapOnNewTabButton()
+        topSites.assertVisible()
+        topSites.assertTopSiteDoesNotExist(named: TestLabels.exampleDomain)
+    }
+
+    func testShortcutsToggle() {
+        launchIntoSettings()
         //  Go to customize homepage
-        navigator.nowAt(NewTabScreen)
         navigator.goto(HomeSettings)
         navigator.performAction(Action.SelectShortcuts)
         let shortCutSwitch = app.switches["TopSitesUserPrefsKey"]
@@ -324,7 +322,7 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
 
         // Verify shortcuts are displayed on the homepage
         let itemCell = app.links[AccessibilityIdentifiers.FirefoxHomepage.TopSites.itemCell]
-        let firstWebsite = itemCell.staticTexts["Example Domain"]
+        let firstWebsite = itemCell.staticTexts[TestLabels.exampleDomain]
         let secondWebsite = itemCell.staticTexts["Internet for people, not profit — Mozilla"]
         mozWaitForElementToExist(firstWebsite)
         mozWaitForElementToExist(secondWebsite)
@@ -363,6 +361,18 @@ class ActivityStreamTest: FeatureFlaggedTestBase {
         navigator.toggleOff(userState.isPrivate, withAction: Action.ToggleExperimentRegularMode)
         navigator.performAction(Action.OpenNewTabFromTabTray)
         homePage.validateHomePageLogo(isPrivate: false)
+    }
+
+    /// Opens the Example Domain page, pins it with the main menu's Add to Shortcuts, then opens a new tab.
+    private func pinExampleDomainFromMainMenu() {
+        browser.navigateToURLAndAssertExampleDomain(url_3)
+        waitUntilPageLoad()
+        toolbar.tapSettingsMenuButton()
+        mainMenu.expandMenuIfNeeded()
+        mainMenu.tapAddToShortcuts()
+        toolbar.tapOnNewTabButton()
+        // On iOS 17 a tile tapped before the new tab's address bar focuses loads with the keyboard still up
+        browser.dismissURLBarOverlay()
     }
 
     private func addWebsiteToShortcut(website: String) {

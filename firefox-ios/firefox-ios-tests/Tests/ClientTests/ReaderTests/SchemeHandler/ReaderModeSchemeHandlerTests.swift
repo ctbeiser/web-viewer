@@ -11,17 +11,21 @@ import WebKit
 final class ReaderModeSchemeHandlerTests: XCTestCase {
     private var subject: ReaderModeSchemeHandler!
     private var tabManager: MockTabManager!
+    private var mockFlags: MockNimbusFeatureFlags!
 
     override func setUp() async throws {
         try await super.setUp()
-        DependencyHelperMock().bootstrapDependencies()
+        mockFlags = MockNimbusFeatureFlags()
+        mockFlags.enabledFlags = [.customReaderModeScheme]
+        DependencyHelperMock().bootstrapDependencies(injectedFeatureFlagProvider: mockFlags)
         tabManager = MockTabManager()
-        subject = ReaderModeSchemeHandler(profile: MockProfile(), tabManager: tabManager)
+        subject = ReaderModeSchemeHandler(profile: makeProfile(), tabManager: tabManager)
     }
 
     override func tearDown() async throws {
         subject = nil
         tabManager = nil
+        mockFlags = nil
         DependencyHelperMock().reset()
         try await super.tearDown()
     }
@@ -165,7 +169,7 @@ final class ReaderModeSchemeHandlerTests: XCTestCase {
 
     func test_start_validURL_passesValidationAndReachesRoute() throws {
         // A non-private selected tab routes the request through the disk cache.
-        tabManager.selectedTab = Tab(profile: MockProfile(), windowUUID: tabManager.windowUUID)
+        tabManager.selectedTab = Tab(profile: makeProfile(), windowUUID: tabManager.windowUUID)
 
         let articleURL = URL(string: "https://example.com/article")!
         try DiskReaderModeCache.shared.put(articleURL, PageRouteTests.fixtureReadabilityResult())
@@ -187,16 +191,42 @@ final class ReaderModeSchemeHandlerTests: XCTestCase {
         XCTAssertEqual(task.finishCallCount, 1)
     }
 
+    // MARK: - Feature flag gating
+
+    func test_start_featureFlagDisabledAfterRegistration_rejectsRequest() throws {
+        // Register the handler the way the app does (via TabConfigurationProvider) while the
+        // feature is enabled, then turn the flag off and confirm the handler rejects the request.
+        let provider = TabConfigurationProvider(profile: makeProfile(), tabManager: tabManager)
+        let configuration = provider.configuration(isPrivate: false).webViewConfiguration
+        let handler = try XCTUnwrap(
+            configuration.urlSchemeHandler(forURLScheme: ReaderModeSchemeHandler.scheme) as? ReaderModeSchemeHandler,
+            "Expected TabConfigurationProvider to register a ReaderModeSchemeHandler"
+        )
+
+        mockFlags.enabledFlags = []
+
+        let url = "\(ReaderModeSchemeHandler.baseURL)?url=https%3A%2F%2Fexample.com%2Farticle"
+        let task = MockWKURLSchemeTask(request: URLRequest(url: URL(string: url)!))
+        let webView = makeWebView()
+        let failExpectation = expectation(description: "onFail called")
+        task.onFail = { failExpectation.fulfill() }
+
+        handler.webView(webView, start: task)
+        wait(for: [failExpectation], timeout: 1.0)
+
+        XCTAssertTrue(task.receivedResponses.isEmpty)
+        XCTAssertTrue(task.receivedBodies.isEmpty)
+        XCTAssertEqual(task.finishCallCount, 0)
+        XCTAssertEqual(task.failedErrors.count, 1)
+        XCTAssertEqual(task.failedErrors.first as? TinyRouterError, .notAllowed)
+    }
+
     // MARK: - ReaderFileRoute allowlist
 
     func test_readerFileRoute_allowedFiles_serveSuccessfully() throws {
         let route = ReaderFileRoute()
         let allowedPaths = [
             "reader-mode/styles/Reader.css",
-            "reader-mode/fonts/NewYorkMedium-Regular.otf",
-            "reader-mode/fonts/NewYorkMedium-Bold.otf",
-            "reader-mode/fonts/NewYorkMedium-RegularItalic.otf",
-            "reader-mode/fonts/NewYorkMedium-BoldItalic.otf",
         ]
 
         for path in allowedPaths {
@@ -216,7 +246,7 @@ final class ReaderModeSchemeHandlerTests: XCTestCase {
             // Attempts to escape reader-mode/ and reach Info.plist via ../
             "reader-mode/styles/../../../Info.plist",
             // Valid file but accessed via traversal instead of its canonical path
-            "reader-mode/styles/../../fonts/NewYorkMedium-Regular.otf",
+            "reader-mode/styles/../../styles/Reader.css",
         ]
 
         for path in traversalPaths {

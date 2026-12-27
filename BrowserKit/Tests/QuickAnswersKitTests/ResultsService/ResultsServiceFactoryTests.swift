@@ -11,46 +11,20 @@ import TestKit
 @testable import QuickAnswersKit
 
 struct ResultsServiceFactoryTests {
+    private let conversation = MockQuickAnswersConversation()
+
     @Test
-    func test_make_withValidConfig_returnsConfiguredService() throws {
+    func test_make_withValidClient_returnsConfiguredService() throws {
         let mockLLMCreator = MockLLMClientCreator()
         mockLLMCreator.clientToReturn = MockLiteLLMClient()
         let prefs = MockProfilePrefs()
-        let config = QuickAnswersConfig(options: ["model": "test-model"])
+        let configFetcher = MockQuickAnswersConfigFetcher()
         let subject = createSubject(liteLLMCreator: mockLLMCreator)
 
-        let result = try subject.make(prefs: prefs, config: config)
+        let result = try subject.make(prefs: prefs, configFetcher: configFetcher, conversation: conversation)
 
         #expect(result is DefaultResultsService, "Factory should return configured service when LLM client is available")
         #expect(mockLLMCreator.createAppAttestLiteLLMCallCount == 1, "Should call createAppAttestLiteLLM once")
-    }
-
-    @Test
-    func test_make_withNoModelOption_throwsError() {
-        let mockLLMCreator = MockLLMClientCreator()
-        mockLLMCreator.clientToReturn = MockLiteLLMClient()
-        let prefs = MockProfilePrefs()
-        let config = QuickAnswersConfig(options: [:])
-        let subject = createSubject(liteLLMCreator: mockLLMCreator)
-
-        #expect(throws: ResultsServiceError.unableToCreateService) {
-            try subject.make(prefs: prefs, config: config)
-        }
-        #expect(mockLLMCreator.createAppAttestLiteLLMCallCount == 0, "Should not call when model is missing")
-    }
-
-    @Test
-    func test_make_withEmptyModel_throwsError() {
-        let mockLLMCreator = MockLLMClientCreator()
-        mockLLMCreator.clientToReturn = MockLiteLLMClient()
-        let prefs = MockProfilePrefs()
-        let config = QuickAnswersConfig(options: ["model": ""])
-        let subject = createSubject(liteLLMCreator: mockLLMCreator)
-
-        #expect(throws: ResultsServiceError.unableToCreateService) {
-            try subject.make(prefs: prefs, config: config)
-        }
-        #expect(mockLLMCreator.createAppAttestLiteLLMCallCount == 0, "Should not call when model is empty")
     }
 
     @Test
@@ -58,13 +32,37 @@ struct ResultsServiceFactoryTests {
         let mockLLMCreator = MockLLMClientCreator()
         mockLLMCreator.shouldReturnNil = true
         let prefs = MockProfilePrefs()
-        let config = QuickAnswersConfig(options: ["model": "test-model"])
+        let configFetcher = MockQuickAnswersConfigFetcher()
         let subject = createSubject(liteLLMCreator: mockLLMCreator)
 
         #expect(throws: ResultsServiceError.unableToCreateService) {
-            try subject.make(prefs: prefs, config: config)
+            try subject.make(prefs: prefs, configFetcher: configFetcher, conversation: conversation)
         }
         #expect(mockLLMCreator.createAppAttestLiteLLMCallCount == 1, "Should attempt to create LLM client")
+    }
+
+    @Test(arguments: [
+        (QuickAnswersModel.exa, MLPAServiceType.quickAnswersExa),
+        (QuickAnswersModel.liner, MLPAServiceType.quickAnswersLiner)
+    ])
+    func test_make_usesTheServiceTypeOfTheConfiguredModel(
+        model: QuickAnswersModel,
+        expectedServiceType: MLPAServiceType
+    ) throws {
+        let mockLLMCreator = MockLLMClientCreator()
+        mockLLMCreator.clientToReturn = MockLiteLLMClient()
+        let configFetcher = MockQuickAnswersConfigFetcher()
+        configFetcher.feature = QuickAnswersFeature(
+            model: model,
+            isOptInRedesignEnabled: false,
+            isFollowUpEnabled: false,
+            isReturnToAnswerEnabled: false
+        )
+        let subject = createSubject(liteLLMCreator: mockLLMCreator)
+
+        _ = try subject.make(prefs: MockProfilePrefs(), configFetcher: configFetcher, conversation: conversation)
+
+        #expect(mockLLMCreator.lastServiceType == expectedServiceType)
     }
 
     // MARK: - Helper

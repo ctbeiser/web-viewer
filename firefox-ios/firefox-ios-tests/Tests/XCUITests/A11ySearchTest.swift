@@ -46,8 +46,6 @@ class A11ySearchTest: BaseTestCase {
     }
 
     func testA11ySearchSuggestions() throws {
-            guard #available(iOS 17.0, *) else { return }
-
             // Tap on URL Bar and type "g"
             navigator.nowAt(NewTabScreen)
             typeTextAndValidateSearchSuggestions(text: "g", isSwitchOn: true)
@@ -56,7 +54,7 @@ class A11ySearchTest: BaseTestCase {
             app.tables.buttons[StandardImageIdentifiers.Large.appendUpLeft].firstMatch.tap()
 
             // The search suggestion fills the URL bar but does not conduct the search
-            waitForValueContains(urlBarAddress, value: "g")
+            mozWaitForValueContains(urlBarAddress, value: "g")
 
             // Check accessibility
             // swiftlint:disable empty_count

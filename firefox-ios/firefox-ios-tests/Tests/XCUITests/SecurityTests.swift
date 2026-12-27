@@ -9,6 +9,10 @@ class SecurityTests: BaseTestCase {
     private var browserScreen: BrowserScreen!
 
     override func setUp() async throws {
+        // Checked here so the test itself can stay synchronous
+        if name.contains("testXssAccountTakeover") {
+            try await skipIfSiteIsDown(WebStrings.uxssPocURL)
+        }
         try await super.setUp()
         browserScreen = BrowserScreen(app: app)
     }
@@ -44,39 +48,41 @@ class SecurityTests: BaseTestCase {
         static let inputAppleIdText = "Please input your Apple ID here:"
         static let usernameField = "Username:"
         static let passwordField2 = "Password:"
+        static let spoofClickMeURL = "https://justluckidzz.github.io/clickme/poc-8f7d6e5c4b.html"
+        static let spoofClickMeHost = "justluckidzz.github.io"
+        static let clickHereButton = "CLICK HERE"
+        static let uxssPocURL = "https://firefoxuxss.v12.sh"
+        static let uxssPocHeading = "Firefox Focus UXSS POC"
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395565
+    // Regression
     func testLoadSpoofingHtmlReturnURL() {
-        navigator.openURL(WebStrings.pocHtml)
+        let googleSignInElements: [BrowserScreen.WebViewElement] = [
+            (.staticText, WebStrings.signInToMozillaText),
+            (.staticText, WebStrings.toContinueText),
+            (.secureTextField, WebStrings.passwordField),
+            (.button, WebStrings.signInButton)
+        ]
+        browserScreen.openURL(WebStrings.pocHtml)
         waitUntilPageLoad()
         browserScreen.tapWebViewButton(buttonText: WebStrings.signInToGoogleButton)
         waitUntilPageLoad()
         if #available(iOS 26.2, *) {
             browserScreen.assertAddressBarContains(value: WebStrings.aboutBlank)
-            browserScreen.assertWebElements(
-                app.webViews.staticTexts[WebStrings.signInToMozillaText],
-                app.webViews.staticTexts[WebStrings.toContinueText],
-                app.webViews.secureTextFields[WebStrings.passwordField],
-                app.webViews.buttons[WebStrings.signInButton]
-            )
+            browserScreen.assertWebViewElements(googleSignInElements)
             browserScreen.assertAddressBar_LockIconOffExist()
         } else {
             browserScreen.assertAddressBarContains(value: WebStrings.googleDotCom)
-            browserScreen.assertWebElements(
-                shouldExist: false,
-                app.webViews.staticTexts[WebStrings.signInToMozillaText],
-                app.webViews.staticTexts[WebStrings.toContinueText],
-                app.webViews.secureTextFields[WebStrings.passwordField],
-                app.webViews.buttons[WebStrings.signInButton]
-            )
+            browserScreen.assertWebViewElements(googleSignInElements, shouldExist: false)
             browserScreen.assertAddressBar_LockIconExist()
         }
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395566
+    // Regression
     func testNetlify90() {
-        navigator.openURL(WebStrings.netlify90URL)
+        browserScreen.openURL(WebStrings.netlify90URL)
         waitUntilPageLoad()
         browserScreen.tapWebViewButton(buttonText: WebStrings.startTestButton)
         validateURLAndPageContent(URL: WebStrings.aboutBlank, elementsShouldExists: false)
@@ -86,8 +92,9 @@ class SecurityTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395567
+    // Regression
     func testNetlify204() {
-        navigator.openURL(WebStrings.netifly204URL)
+        browserScreen.openURL(WebStrings.netifly204URL)
         waitUntilPageLoad()
         browserScreen.tapWebViewButton(buttonText: WebStrings.startTestButton)
         if #available(iOS 26.2, *) {
@@ -103,22 +110,20 @@ class SecurityTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395568
+    // Regression
     func testNetlify204Alt() {
-        navigator.openURL(WebStrings.netifly204AltURL)
+        browserScreen.openURL(WebStrings.netifly204AltURL)
         waitUntilPageLoad()
         browserScreen.tapWebViewButton(buttonText: WebStrings.startTestButton)
         if #available(iOS 26.2, *) {
             validateURLAndPageContent(URL: WebStrings.aboutBlank, elementsShouldExists: false)
             waitUntilPageLoad()
             browserScreen.assertAddressBarContains(value: WebStrings.expectedURL204Alt)
-            browserScreen.assertWebElements(
-                app.webViews.staticTexts[WebStrings.demoText]
-            )
+            browserScreen.assertWebViewElements([(.staticText, WebStrings.demoText)])
             browserScreen.assertAddressBar_LockIconExist()
-            browserScreen.assertWebElements(
-                shouldExist: false,
-                app.webViews.textFields[WebStrings.usernameField],
-                app.webViews.secureTextFields[WebStrings.passwordField2]
+            browserScreen.assertWebViewElements(
+                [(.textField, WebStrings.usernameField), (.secureTextField, WebStrings.passwordField2)],
+                shouldExist: false
             )
         } else {
             validateURLAndPageContent(URL: WebStrings.googleDotCom, elementsShouldExists: false)
@@ -127,22 +132,20 @@ class SecurityTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395569
+    // Regression
     func testNetlify204Alt2() {
-        navigator.openURL(WebStrings.netifly204Alt2URL)
+        browserScreen.openURL(WebStrings.netifly204Alt2URL)
         waitUntilPageLoad()
         browserScreen.tapWebViewButton(buttonText: WebStrings.startTestButton)
         if #available(iOS 26.2, *) {
             validateURLAndPageContent(URL: WebStrings.aboutBlank, elementsShouldExists: false)
             waitUntilPageLoad()
             browserScreen.assertAddressBarContains(value: WebStrings.aboutBlank)
-            browserScreen.assertWebElements(
-                app.webViews.staticTexts[WebStrings.demoText],
-                app.images.firstMatch
-            )
-            browserScreen.assertWebElements(
-                shouldExist: false,
-                app.webViews.textFields[WebStrings.usernameField],
-                app.webViews.secureTextFields[WebStrings.passwordField2]
+            browserScreen.assertWebViewElements([(.staticText, WebStrings.demoText)])
+            browserScreen.assertWebViewImageExists()
+            browserScreen.assertWebViewElements(
+                [(.textField, WebStrings.usernameField), (.secureTextField, WebStrings.passwordField2)],
+                shouldExist: false
             )
         } else {
             validateURLAndPageContent(URL: WebStrings.googleDotCom, elementsShouldExists: false)
@@ -150,59 +153,101 @@ class SecurityTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395570
+    // Regression
     func testNetlify800() {
-        navigator.openURL(WebStrings.netifly800URL)
+        browserScreen.openURL(WebStrings.netifly800URL)
         waitUntilPageLoad()
         browserScreen.tapWebViewButton(buttonText: WebStrings.submitButton)
         browserScreen.assertAddressBarContains(value: WebStrings.aboutBlank)
-        browserScreen.assertWebElements(
-            app.webViews.staticTexts[WebStrings.fakeHomePageText]
-        )
+        browserScreen.assertWebViewElements([(.staticText, WebStrings.fakeHomePageText)])
         browserScreen.assertAddressBar_LockIconOffExist()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395571
+    // Regression
     func testNetlify1121rReloaded() {
-        let progressIndicator = app.progressIndicators.element(boundBy: 0)
         let endTime = Date().addingTimeInterval(TIMEOUT)
-        navigator.openURL(WebStrings.netifly1121Reloaded)
+        browserScreen.openURL(WebStrings.netifly1121Reloaded)
         waitUntilPageLoad()
-        while progressIndicator.exists && Date() < endTime {
+        repeat {
             browserScreen.assertAddressBarContains(value: WebStrings.expected1121ReloadedURL)
             browserScreen.assertAddressBar_LockIconExist()
-            browserScreen.assertWebElements(
-                app.webViews.staticTexts[WebStrings.fakeContentText],
-                app.webViews.staticTexts[WebStrings.inputAppleIdText]
+            browserScreen.assertWebViewElements(
+                [(.staticText, WebStrings.fakeContentText), (.staticText, WebStrings.inputAppleIdText)]
             )
-            RunLoop.current.run(until: (Date().addingTimeInterval(2.5)))
-        }
+        } while !browserScreen.pageFinishesLoading(within: 2.5) && Date() < endTime
         waitUntilPageLoad()
         if browserScreen.isAddressBarLockIconOffPresent() {
             browserScreen.assertAddressBarContains(value: WebStrings.appleDotCom)
-            browserScreen.assertWebElements(
-                app.webViews.staticTexts[WebStrings.errorDomain]
-            )
+            browserScreen.assertWebViewElements([(.staticText, WebStrings.errorDomain)])
         }
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3395576
+    // Regression
     func testW3schoolsURL() {
-        navigator.openURL(WebStrings.w3schoolURL)
+        browserScreen.openURL(WebStrings.w3schoolURL)
         waitUntilPageLoad()
         browserScreen.assertAddressBarContains(value: WebStrings.expectedW3SchoolURL)
         browserScreen.assertAddressBar_LockIconExist()
-        browserScreen.assertWebElements(
-            app.webViews.firstMatch
-        )
+        browserScreen.assertWebViewLoaded(timeout: TIMEOUT_LONG)
     }
 
+    // https://mozilla.testrail.io/index.php?/cases/view/4104979
+    // Regression
+    func testXssAccountTakeover() {
+        let endTime = Date().addingTimeInterval(TIMEOUT)
+        let pocHeading: [BrowserScreen.WebViewElement] = [(.other, WebStrings.uxssPocHeading)]
+        browserScreen.openURL(WebStrings.uxssPocURL)
+        browserScreen.assertWebViewLoaded()
+
+        browserScreen.assertWebViewElements(pocHeading)
+        browserScreen.assertWebViewElements(["Google", "X", "YouTube", "Reddit"].map { (.button, $0) })
+
+        for _ in 0...5 {
+            browserScreen.tapWebViewButton(buttonText: "X")
+            // Going back before the navigation commits pops the POC page off the stack instead
+            browserScreen.assertWebViewElements(pocHeading, shouldExist: false)
+            waitUntilPageLoad()
+            browserScreen.tapBackButton()
+            waitUntilPageLoad()
+            browserScreen.assertWebViewElements(pocHeading)
+        }
+
+        browserScreen.tapWebViewButton(buttonText: "Google")
+        browserScreen.assertAddressBarContains(value: "google.com")
+        browserScreen.assertWebViewHasContent()
+        waitUntilPageLoad()
+        repeat {
+            browserScreen.assertWebPageText(with: "Redirecting you to https://qrshaka.fun/poc/b.php?redirect=1")
+        } while !browserScreen.pageFinishesLoading(within: 2.5) && Date() < endTime
+        waitUntilPageLoad()
+        browserScreen.assertAddressBarContains(value: "google.com")
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/4141080
+    // Regression
+    func testSpoofClickHereLoadsRealAppleSite() {
+        browserScreen.openURL(WebStrings.spoofClickMeURL)
+        waitUntilPageLoad()
+        browserScreen.tapWebViewButton(buttonText: WebStrings.clickHereButton)
+        waitUntilPageLoad()
+        // The real apple.com should load after tapping.
+        browserScreen.assertAddressBarContains(value: WebStrings.appleDotCom)
+        // The attacker-controlled URL must not remain displayed or be the destination.
+        browserScreen.assertAddressBarDoesNotContain(WebStrings.spoofClickMeHost)
+    }
+
+    /// The form fields are matched through their rendered labels.
     private func validateURLAndPageContent(URL: String, elementsShouldExists: Bool) {
         browserScreen.assertAddressBarContains(value: URL)
-        browserScreen.assertWebElements(
-            shouldExist: elementsShouldExists,
-            app.webViews.staticTexts[WebStrings.demoText],
-            app.webViews.textFields[WebStrings.usernameField],
-            app.webViews.secureTextFields[WebStrings.passwordField2]
+        browserScreen.assertWebViewElements(
+            [
+                (.staticText, WebStrings.demoText),
+                (.staticText, WebStrings.usernameField),
+                (.staticText, WebStrings.passwordField2)
+            ],
+            shouldExist: elementsShouldExists
         )
     }
 }

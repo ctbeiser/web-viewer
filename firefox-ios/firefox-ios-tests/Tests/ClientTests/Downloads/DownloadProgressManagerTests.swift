@@ -8,7 +8,7 @@ import XCTest
 import Common
 
 @MainActor
-class DownloadProgressManagerTests: XCTestCase {
+final class DownloadProgressManagerTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         DependencyHelperMock().bootstrapDependencies()
@@ -54,7 +54,6 @@ class DownloadProgressManagerTests: XCTestCase {
         XCTAssertEqual(mockDelegate.totalBytesExpectedParameter, 40)
     }
 
-    @available(iOS 17, *)
     func testMemoryLeaks() {
         let download = MockDownload()
         let downloadProgressManager = createSubject(downloads: [download])
@@ -78,6 +77,27 @@ class DownloadProgressManagerTests: XCTestCase {
             }
 
             wait(for: [expectation], timeout: 1.0)
+    }
+
+    func testDownloadToastZeroExpectedBytesKeepsPercentFinite() async {
+        // An empty blob download reports a size of 0. The toast used to divide 0 by 0 and feed NaN
+        // into its progress constraint, which raises NSInternalInconsistencyException.
+        let download = MockDownload(totalBytesExpected: 0)
+        let downloadProgressManager = createSubject(downloads: [download])
+        let downloadToast = DownloadToast(
+            downloadProgressManager: downloadProgressManager,
+            theme: LightTheme(),
+            completion: { _ in })
+        downloadProgressManager.addDelegate(delegate: downloadToast)
+
+        downloadToast.updatePercent()
+        // updatePercent hops to the main queue, so let that block run before asserting
+        let mainQueueDrained = expectation(description: "updatePercent main-queue hop.")
+        DispatchQueue.main.async { mainQueueDrained.fulfill() }
+        await fulfillment(of: [mainQueueDrained], timeout: 1)
+
+        XCTAssertEqual(downloadToast.percent, 0)
+        XCTAssertEqual(downloadToast.progressWidthConstraint?.constant, 0)
     }
 
     func createSubject(downloads: [Download]) -> DownloadProgressManager {

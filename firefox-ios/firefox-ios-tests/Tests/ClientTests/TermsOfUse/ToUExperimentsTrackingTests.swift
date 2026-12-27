@@ -21,7 +21,7 @@ final class ToUExperimentsTrackingTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         DependencyHelperMock().bootstrapDependencies()
-        profile = MockProfile()
+        profile = makeProfile()
         tracking = ToUExperimentsTracking(prefs: profile.prefs)
     }
 
@@ -42,7 +42,8 @@ final class ToUExperimentsTrackingTests: XCTestCase {
             slug: slug,
             userFacingName: name,
             userFacingDescription: "Test",
-            branchSlug: branch
+            branchSlug: branch,
+            isRollout: false
         )
     }
 

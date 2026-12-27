@@ -17,7 +17,7 @@ final class SearchViewModelTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        profile = MockProfile(firefoxSuggest: MockRustFirefoxSuggest())
+        profile = makeProfile(firefoxSuggest: MockRustFirefoxSuggest())
         DependencyHelperMock().bootstrapDependencies(injectedProfile: profile)
 
         let mockSearchEngineProvider = MockSearchEngineProvider()
@@ -92,7 +92,7 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     func testFirefoxSuggestionReturnsNoSuggestions() async throws {
-        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _, _ in
+        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _ in
             FirefoxSuggestFeature(availableSuggestionsTypes:
                                     [.amp: false, .ampMobile: false, .wikipedia: false])
        })
@@ -112,7 +112,7 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     func testFirefoxSuggestionReturnsNoSuggestionsWhenSuggestionSettingsFalse() async throws {
-        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _, _ in
+        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _ in
             FirefoxSuggestFeature(availableSuggestionsTypes:
                                     [.amp: false, .ampMobile: true, .wikipedia: true])
        })
@@ -128,7 +128,7 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     func testFirefoxSuggestionReturnsSponsoredAndNonSponsored() async throws {
-        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _, _ in
+        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _ in
             FirefoxSuggestFeature(availableSuggestionsTypes:
                                     [.amp: false, .ampMobile: true, .wikipedia: true])
        })
@@ -170,8 +170,8 @@ final class SearchViewModelTests: XCTestCase {
         )
         let subject = createSubject()
         subject.remoteClientTabs = [ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab1),
-                                                 ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab2),
-                                                 ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab3)]
+                                    ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab2),
+                                    ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab3)]
         subject.searchRemoteTabs(for: "Mozilla")
         XCTAssertEqual(subject.filteredRemoteClientTabs.count, 2)
     }
@@ -205,8 +205,8 @@ final class SearchViewModelTests: XCTestCase {
         )
         let subject = createSubject()
         subject.remoteClientTabs = [ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab1),
-                                                 ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab2),
-                                                 ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab3)]
+                                    ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab2),
+                                    ClientTabsSearchWrapper(client: remoteClient, tab: remoteTab3)]
         subject.searchRemoteTabs(for: "Mozilla")
         XCTAssertEqual(subject.filteredRemoteClientTabs.count, 3)
     }
@@ -267,7 +267,7 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     func testLoad_forFirefoxSuggestions_doesNotTriggerReloadForSameSuggestions() async throws {
-        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _, _ in
+        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _ in
             FirefoxSuggestFeature(availableSuggestionsTypes:
                                     [.amp: false, .ampMobile: true, .wikipedia: true])
        })
@@ -320,7 +320,7 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     func testFirefoxSuggestionReturnsSponsored() async {
-        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _, _ in
+        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _ in
             FirefoxSuggestFeature(availableSuggestionsTypes:
                                     [.amp: false, .ampMobile: true, .wikipedia: true])
        })
@@ -335,7 +335,7 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     func testFirefoxSuggestionReturnsNonSponsored() async {
-        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _, _ in
+        FxNimbus.shared.features.firefoxSuggestFeature.with(initializer: { _ in
             FirefoxSuggestFeature(availableSuggestionsTypes:
                                     [.amp: false, .ampMobile: true, .wikipedia: true])
        })
@@ -552,6 +552,9 @@ final class SearchViewModelTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> SearchViewModel {
+        let searchTelemetry = SearchTelemetry(tabManager: MockTabManager(),
+                                              gleanWrapper: MockGleanWrapper(),
+                                              searchEnginesManager: MockSearchEnginesManager())
         let subject = SearchViewModel(
             isPrivate: isPrivate,
             isBottomSearchBar: isBottomSearchBar,
@@ -559,14 +562,15 @@ final class SearchViewModelTests: XCTestCase {
             model: searchEnginesManager,
             tabManager: MockTabManager(),
             trendingSearchClient: mockTrendingClient,
-            recentSearchProvider: mockRecentSearchProvider
+            recentSearchProvider: mockRecentSearchProvider,
+            searchTelemetry: searchTelemetry
         )
         subject.delegate = mockDelegate
         return subject
     }
 
     private func setupNimbusTrendingSearchesTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.trendingSearchesFeature.with { _, _ in
+        FxNimbus.shared.features.trendingSearchesFeature.with { _ in
             return TrendingSearchesFeature(
                 enabled: isEnabled
             )
@@ -574,7 +578,7 @@ final class SearchViewModelTests: XCTestCase {
     }
 
     private func setupNimbusRecentSearchesTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.recentSearchesFeature.with { _, _ in
+        FxNimbus.shared.features.recentSearchesFeature.with { _ in
             return RecentSearchesFeature(
                 enabled: isEnabled
             )

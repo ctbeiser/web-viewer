@@ -7,19 +7,11 @@ import XCTest
 
 extension XCUIApplication {
     var settingsButton: XCUIElement {
-        if #available(iOS 14, *) {
-            return self.collectionViews.cells.buttons["Settings"]
-        } else {
-            return self.tables.cells["Settings"]
-        }
+        return self.collectionViews.cells.buttons["Settings"]
     }
 
     var findInPageButton: XCUIElement {
-        if #available(iOS 14, *) {
-            return self.collectionViews.cells.buttons["Find in Page"]
-        } else {
-            return self.tables.cells["Find in Page"]
-        }
+        return self.collectionViews.cells.buttons["Find in Page"]
     }
 
     var eraseButton: XCUIElement {
@@ -36,10 +28,6 @@ extension XCUIApplication {
 
     var settingsViewControllerDoneButton: XCUIElement {
         return self.buttons["SettingsViewController.doneButton"]
-    }
-
-    var settingsBackButton: XCUIElement {
-        return self.navigationBars.buttons["Settings"]
     }
 
     var settingsDoneButton: XCUIElement {

@@ -10,7 +10,7 @@ import Glean
 final class PrivacyPreferencesViewController: UIViewController,
                                               Themeable,
                                               Notifiable {
-    struct UX {
+    enum UX {
         static let headerViewTopMargin: CGFloat = 24
         static let horizontalMargin: CGFloat = 10
         static let contentHorizontalMargin: CGFloat = 24
@@ -19,6 +19,7 @@ final class PrivacyPreferencesViewController: UIViewController,
 
     // MARK: - Properties
     private var profile: Profile
+    private let installationTelemetryService: InstallationTelemetryService
     var windowUUID: WindowUUID
     var themeManager: ThemeManager
     var themeListenerCancellable: Any?
@@ -64,9 +65,11 @@ final class PrivacyPreferencesViewController: UIViewController,
         profile: Profile,
         windowUUID: WindowUUID,
         themeManager: ThemeManager = AppContainer.shared.resolve(),
-        notificationCenter: NotificationProtocol = NotificationCenter.default
+        notificationCenter: NotificationProtocol = NotificationCenter.default,
+        installationTelemetryService: InstallationTelemetryService = AppContainer.shared.resolve()
     ) {
         self.profile = profile
+        self.installationTelemetryService = installationTelemetryService
         self.windowUUID = windowUUID
         self.themeManager = themeManager
         self.notificationCenter = notificationCenter
@@ -187,6 +190,7 @@ final class PrivacyPreferencesViewController: UIViewController,
 
         technicalDataSwitch.switchCallback = { [weak self] value in
             self?.profile.prefs.setBool(value, forKey: AppConstants.prefSendUsageData)
+            self?.installationTelemetryService.update()
             self?.profile.prefs.setBool(value, forKey: AppConstants.prefStudiesToggle)
             if !value {
                 GleanMetrics.Pings.shared.onboardingOptOut.submit()
@@ -279,8 +283,8 @@ final class PrivacyPreferencesViewController: UIViewController,
     func applyTheme() {
         let theme = themeManager.getCurrentTheme(for: windowUUID)
 
-        // Only set background color if glass effect is not active
-        if #available(iOS 26.0, *), glassEffectView != nil {
+        if #available(iOS 26.0, *) {
+        // The bottom sheet presentation already contains the glass effect
             view.backgroundColor = .clear
         } else {
             view.backgroundColor = theme.colors.layer3
@@ -303,15 +307,14 @@ final class PrivacyPreferencesViewController: UIViewController,
         // Only add glass effect if it doesn't already exist
         guard glassEffectView == nil else { return }
 
+        // UISheetPresentationController already applies glass effect
+        guard sheetPresentationController == nil else { return }
+
         let effectView = UIVisualEffectView()
 
-        #if canImport(FoundationModels)
         let glassEffect = UIGlassEffect()
         glassEffect.isInteractive = true
         effectView.effect = glassEffect
-        #else
-        effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
-        #endif
 
         effectView.clipsToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false

@@ -12,27 +12,19 @@ import SiteImageView
 
 class TopSitesHelperTests: XCTestCase {
     private let faviconResource: SiteResource = .remoteURL(url: URL(string: "https://mozilla.org/favicon.ico")!)
+    private static let defaultSuggestedSitesCount = 4
     private var profile: MockProfile!
-
-    private func deleteDatabases() {
-        do {
-            try profile.files.remove("TopSitesHelperTests.db")
-        } catch {}
-    }
-
-    override func tearDown() async throws {
-        self.deleteDatabases()
-        DependencyHelperMock().reset()
-        self.profile = nil
-        try await super.tearDown()
-    }
 
     override func setUp() async throws {
         try await super.setUp()
-        self.profile = MockProfile(databasePrefix: "TopSitesHelperTests")
+        profile = makeProfile()
         await DependencyHelperMock().bootstrapDependencies(injectedProfile: profile)
-        // Just in case tearDown didn't run or succeed last time!
-        self.deleteDatabases()
+    }
+
+    override func tearDown() async throws {
+        DependencyHelperMock().reset()
+        profile = nil
+        try await super.tearDown()
     }
 
     func createSubject(
@@ -53,10 +45,9 @@ class TopSitesHelperTests: XCTestCase {
         let places = profile.places
         addFrecencySitesToPlaces(frecencySitesToAdd, places: places)
 
-        let subject = TopSitesProviderImplementation(placesFetcher: places,
-                                                     pinnedSiteFetcher: pinnedSiteFetcher,
-                                                     prefs: profile.prefs)
-        return subject
+        return TopSitesProviderImplementation(placesFetcher: places,
+                                              pinnedSiteFetcher: pinnedSiteFetcher,
+                                              prefs: profile.prefs)
     }
 
     @MainActor
@@ -69,7 +60,7 @@ class TopSitesHelperTests: XCTestCase {
                 XCTFail("Has no sites")
                 return
             }
-            XCTAssertEqual(sites.count, 5, "Contains 5 default sites")
+            XCTAssertEqual(sites.count, Self.defaultSuggestedSitesCount, "Contains default sites")
             expectation.fulfill()
         }
 
@@ -86,7 +77,11 @@ class TopSitesHelperTests: XCTestCase {
                 XCTFail("Has no sites")
                 return
             }
-            XCTAssertEqual(sites.count, 7, "Contains 5 default sites and two pinned sites")
+            XCTAssertEqual(
+                sites.count,
+                Self.defaultSuggestedSitesCount + 2,
+                "Contains default sites and two pinned sites"
+            )
             expectation.fulfill()
         }
 
@@ -106,7 +101,11 @@ class TopSitesHelperTests: XCTestCase {
                 XCTFail("Has no sites")
                 return
             }
-            XCTAssertEqual(sites.count, 7, "Contains 5 default sites and 2 frecency sites")
+            XCTAssertEqual(
+                sites.count,
+                Self.defaultSuggestedSitesCount + 2,
+                "Contains default sites and 2 frecency sites"
+            )
             expectation.fulfill()
         }
 
@@ -127,7 +126,11 @@ class TopSitesHelperTests: XCTestCase {
                 XCTFail("Has no sites")
                 return
             }
-            XCTAssertEqual(sites.count, 7, "Contains 5 default sites and 2 frecency sites, no sponsored urls")
+            XCTAssertEqual(
+                sites.count,
+                Self.defaultSuggestedSitesCount + 2,
+                "Contains default sites and 2 frecency sites, no sponsored urls"
+            )
             expectation.fulfill()
         }
 
@@ -146,7 +149,11 @@ class TopSitesHelperTests: XCTestCase {
                 XCTFail("Has no sites")
                 return
             }
-            XCTAssertEqual(sites.count, 7, "Contains 5 default sites and 2 frecency sites, no frecency duplicates")
+            XCTAssertEqual(
+                sites.count,
+                Self.defaultSuggestedSitesCount + 2,
+                "Contains default sites and 2 frecency sites, no frecency duplicates"
+            )
             expectation.fulfill()
         }
 
@@ -164,7 +171,11 @@ class TopSitesHelperTests: XCTestCase {
                 XCTFail("Has no sites")
                 return
             }
-            XCTAssertEqual(sites.count, 5, "Contains only 5 default sites, no duplicates of defaults sites")
+            XCTAssertEqual(
+                sites.count,
+                Self.defaultSuggestedSitesCount,
+                "Contains only default sites, no duplicates of defaults sites"
+            )
             expectation.fulfill()
         }
 
@@ -186,8 +197,11 @@ class TopSitesHelperTests: XCTestCase {
                 XCTFail("Has no sites")
                 return
             }
-            XCTAssertEqual(sites.count, 5, "Contains only 4 default sites, and "
-                           + "one pinned site that replaced the default site")
+            XCTAssertEqual(
+                sites.count,
+                Self.defaultSuggestedSitesCount,
+                "Contains default sites, and one pinned site that replaced the default site"
+            )
             expectation.fulfill()
         }
 
