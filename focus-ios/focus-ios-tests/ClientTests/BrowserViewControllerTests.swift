@@ -14,8 +14,6 @@ import AppShortcuts
 #endif
 
 class BrowserViewControllerTests: XCTestCase {
-    private let mockUserDefaults = MockUserDefaults()
-
     private lazy var onboardingEventsHandler = OnboardingEventsHandlerV1(
         getShownTips: {
             return []
@@ -25,7 +23,7 @@ class BrowserViewControllerTests: XCTestCase {
 
     private lazy var themeManager = ThemeManager()
 
-    func testRequestReviewThreshold() {
+    func testReviewRequestsStayDisabledAfterRepeatedLaunches() {
         let bvc = BrowserViewController(
             shortcutManager: ShortcutsManager(),
             authenticationManager: AuthenticationManager(),
@@ -33,37 +31,25 @@ class BrowserViewControllerTests: XCTestCase {
             gleanUsageReportingMetricsService: GleanUsageReportingMetricsService(),
             themeManager: themeManager
         )
-        mockUserDefaults.clear()
-
-        // Ensure initial threshold is set
-        mockUserDefaults.set(1, forKey: UIConstants.strings.userDefaultsLaunchCountKey)
-        bvc.requestReviewIfNecessary()
-        XCTAssert(mockUserDefaults.integer(forKey: UIConstants.strings.userDefaultsLaunchThresholdKey) == 14)
-        XCTAssert(mockUserDefaults.object(forKey: UIConstants.strings.userDefaultsLastReviewRequestDate) == nil)
-
-        // Trigger first actual review request
-        mockUserDefaults.set(15, forKey: UIConstants.strings.userDefaultsLaunchCountKey)
-        bvc.requestReviewIfNecessary()
-
-        // Check second threshold and date are set
-        XCTAssert(mockUserDefaults.integer(forKey: UIConstants.strings.userDefaultsLaunchThresholdKey) == 64)
-        guard let prevDate = mockUserDefaults.object(forKey: UIConstants.strings.userDefaultsLastReviewRequestDate) as? Date else {
-            XCTFail("userDefaultsLastReviewRequestDate not date")
-            return
+        let defaults = UserDefaults.standard
+        let launches = UIConstants.strings.userDefaultsLaunchCountKey
+        let threshold = UIConstants.strings.userDefaultsLaunchThresholdKey
+        let lastReview = UIConstants.strings.userDefaultsLastReviewRequestDate
+        let originalValues = [launches, threshold, lastReview].map { ($0, defaults.object(forKey: $0)) }
+        defer {
+            for (key, value) in originalValues {
+                defaults.set(value, forKey: key)
+            }
         }
 
-        let daysSinceLastRequest = Calendar.current.dateComponents([.day], from: prevDate, to: Date()).day ?? -1
-        XCTAssert(daysSinceLastRequest == 0)
-
-        // Trigger second review request with prevDate < 90 days (i.e. launch threshold should remain the same due to early return)
-        mockUserDefaults.set(65, forKey: UIConstants.strings.userDefaultsLaunchCountKey)
-        bvc.requestReviewIfNecessary()
-        XCTAssert(mockUserDefaults.integer(forKey: UIConstants.strings.userDefaultsLaunchThresholdKey) == 64)
-
-        // Trigger actual second review
-        mockUserDefaults.set(nil, forKey: UIConstants.strings.userDefaultsLastReviewRequestDate)
-        bvc.requestReviewIfNecessary()
-        XCTAssert(mockUserDefaults.integer(forKey: UIConstants.strings.userDefaultsLaunchThresholdKey) == 114)
+        defaults.removeObject(forKey: threshold)
+        defaults.removeObject(forKey: lastReview)
+        for count in [1, 15, 65] {
+            defaults.set(count, forKey: launches)
+            bvc.requestReviewIfNecessary()
+            XCTAssertNil(defaults.object(forKey: threshold))
+            XCTAssertNil(defaults.object(forKey: lastReview))
+        }
     }
 
     func testArchiveIsSubmissionURL_buildsExpectedURL() throws {
@@ -197,7 +183,33 @@ class BrowserViewControllerTests: XCTestCase {
     }
 
     func testLegacyWebViewUsesPersistentWebsiteDataStore() {
-        let controller = LegacyWebViewController(
+        XCTAssertTrue(makeWebViewController().browserView.configuration.websiteDataStore.isPersistent)
+    }
+
+    func testAttachmentPolicyKeepsPDFsInline() throws {
+        let controller = makeWebViewController()
+        let url = try XCTUnwrap(URL(string: "https://example.com/download"))
+
+        func policy(_ mimeType: String, _ disposition: String) throws -> WKNavigationResponsePolicy? {
+            let response = try XCTUnwrap(HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": mimeType, "Content-Disposition": disposition]
+            ))
+            var decision: WKNavigationResponsePolicy?
+            controller.decidePolicy(for: response) { decision = $0 }
+            return decision
+        }
+
+        XCTAssertEqual(try policy("application/octet-stream", "attachment; filename=report.pdf"), .allow)
+        XCTAssertEqual(try policy("text/plain", "attachment; filename=report.txt"), .download)
+        XCTAssertEqual(try policy("text/plain", "inline; filename=report.txt"), .allow)
+        XCTAssertEqual(try policy("text/plain", "attachment-extra"), .allow)
+    }
+
+    private func makeWebViewController() -> LegacyWebViewController {
+        LegacyWebViewController(
             trackingProtectionManager: TrackingProtectionManager(isTrackingEnabled: { false }),
             webMenuAction: WebMenuAction(
                 openInDefaultBrowser: { _ in },
@@ -206,8 +218,6 @@ class BrowserViewControllerTests: XCTestCase {
                 openLink: { _ in }
             )
         )
-
-        XCTAssertTrue(controller.browserView.configuration.websiteDataStore.isPersistent)
     }
 }
 
@@ -217,15 +227,6 @@ private final class MockLegacyWebController: LegacyWebController {
     var canGoForward = false
 
     func load(_ request: URLRequest) { }
-}
-
-private class MockUserDefaults: UserDefaults {
-    func clear() {
-        removeObject(forKey: BrowserViewController.userDefaultsTrackersBlockedKey)
-        removeObject(forKey: UIConstants.strings.userDefaultsLastReviewRequestDate)
-        removeObject(forKey: UIConstants.strings.userDefaultsLaunchCountKey)
-        removeObject(forKey: UIConstants.strings.userDefaultsLaunchThresholdKey)
-    }
 }
 
 private extension Data {

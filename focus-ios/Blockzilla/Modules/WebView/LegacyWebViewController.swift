@@ -625,8 +625,10 @@ extension LegacyWebViewController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        let response = navigationResponse.response
+        decidePolicy(for: navigationResponse.response, decisionHandler: decisionHandler)
+    }
 
+    func decidePolicy(for response: URLResponse, decisionHandler: (WKNavigationResponsePolicy) -> Void) {
         if canDisplayInline(response: response) {
             decisionHandler(.allow)
             return
