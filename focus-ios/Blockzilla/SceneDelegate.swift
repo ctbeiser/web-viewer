@@ -36,21 +36,13 @@ enum AppPhase {
     case didEnterBackground
 }
 
-/// Owns everything scoped to Focus's single window. Process-wide setup stays in `AppDelegate`.
-final class SceneDelegate: UIResponder, UIWindowSceneDelegate, ModalDelegate {
-    var window: UIWindow?
-
-    @Published private var appPhase: AppPhase = .notRunning
-
-    private let authenticationManager = AuthenticationManager()
+@MainActor
+final class BrowserSession {
+    private var didStart = false
+    let authenticationManager = AuthenticationManager()
     private let themeManager = ThemeManager()
     private let gleanUsageReportingMetricsService = GleanUsageReportingMetricsService()
     private let shortcutManager = ShortcutsManager()
-    private var cancellables = Set<AnyCancellable>()
-    private var authenticationTask: Task<Void, Never>?
-    private var queuedUrl: URL?
-    private var queuedString: String?
-    private var isWidgetURL = false
 
     private lazy var onboardingEventsHandler: OnboardingEventsHandling = {
         let shouldShowNewOnboarding: () -> Bool = {
@@ -60,13 +52,60 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate, ModalDelegate {
         return OnboardingFactory.makeOnboardingEventsHandler(shouldShowNewOnboarding)
     }()
 
-    private lazy var browserViewController = BrowserViewController(
+    private(set) lazy var browserViewController = BrowserViewController(
         shortcutManager: shortcutManager,
         authenticationManager: authenticationManager,
         onboardingEventsHandler: onboardingEventsHandler,
         gleanUsageReportingMetricsService: gleanUsageReportingMetricsService,
         themeManager: themeManager
     )
+
+    func attach(to window: UIWindow, modalDelegate: ModalDelegate) {
+        browserViewController.modalDelegate = modalDelegate
+        window.rootViewController = browserViewController
+        window.overrideUserInterfaceStyle = themeManager.selectedTheme
+    }
+
+    func startIfNeeded() {
+        guard !didStart else { return }
+        didStart = true
+        recordStartupTelemetry()
+
+        // Under test the First Run UI only appears when the test asks for it.
+        if !AppInfo.isTesting() || AppInfo.isFirstRunUIEnabled() {
+            onboardingEventsHandler.send(.applicationDidLaunch)
+        }
+    }
+
+    // MARK: - Telemetry
+
+    /// Runs once the browser exists, because the usage-reporting service started here is the same
+    /// instance the settings screen later toggles on and off.
+    private func recordStartupTelemetry() {
+        GleanMetrics.Shortcuts.shortcutsOnHomeNumber.set(UInt64(shortcutManager.shortcutsViewModels.count))
+
+        if TelemetryManager.shared.isNewTosEnabled {
+            gleanUsageReportingMetricsService.start()
+        } else {
+            gleanUsageReportingMetricsService.lifecycleObserver.profileIdentifier.unsetUsageProfileId()
+        }
+    }
+}
+
+/// The single browser session survives UIKit disconnecting and replacing its scene.
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate, ModalDelegate {
+    var window: UIWindow?
+
+    @Published private var appPhase: AppPhase = .notRunning
+
+    private static let browserSession = BrowserSession()
+    private var browserViewController: BrowserViewController { Self.browserSession.browserViewController }
+    private var authenticationManager: AuthenticationManager { Self.browserSession.authenticationManager }
+    private var cancellables = Set<AnyCancellable>()
+    private var authenticationTask: Task<Void, Never>?
+    private var queuedUrl: URL?
+    private var queuedString: String?
+    private var isWidgetURL = false
 
     // MARK: - Scene lifecycle
 
@@ -85,18 +124,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate, ModalDelegate {
         observeAuthenticationState()
 
         let window = UIWindow(windowScene: windowScene)
-        browserViewController.modalDelegate = self
-        window.rootViewController = browserViewController
-        window.makeKeyAndVisible()
-        window.overrideUserInterfaceStyle = themeManager.selectedTheme
         self.window = window
-
-        recordStartupTelemetry()
-
-        // Under test the First Run UI only appears when the test asks for it.
-        if !AppInfo.isTesting() || AppInfo.isFirstRunUIEnabled() {
-            onboardingEventsHandler.send(.applicationDidLaunch)
-        }
+        Self.browserSession.attach(to: window, modalDelegate: self)
+        window.makeKeyAndVisible()
+        Self.browserSession.startIfNeeded()
 
         for context in connectionOptions.urlContexts {
             handle(url: context.url)
@@ -172,6 +203,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate, ModalDelegate {
     func sceneDidDisconnect(_ scene: UIScene) {
         authenticationTask?.cancel()
         cancellables.removeAll()
+        window?.rootViewController = nil
+        window = nil
     }
 
     // MARK: - Routing
@@ -301,20 +334,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate, ModalDelegate {
     private func restoreBrowserAfterAuthentication() {
         browserViewController.activateUrlBarOnHomeView()
         KeyboardType.identifyKeyboardNameTelemetry()
-    }
-
-    // MARK: - Telemetry
-
-    /// Runs once the browser exists, because the usage-reporting service started here is the same
-    /// instance the settings screen later toggles on and off.
-    private func recordStartupTelemetry() {
-        GleanMetrics.Shortcuts.shortcutsOnHomeNumber.set(UInt64(shortcutManager.shortcutsViewModels.count))
-
-        if TelemetryManager.shared.isNewTosEnabled {
-            gleanUsageReportingMetricsService.start()
-        } else {
-            gleanUsageReportingMetricsService.lifecycleObserver.profileIdentifier.unsetUsageProfileId()
-        }
     }
 
     // MARK: - ModalDelegate

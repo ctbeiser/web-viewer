@@ -23,6 +23,40 @@ class BrowserViewControllerTests: XCTestCase {
 
     private lazy var themeManager = ThemeManager()
 
+    @MainActor
+    func testReattachingBrowserSessionPreservesPageAndUpdatesModalDelegate() throws {
+        let session = BrowserSession()
+        let firstWindow = UIWindow()
+        let firstDelegate = SceneDelegate()
+        session.attach(to: firstWindow, modalDelegate: firstDelegate)
+        let browser = try XCTUnwrap(firstWindow.rootViewController as? BrowserViewController)
+        let bar = try XCTUnwrap(findSubview(ofType: URLBar.self, in: browser.view))
+        let url = try XCTUnwrap(URL(string: "https://example.com/current"))
+        browser.webControllerURLDidChange(MockLegacyWebController(), url: url)
+        firstWindow.rootViewController = nil
+
+        let nextWindow = UIWindow()
+        let nextDelegate = SceneDelegate()
+        session.attach(to: nextWindow, modalDelegate: nextDelegate)
+
+        XCTAssertTrue(nextWindow.rootViewController === browser)
+        XCTAssertTrue(browser.modalDelegate === nextDelegate)
+        XCTAssertEqual(bar.url, url)
+    }
+
+    @MainActor
+    func testCompactURLBarKeepsLeadingMargin() throws {
+        let browser = BrowserSession().browserViewController
+        let bar = try XCTUnwrap(findSubview(ofType: URLBar.self, in: browser.view))
+        bar.frame = CGRect(x: 0, y: 0, width: 390, height: 56)
+        bar.isIPadRegularDimensions = false
+        bar.ensureBrowsingMode()
+        bar.layoutIfNeeded()
+
+        let leading = bar.shieldIconAnchor.frame.minX - CGFloat(UIConstants.layout.shieldIconInset)
+        XCTAssertGreaterThanOrEqual(leading, UIConstants.layout.urlBarMargin)
+    }
+
     func testReviewRequestsStayDisabledAfterRepeatedLaunches() {
         let bvc = BrowserViewController(
             shortcutManager: ShortcutsManager(),

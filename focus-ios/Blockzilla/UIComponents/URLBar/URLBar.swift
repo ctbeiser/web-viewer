@@ -273,17 +273,10 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
     private let leftBarViewLayoutGuide = UILayoutGuide()
     private let rightBarViewLayoutGuide = UILayoutGuide()
     private var windowControlAdjustedLayoutGuide: UILayoutGuide {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad {
             return layoutGuide(for: .margins(cornerAdaptation: .horizontal))
         } else {
             return safeAreaLayoutGuide
-        }
-    }
-    private var windowControlAdjustedLayoutInset: CGFloat {
-        if #available(iOS 26.0, *) {
-            return 0
-        } else {
-            return UIConstants.layout.urlBarMargin
         }
     }
     var draggableUrlTextView: UIView { return urlTextField }
@@ -427,7 +420,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
 
             hideToolsetConstraints.append(
                 make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
-                    .offset(windowControlAdjustedLayoutInset).constraint
+                    .offset(UIConstants.layout.urlBarMargin).constraint
             )
 
             showToolsetConstraints.append(make.leading.equalTo( forwardButton.snp.trailing).offset(UIConstants.layout.urlBarToolsetOffset).constraint)
@@ -456,7 +449,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
 
         backButton.snp.makeConstraints { make in
             make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
-                .offset(windowControlAdjustedLayoutInset)
+                .offset(UIConstants.layout.urlBarMargin)
             make.centerY.equalTo(self)
             make.width.equalTo(self).multipliedBy(toolsetButtonWidthMultiplier)
         }
@@ -499,7 +492,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             if inBrowsingMode {
                 compressedBarConstraints.append(
                     make.trailing.equalTo(windowControlAdjustedLayoutGuide.snp.trailing)
-                        .inset(windowControlAdjustedLayoutInset).constraint
+                        .inset(UIConstants.layout.urlBarMargin).constraint
                 )
             } else {
                 compressedBarConstraints.append(make.trailing.equalTo(contextMenuButton.snp.leading).offset(-UIConstants.layout.contextMenuButtonMargin).constraint)
@@ -790,7 +783,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             make.height.equalTo(UIConstants.layout.urlBarButtonTargetSize)
             make.width.equalTo(UIConstants.layout.urlBarButtonTargetSize).priority(900)
             make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
-                .offset(windowControlAdjustedLayoutInset)
+                .offset(UIConstants.layout.urlBarMargin)
         }
 
         rightBarViewLayoutGuide.snp.makeConstraints { (make) in
@@ -1042,7 +1035,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             if !isIPadRegularDimensions {
                 leftBarViewLayoutGuide.snp.makeConstraints { make in
                     make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
-                        .offset(windowControlAdjustedLayoutInset)
+                        .offset(UIConstants.layout.urlBarMargin)
                 }
             }
 
@@ -1087,7 +1080,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             if inBrowsingMode {
                 compressedBarConstraints.append(
                     make.trailing.equalTo(windowControlAdjustedLayoutGuide.snp.trailing)
-                        .inset(windowControlAdjustedLayoutInset).constraint
+                        .inset(UIConstants.layout.urlBarMargin).constraint
                 )
             } else {
                 compressedBarConstraints.append(make.trailing.equalTo(contextMenuButton.snp.leading).offset(-UIConstants.layout.urlBarMargin).constraint)

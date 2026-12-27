@@ -32,7 +32,7 @@ final class BrowserViewController: UIViewController { // swiftlint:disable:this 
     }()
     private let legacyWebViewContainer = UIView()
 
-    var modalDelegate: ModalDelegate?
+    weak var modalDelegate: ModalDelegate?
     private var keyboardState: KeyboardState?
     private var homeViewController: HomeViewController!
     private let overlayView = OverlayView()

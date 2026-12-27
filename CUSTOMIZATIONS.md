@@ -247,6 +247,9 @@ case "twitter.com", "www.twitter.com", "mobile.twitter.com",
 - On older iOS versions, keep the URL bar background clear.
 - When the background is a `UIVisualEffectView`, add `textAndLockContainer` to
   the effect view's `contentView`.
+- Keep the 10-point horizontal URL bar margins in both orientations. Measure
+  from the safe area on iPhone and from the window-control layout guide on
+  iPadOS 26 and newer.
 
 ### Hide Tracking Protection UI From URL Bar
 
@@ -542,9 +545,11 @@ in practice.
 
 Web Viewer uses the upstream single-window scene manifest in
 `Blockzilla/Info.plist`. `AppDelegate` handles process startup. `SceneDelegate`
-owns the window, browser, authentication and lifecycle callbacks. Handle all
-launch URL contexts and user activities, along with home-screen shortcuts,
-in the scene delegate.
+owns the window and handles authentication, lifecycle callbacks, launch URL
+contexts, user activities and home-screen shortcuts. Keep one `BrowserSession`
+for the life of the process. When UIKit replaces the scene, attach the existing
+browser to the new window and update its weak modal delegate. Preserve the
+current page and run onboarding and startup telemetry only once.
 
 ---
 
