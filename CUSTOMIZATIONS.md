@@ -456,8 +456,8 @@ wordmarks, destination launchscreen wordmarks, and script file. Remove
 Update the Glean generator script to reduce unnecessary work:
 - Use `set -euo pipefail`
 - Reuse the existing `.venv`
-- Install or upgrade `glean_parser` only when the requested major/minor version
-  is missing
+- Install `glean_parser` only when the existing version falls outside the
+  compatible range requested by upstream (`~=22.0` for Firefox 163)
 - Generate Swift output into a temporary directory
 - Sync only changed generated files into the final output directory
 
