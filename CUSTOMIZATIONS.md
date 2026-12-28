@@ -566,8 +566,10 @@ blocking resources and Focus dependencies exist before either build entry point
 runs.
 
 `scripts/run-device.sh` builds `Web Viewer.app`, verifies its Focus bundle ID and
-signature, then installs and launches it on a paired iPhone available over
-Wi-Fi. Set `DEVICE_ID` when more than one paired iPhone is available.
+signature, then installs and launches it on a paired iPhone over USB (`wired`)
+or Wi-Fi (`localNetwork`). If multiple iPhones are available, set `DEVICE_ID`
+to a UDID, CoreDevice identifier or unique device name. Keep the phone unlocked
+for launch.
 
 ---
 
