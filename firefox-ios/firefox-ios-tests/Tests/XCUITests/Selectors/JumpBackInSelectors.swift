@@ -5,26 +5,24 @@
 import XCTest
 
 protocol JumpBackInSelectorsSet {
-    var COLLECTION_VIEW: Selector { get }
     var SECTION_TITLE: Selector { get }
     var ITEM_CELL: Selector { get }
-    var CONTEXT_MENU_TABLE: Selector { get }
+    var OPEN_IN_NEW_TAB: Selector { get }
+    var OPEN_IN_PRIVATE_TAB: Selector { get }
+    var BOOKMARK: Selector { get }
+    var SHARE: Selector { get }
     var all: [Selector] { get }
 }
 
 struct JumpBackInSelectors: JumpBackInSelectorsSet {
     private enum IDs {
-        static let collectionView = AccessibilityIdentifiers.FirefoxHomepage.collectionView
         static let sectionTitle = AccessibilityIdentifiers.FirefoxHomepage.SectionTitles.jumpBackIn
         static let itemCell = AccessibilityIdentifiers.FirefoxHomepage.JumpBackIn.itemCell
-        static let contextMenu = "Context Menu"
+        static let openInNewTab = AccessibilityIdentifiers.FirefoxHomepage.JumpBackIn.ContextMenu.openInNewTab
+        static let openInPrivateTab = AccessibilityIdentifiers.FirefoxHomepage.JumpBackIn.ContextMenu.openInPrivateTab
+        static let bookmark = AccessibilityIdentifiers.FirefoxHomepage.JumpBackIn.ContextMenu.bookmark
+        static let share = AccessibilityIdentifiers.FirefoxHomepage.JumpBackIn.ContextMenu.share
     }
-
-    let COLLECTION_VIEW = Selector.collectionViewIdOrLabel(
-        IDs.collectionView,
-        description: "Firefox Home main collection view",
-        groups: ["jumpBackIn"]
-    )
 
     let SECTION_TITLE = Selector.staticTextId(
         IDs.sectionTitle,
@@ -38,11 +36,29 @@ struct JumpBackInSelectors: JumpBackInSelectorsSet {
         groups: ["jumpBackIn"]
     )
 
-    let CONTEXT_MENU_TABLE = Selector.tableIdOrLabel(
-        IDs.contextMenu,
-        description: "Jump Back In context menu table",
+    let OPEN_IN_NEW_TAB = Selector.buttonId(
+        IDs.openInNewTab,
+        description: "Open in New Tab option in the Jump Back In context menu",
         groups: ["jumpBackIn", "contextMenu"]
     )
 
-    var all: [Selector] { [COLLECTION_VIEW, SECTION_TITLE, ITEM_CELL, CONTEXT_MENU_TABLE] }
+    let OPEN_IN_PRIVATE_TAB = Selector.buttonId(
+        IDs.openInPrivateTab,
+        description: "Open in Private Tab option in the Jump Back In context menu",
+        groups: ["jumpBackIn", "contextMenu"]
+    )
+
+    let BOOKMARK = Selector.buttonId(
+        IDs.bookmark,
+        description: "Bookmark option in the Jump Back In context menu",
+        groups: ["jumpBackIn", "contextMenu"]
+    )
+
+    let SHARE = Selector.buttonId(
+        IDs.share,
+        description: "Share option in the Jump Back In context menu",
+        groups: ["jumpBackIn", "contextMenu"]
+    )
+
+    var all: [Selector] { [SECTION_TITLE, ITEM_CELL, OPEN_IN_NEW_TAB, OPEN_IN_PRIVATE_TAB, BOOKMARK, SHARE] }
 }

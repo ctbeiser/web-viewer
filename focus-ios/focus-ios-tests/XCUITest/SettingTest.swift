@@ -20,9 +20,6 @@ class SettingTest: BaseTestCase {
         dismissURLBarFocused()
 
         // Navigate to Settings
-        if #unavailable(iOS 16) {
-            throw XCTSkip("Not supported in iOS 15")
-        }
         waitForExistence(app.buttons["Settings"])
         app.buttons["Settings"].tap()
 
@@ -41,22 +38,20 @@ class SettingTest: BaseTestCase {
         // Check Help page, wait until the webpage is shown
         waitForHittable(tablesQuery.staticTexts["Help"])
         tablesQuery.staticTexts["Help"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tapBackButton()
 
         // Check Your Rights page, until the text is displayed
         tablesQuery.staticTexts["Terms of Use"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tapBackButton()
 
         // Go back to Settings
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tapBackButton()
 
-        if #unavailable(iOS 17) {
-            throw XCTSkip("Not supported in iOS 15 and 16")
-        }
-
-        // Check the initial state of the switch values
+        // Check the initial state of the switch values. On iPad, Settings comes back from About scrolled
+        // to the middle, with the Safari row (just above About) off-screen
+        app.tables.firstMatch.swipeUp()
         let safariSwitch = app.tables.switches["Safari"]
-        waitForExistence(app.tables.switches["Safari"])
+        waitForHittable(safariSwitch)
 
         XCTAssertEqual(safariSwitch.value as! String, "0")
         safariSwitch.tap()
@@ -67,11 +62,11 @@ class SettingTest: BaseTestCase {
         if app.label == "Firefox Focus" {
             waitForExistence(app.staticTexts["Firefox Focus is not enabled."])
             waitForExistence(app.staticTexts["Enable Firefox Focus"])
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            tapBackButton()
         } else {
             waitForExistence(app.staticTexts["Firefox Klar is not enabled."])
             waitForExistence(app.staticTexts["Enable Firefox Klar"])
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            tapBackButton()
         }
 
         XCTAssertEqual(app.tables.switches["BlockerToggle.BlockFonts"].value as! String, "0")
@@ -109,7 +104,7 @@ class SettingTest: BaseTestCase {
         XCTAssertEqual(otherContentSwitch.value as! String, "0")
 
         // Go back to settings
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tapBackButton()
 
         // Check navigate to app store review and back
         let reviewCell = app.cells["settingsViewController.rateFocus"]
@@ -229,13 +224,8 @@ class SettingTest: BaseTestCase {
         // Start Editing
         waitForHittable(app.navigationBars.buttons["editButton"])
         app.navigationBars.buttons["editButton"].tap()
-        if #available(iOS 17, *) {
-            waitForHittable(app.tables.cells["mozilla.org"].buttons["Remove mozilla.org"])
-            app.tables.cells["mozilla.org"].buttons["Remove mozilla.org"].tap()
-        } else {
-            waitForHittable(app.tables.cells["mozilla.org"].buttons["Delete mozilla.org"])
-            app.tables.cells["mozilla.org"].buttons["Delete mozilla.org"].tap()
-        }
+        waitForHittable(app.tables.cells["mozilla.org"].buttons["Remove mozilla.org"])
+        app.tables.cells["mozilla.org"].buttons["Remove mozilla.org"].tap()
         waitForHittable(app.tables.buttons["Delete"])
         app.tables.buttons["Delete"].tap()
 
@@ -272,11 +262,7 @@ class SettingTest: BaseTestCase {
             waitForExistence(iOS_Settings.cells["Safari"])
             iOS_Settings.cells["Safari"].tap()
             iOS_Settings.cells["AutoFill"].swipeUp()
-            if #available(iOS 15.0, *) {
-                iOS_Settings.cells.staticTexts["Extensions"].tap()
-            } else {
-                iOS_Settings.cells.staticTexts["CONTENT_BLOCKERS"].tap()
-            }
+            iOS_Settings.cells.staticTexts["Extensions"].tap()
             iOS_Settings.tables.cells.staticTexts["Firefox Focus"].tap()
             iOS_Settings.tables.cells.switches.element(boundBy: 0).tap()
             iOS_Settings.terminate()
@@ -299,7 +285,6 @@ class SettingTest: BaseTestCase {
         let settingsButton = app.settingsButton
         let settingsViewControllerAutoCompleteCell = app.tables.cells["SettingsViewController.autocompleteCell"]
         let autoCompleteSwitch = app.switches["toggleAutocompleteSwitch"]
-        let settingsBackButton = app.settingsBackButton
         let settingsDoneButton = app.settingsDoneButton
 
         // Navigate to autocomplete settings
@@ -314,7 +299,7 @@ class SettingTest: BaseTestCase {
         }
 
         // Navigate back to home page
-        mozTap(settingsBackButton)
+        tapBackButton()
         mozTap(settingsDoneButton)
     }
 
@@ -402,9 +387,8 @@ class SettingTest: BaseTestCase {
         urlInput.tap()
         urlInput.typeText("getfirefox.com")
         app.navigationBars.buttons["saveButton"].tap()
-        let manageSitesBackButton = app.navigationBars.buttons["URL Autocomplete"]
-        manageSitesBackButton.tap()
-        app.navigationBars.buttons["Settings"].tap()
+        tapBackButton()
+        tapBackButton()
         app.buttons["SettingsViewController.doneButton"].tap()
 
         // Test auto completing the domain
@@ -425,17 +409,13 @@ class SettingTest: BaseTestCase {
         app.tables.cells["SettingsViewController.autocompleteCell"].tap()
         app.tables.cells["customURLS"].tap()
         app.navigationBars.buttons["editButton"].tap()
-        if #available(iOS 17, *) {
-            app.tables.cells["getfirefox.com"].buttons["Remove getfirefox.com"].tap()
-        } else {
-            app.tables.cells["getfirefox.com"].buttons["Delete getfirefox.com"].tap()
-        }
+        app.tables.cells["getfirefox.com"].buttons["Remove getfirefox.com"].tap()
         app.tables.buttons["Delete"].tap()
 
         // Finish Editing
         app.navigationBars.buttons["editButton"].tap()
-        manageSitesBackButton.tap()
-        app.navigationBars.buttons["Settings"].tap()
+        tapBackButton()
+        tapBackButton()
         app.buttons["SettingsViewController.doneButton"].tap()
 
         // Verify the URL bar only display what you type

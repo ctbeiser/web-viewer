@@ -59,11 +59,7 @@ private var etldEntries: TLDEntryMap? = {
 // MARK: - Local Resource URL Extensions
 extension URL {
     public init?(string: String, invalidCharacters: Bool) {
-        if #available(iOS 17, *) {
-            self.init(string: string, encodingInvalidCharacters: invalidCharacters)
-        } else {
-            self.init(string: string)
-        }
+        self.init(string: string, encodingInvalidCharacters: invalidCharacters)
     }
 
     public func allocatedFileSize() -> Int64 {
@@ -427,9 +423,11 @@ private extension URL {
         if additionalPartCount > 0 {
             if let suffix = suffix {
                 // Take out the public suffixed and add in the additional parts we want.
-                let literalFromEnd: NSString.CompareOptions = [.literal,        // Match the string exactly.
-                    .backwards,      // Search from the end.
-                    .anchored]         // Stick to the end.
+                let literalFromEnd: NSString.CompareOptions = [
+                    .literal,   // Match the string exactly.
+                    .backwards, // Search from the end.
+                    .anchored   // Stick to the end.
+                ]
                 let suffixlessHost = host.replacingOccurrences(of: suffix, with: "", options: literalFromEnd, range: nil)
                 let suffixlessTokens = suffixlessHost.components(separatedBy: ".").filter { !$0.isEmpty }
                 let maxAdditionalCount = max(0, suffixlessTokens.count - additionalPartCount)

@@ -5,16 +5,28 @@ import SwiftUI
 import Common
 import Shared
 
-struct AIControlsSettingsView: View, ThemeApplicable {
+struct AIControlsSettingsView: ThemeableView {
     @ObservedObject var aiControlsModel: AIControlsModel
 
     // MARK: - Theming
-    // FIXME FXIOS-11472 Improve our SwiftUI theming
-    @Environment(\.themeManager)
-    var themeManager
-    @State private var themeColors: ThemeColourPalette = LightTheme().colors
+    let themeManager: ThemeManager
+    @State var theme: Theme
 
-    private struct UX {
+    var windowUUID: WindowUUID { return aiControlsModel.windowUUID }
+
+    var shouldUsePrivateOverride: Bool { return true }
+    var shouldBeInPrivateTheme: Bool { return false }
+
+    private var themeColors: ThemeColourPalette { return theme.colors }
+    private var isNova: Bool { return theme.isNova }
+
+    init(aiControlsModel: AIControlsModel, themeManager: ThemeManager = AppContainer.shared.resolve()) {
+        self.aiControlsModel = aiControlsModel
+        self.themeManager = themeManager
+        self.theme = themeManager.resolveTheme(for: aiControlsModel.windowUUID, privateOverride: false)
+    }
+
+    private enum UX {
         static let cornerRadius: CGFloat = 32
         static let cardSpacing: CGFloat = 24
         static let rowSpacing: CGFloat = 8
@@ -39,7 +51,7 @@ struct AIControlsSettingsView: View, ThemeApplicable {
                             .underline()
                             .multilineTextAlignment(.leading)
                             .font(FXFontStyles.Regular.caption1.scaledSwiftUIFont())
-                            .foregroundStyle(themeColors.layerSelectedText.color)
+                            .foregroundStyle(isNova ? themeColors.textAccent.color : themeColors.layerSelectedText.color)
                     }
                     .padding(.leading, UX.padding)
                 }
@@ -57,13 +69,7 @@ struct AIControlsSettingsView: View, ThemeApplicable {
             }.padding(.horizontal, UX.padding)
         }
         .background(themeColors.layer1.color)
-        .onAppear {
-            applyTheme(theme: themeManager.getCurrentTheme(for: aiControlsModel.windowUUID))
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .ThemeDidChange)) { notification in
-            guard let uuid = notification.windowUUID, uuid == aiControlsModel.windowUUID else { return }
-            applyTheme(theme: themeManager.getCurrentTheme(for: aiControlsModel.windowUUID))
-        }
+        .listenToThemeChanges(in: self, theme: $theme)
     }
 
     var informationCard: some View {
@@ -86,7 +92,7 @@ struct AIControlsSettingsView: View, ThemeApplicable {
                                 .underline()
                                 .multilineTextAlignment(.leading)
                                 .font(FXFontStyles.Regular.body.scaledSwiftUIFont())
-                                .foregroundStyle(themeColors.layerSelectedText.color)
+                                .foregroundStyle(isNova ? themeColors.textAccent.color : themeColors.layerSelectedText.color)
                         }
                     }
                 }
@@ -123,7 +129,13 @@ struct AIControlsSettingsView: View, ThemeApplicable {
             padding: UX.padding
         ) {
             HStack(alignment: .top) {
-                Image(StandardImageIdentifiers.Large.information)
+                if isNova {
+                    Image(decorative: StandardImageIdentifiers.Large.information)
+                        .renderingMode(.template)
+                        .foregroundStyle(themeColors.iconPrimary.color)
+                } else {
+                    Image(decorative: StandardImageIdentifiers.Large.information)
+                }
                 Text(verbatim: .Settings.AIControls.BlockedInformation)
                     .font(FXFontStyles.Regular.body.scaledSwiftUIFont())
                     .foregroundStyle(themeColors.textPrimary.color)
@@ -152,6 +164,13 @@ struct AIControlsSettingsView: View, ThemeApplicable {
                 }
                 if aiControlsModel.pageSummariesVisible {
                     pageSummariesToggle
+                }
+                if aiControlsModel.quickAnswersVisible
+                    && (aiControlsModel.translationsVisible || aiControlsModel.pageSummariesVisible) {
+                    Divider().foregroundStyle(themeColors.textSecondary.color)
+                }
+                if aiControlsModel.quickAnswersVisible {
+                    quickAnswersToggle
                 }
             }
         }
@@ -194,6 +213,24 @@ struct AIControlsSettingsView: View, ThemeApplicable {
     }
 
     @ViewBuilder
+    var quickAnswersToggle: some View {
+        Toggle(isOn: Binding(
+            get: { aiControlsModel.quickAnswersEnabled },
+            set: { aiControlsModel.toggleQuickAnswersFeature(to: $0) }
+        )) {
+            VStack(alignment: .leading, spacing: UX.infoCardTextSpacing) {
+                Text(verbatim: .Settings.AIControls.AIPoweredFeaturesSection.QuickAnswersSection.Title)
+                    .font(FXFontStyles.Regular.body.scaledSwiftUIFont())
+                    .foregroundStyle(themeColors.textPrimary.color)
+                Text(verbatim: .Settings.AIControls.AIPoweredFeaturesSection.QuickAnswersSection.Message)
+                    .font(FXFontStyles.Regular.footnote.scaledSwiftUIFont())
+                    .foregroundStyle(themeColors.textSecondary.color)
+                aiFeatureToggleStatus(isEnabled: aiControlsModel.quickAnswersEnabled)
+            }
+        }.tint(themeColors.actionPrimary.color)
+    }
+
+    @ViewBuilder
     var aiFeaturesControlsStatusDescription: some View {
         VStack(alignment: .leading, spacing: UX.rowSpacing) {
             if let text = aiControlsModel.availableStatusDescription {
@@ -214,17 +251,13 @@ struct AIControlsSettingsView: View, ThemeApplicable {
     func aiFeatureToggleStatus(isEnabled: Bool) -> some View {
         if isEnabled {
             Text(verbatim: .Settings.AIControls.AIPoweredFeaturesSection.AvailableStatus)
-                .foregroundStyle(themeColors.layerSelectedText.color)
+                .foregroundStyle(isNova ? themeColors.textSecondary.color : themeColors.layerSelectedText.color)
                 .font(FXFontStyles.Regular.footnote.scaledSwiftUIFont())
         } else {
             Text(verbatim: .Settings.AIControls.AIPoweredFeaturesSection.BlockedStatus)
                 .foregroundStyle(themeColors.textCritical.color)
                 .font(FXFontStyles.Regular.footnote.scaledSwiftUIFont())
         }
-    }
-
-    func applyTheme(theme: any Common.Theme) {
-        self.themeColors = theme.colors
     }
 }
 

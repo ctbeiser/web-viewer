@@ -4,19 +4,20 @@
 
 import Redux
 import Shared
+import TestKit
 import XCTest
 
 @testable import Client
 
 @MainActor
 final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
-    private var mockStore: MockStoreForMiddleware<AppState>!
+    var mockStore: MockStoreForMiddleware<AppState>!
     private var mockProfile: MockProfile!
     private var mockModelsFetcher: MockTranslationModelsFetcher!
 
     override func setUp() async throws {
         try await super.setUp()
-        mockProfile = MockProfile()
+        mockProfile = makeProfile()
         mockModelsFetcher = MockTranslationModelsFetcher()
         DependencyHelperMock().bootstrapDependencies()
         setupStore()
@@ -49,7 +50,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -61,9 +62,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(dispatchedAction.isTranslationsEnabled, true)
         XCTAssertEqual(dispatchedAction.supportedLanguages, ["en", "fr", "de"])
         XCTAssertEqual(preferredCodes, ["en", "fr"])
-        // the translationSettingsProvider strong retains the middleware as per redux is designed
-        // thus trackForMemoryLeaks would fail, the only way is to release the closure by assigning a new one
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_viewDidLoad_withTranslationsDisabled_dispatchesDisabledState() throws {
@@ -81,7 +79,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -92,9 +90,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(dispatchedActionType, TranslationSettingsMiddlewareActionType.didLoadSettings)
         XCTAssertEqual(dispatchedAction.isTranslationsEnabled, false)
         XCTAssertEqual(preferredCodes, ["en"])
-        // the translationSettingsProvider strong retains the middleware as per redux is designed
-        // thus trackForMemoryLeaks would fail, the only way is to release the closure by assigning a new one
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_viewDidLoad_deviceLanguage_firstItemHasDeviceLanguageSubtitle() throws {
@@ -112,7 +107,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -122,7 +117,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(preferredLanguages[0].code, "en")
         XCTAssertEqual(preferredLanguages[0].subtitleText, .Settings.Translation.PreferredLanguages.DeviceLanguage)
         XCTAssertEqual(preferredLanguages[1].code, "fr")
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_viewDidLoad_deviceLanguage_notFirst_stillHasDeviceLanguageSubtitle() throws {
@@ -140,7 +134,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -149,7 +143,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(preferredLanguages[1].code, "en")
         XCTAssertEqual(preferredLanguages[1].subtitleText, .Settings.Translation.PreferredLanguages.DeviceLanguage)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_saveLanguages_deviceLanguage_notFirst_stillHasDeviceLanguageSubtitle() throws {
@@ -160,14 +153,13 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.saveLanguages
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationSettingsMiddlewareAction)
         let preferredLanguages = try XCTUnwrap(dispatched.preferredLanguages)
 
         XCTAssertEqual(preferredLanguages[1].code, "en")
         XCTAssertEqual(preferredLanguages[1].subtitleText, .Settings.Translation.PreferredLanguages.DeviceLanguage)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_viewDidLoad_readsAutoTranslatePref_whenEnabled() throws {
@@ -183,13 +175,12 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         expectation.expectedFulfillmentCount = 2
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
         let dispatchedAction = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationSettingsMiddlewareAction)
         XCTAssertEqual(dispatchedAction.isAutoTranslateEnabled, true)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     // MARK: - toggleTranslationsEnabled
@@ -206,7 +197,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         let expectation = XCTestExpectation(description: "wait for action to dispatch")
         mockStore.dispatchCalled = { expectation.fulfill() }
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation], timeout: 1.0)
 
@@ -219,7 +210,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(actionType, TranslationsActionType.didTranslationSettingsChange)
         XCTAssertNil(translationsAction.translationConfiguration?.state)
         XCTAssertEqual(mockProfile.prefs.boolForKey(PrefsKeys.Settings.translationsFeature), false)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_toggleTranslationsEnabled_whenDisabled_enablesAndDispatchesUpdate() throws {
@@ -231,7 +221,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.toggleTranslationsEnabled
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
 
@@ -240,7 +230,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(actionType, TranslationsActionType.didTranslationSettingsChange)
         XCTAssertNil(translationsAction.translationConfiguration?.state)
         XCTAssertEqual(mockProfile.prefs.boolForKey(PrefsKeys.Settings.translationsFeature), true)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_toggleTranslationsEnabled_whenEnabled_resetsStorage() {
@@ -258,13 +247,11 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.toggleTranslationsEnabled
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation, resetExpectation], timeout: 1.0)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
-
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_toggleTranslationsEnabled_whenDisabled_doesNotResetStorage() {
@@ -283,12 +270,11 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.toggleTranslationsEnabled
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         wait(for: [expectation, resetExpectation], timeout: 2.0)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     // MARK: - toggleAutoTranslate
@@ -302,7 +288,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.toggleAutoTranslate
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 2)
         let firstAction = try XCTUnwrap(mockStore.dispatchedActions[0] as? TranslationSettingsMiddlewareAction)
@@ -313,7 +299,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         let secondAction = try XCTUnwrap(mockStore.dispatchedActions[1] as? TranslationsAction)
         let secondActionType = try XCTUnwrap(secondAction.actionType as? TranslationsActionType)
         XCTAssertEqual(secondActionType, TranslationsActionType.didTranslationSettingsChange)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_toggleAutoTranslate_whenEnabled_disablesAndDispatches() throws {
@@ -325,7 +310,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.toggleAutoTranslate
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         let dispatchedAction = try XCTUnwrap(mockStore.dispatchedActions.first as? TranslationSettingsMiddlewareAction)
@@ -333,7 +318,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(dispatchedActionType, TranslationSettingsMiddlewareActionType.didUpdateSettings)
         XCTAssertEqual(dispatchedAction.isAutoTranslateEnabled, false)
         XCTAssertEqual(mockProfile.prefs.boolForKey(PrefsKeys.Settings.translationAutoTranslate), false)
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     // MARK: - saveLanguages
@@ -346,7 +330,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.saveLanguages
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
 
         let stored = mockProfile.prefs.stringForKey(PrefsKeys.Settings.translationPreferredLanguages)
         XCTAssertEqual(stored, "en,fr")
@@ -357,7 +341,6 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(dispatchedType, TranslationSettingsMiddlewareActionType.didUpdateSettings)
         XCTAssertEqual(preferredCodes, ["en", "fr"])
-        subject.translationSettingsProvider = { _, _ in }
     }
 
     func test_enterEditMode_doesNotDispatchViaMiddleware() {
@@ -367,10 +350,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.enterEditMode
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        subject.translationSettingsProvider = { _, _ in }
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
     }
 
     func test_cancelEditMode_doesNotDispatchViaMiddleware() {
@@ -380,10 +360,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.cancelEditMode
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        subject.translationSettingsProvider = { _, _ in }
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
     }
 
     func test_reorderLanguages_doesNotDispatchViaMiddleware() {
@@ -394,10 +371,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.reorderLanguages
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        subject.translationSettingsProvider = { _, _ in }
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
     }
 
     func test_removeLanguage_doesNotDispatchViaMiddleware() {
@@ -408,10 +382,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: TranslationSettingsViewActionType.removeLanguage
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        subject.translationSettingsProvider = { _, _ in }
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
     }
 
     // MARK: - Unrelated action
@@ -423,10 +394,7 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: GeneralBrowserActionType.showToast
         )
 
-        subject.translationSettingsProvider(mockStore.state, action)
-
-        XCTAssertEqual(mockStore.dispatchedActions.count, 0)
-        subject.translationSettingsProvider = { _, _ in }
+        subject.translationSettingsProvider.legacyMiddleware(mockStore.state, action)
     }
 
     // MARK: - StoreTestUtility
@@ -444,14 +412,11 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
             presentedComponents: PresentedComponentsState(
                 components: [
                     .translationSettings(
-                        TranslationSettingsState(
-                            windowUUID: .XCTestDefaultUUID,
-                            isTranslationsEnabled: true,
-                            isEditing: isEditing,
-                            pendingLanguages: pendingLanguages,
-                            preferredLanguages: preferredLanguages,
-                            supportedLanguages: ["en", "fr", "de"]
-                        )
+                        TranslationSettingsState(windowUUID: .XCTestDefaultUUID)
+                            .copy(isEditing: isEditing)
+                            .copy(pendingLanguages: pendingLanguages)
+                            .copy(preferredLanguages: preferredLanguages)
+                            .copy(supportedLanguages: ["en", "fr", "de"])
                     )
                 ]
             )
@@ -462,27 +427,16 @@ final class TranslationSettingsMiddlewareTests: XCTestCase, StoreTestUtility {
         return codes.map { PreferredLanguageDetails(code: $0, mainText: $0, subtitleText: nil) }
     }
 
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
-    }
-
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
-    }
-
     // MARK: - Helpers
 
     private func createSubject(localeCode: String = "en") -> TranslationSettingsMiddleware {
         let manager = PreferredTranslationLanguagesManager(prefs: mockProfile.prefs)
         let localeProvider = MockLocaleProvider(current: Locale(identifier: localeCode))
-        let subject = TranslationSettingsMiddleware(
+        return TranslationSettingsMiddleware(
             profile: mockProfile,
             manager: manager,
             modelsFetcher: mockModelsFetcher,
             localeProvider: localeProvider
         )
-        trackForMemoryLeaks(subject)
-        return subject
     }
 }

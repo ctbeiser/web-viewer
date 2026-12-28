@@ -84,13 +84,17 @@ final class CreditCardBottomSheetViewModel {
     init(creditCardProvider: CreditCardProvider,
          creditCard: CreditCard?,
          decryptedCreditCard: UnencryptedCreditCardFields?,
+         preloadedCreditCards: [CreditCard]? = nil,
          logger: Logger = DefaultLogger.shared,
          state: CreditCardBottomSheetState) {
         self.autofill = creditCardProvider
         self.state = state
         self.logger = logger
-        creditCards = [CreditCard]()
-        updateCreditCardList { _ in }
+        let shouldUsePreloadedCreditCards = state == .selectSavedCard && preloadedCreditCards != nil
+        creditCards = shouldUsePreloadedCreditCards ? preloadedCreditCards : [CreditCard]()
+        if !shouldUsePreloadedCreditCards {
+            updateCreditCardList { _ in }
+        }
         if creditCard != nil {
             self.creditCard = creditCard
             self.decryptedCreditCard = decryptedCreditCard
@@ -112,9 +116,10 @@ final class CreditCardBottomSheetViewModel {
                         completion(nil)
                         return
                     }
-                    logger.log("Unable to save credit card with error: \(error)",
+                    logger.log("Unable to save credit card",
                                level: .fatal,
-                               category: .autofill)
+                               category: .autofill,
+                               description: "\(error)")
                     completion(error)
                 }
             }
@@ -126,9 +131,10 @@ final class CreditCardBottomSheetViewModel {
                         completion(nil)
                         return
                     }
-                    logger.log("Unable to save credit card with error: \(error)",
+                    logger.log("Unable to save credit card",
                                level: .fatal,
-                               category: .autofill)
+                               category: .autofill,
+                               description: "\(error)")
                     completion(error)
                 }
             }
@@ -179,15 +185,12 @@ final class CreditCardBottomSheetViewModel {
             guard let plainCard = decryptedCreditCard else { return nil }
             return plainCard
         case .update:
-            guard let creditCard = creditCard,
-                  let ccNumberDecrypted = autofill.decryptCreditCardNumber(encryptedCCNum: creditCard.ccNumberEnc)
-            else {
+            guard let creditCard = creditCard else {
                 return nil
             }
-            let updatedDecryptedCreditCard = updateDecryptedCreditCard(from: creditCard,
-                                                                       with: ccNumberDecrypted,
-                                                                       fieldValues: decryptedCreditCard)
-            return updatedDecryptedCreditCard
+            return updateDecryptedCreditCard(from: creditCard,
+                                             with: creditCard.ccNumber,
+                                             fieldValues: decryptedCreditCard)
         case .selectSavedCard:
             guard let row = row,
                   let selectedCreditCard = getSavedCreditCard(for: row)
@@ -195,7 +198,7 @@ final class CreditCardBottomSheetViewModel {
                 return nil
             }
 
-            let decryptedCreditCardNum = decryptCreditCardNumber(card: selectedCreditCard)
+            let decryptedCreditCardNum = selectedCreditCard.ccNumber
 
             guard !decryptedCreditCardNum.isEmpty else {
                 return nil
@@ -204,28 +207,26 @@ final class CreditCardBottomSheetViewModel {
             let period = Int64(Date.getCurrentPeriod())
             let selectedExpYear = selectedCreditCard.ccExpYear
             let yearVal = selectedExpYear < 1000 ? selectedExpYear + period : selectedExpYear
-            let plainTextCard = UnencryptedCreditCardFields(ccName: selectedCreditCard.ccName,
-                                                            ccNumber: decryptedCreditCardNum,
-                                                            ccNumberLast4: selectedCreditCard.ccNumberLast4,
-                                                            ccExpMonth: selectedCreditCard.ccExpMonth,
-                                                            ccExpYear: yearVal,
-                                                            ccType: selectedCreditCard.ccType)
-            return plainTextCard
+            return UnencryptedCreditCardFields(ccName: selectedCreditCard.ccName,
+                                               ccNumber: decryptedCreditCardNum,
+                                               ccNumberLast4: selectedCreditCard.ccNumberLast4,
+                                               ccExpMonth: selectedCreditCard.ccExpMonth,
+                                               ccExpYear: yearVal,
+                                               ccType: selectedCreditCard.ccType)
         }
     }
 
     func getConvertedCreditCardValues(bottomSheetState: CreditCardBottomSheetState,
-                                      ccNumberDecrypted: String,
                                       row: Int? = nil) -> CreditCard? {
         switch bottomSheetState {
         case .save:
             guard let plainCard = decryptedCreditCard else { return nil }
             return plainCard.convertToTempCreditCard()
         case .update:
-            guard let creditCard = creditCard, !ccNumberDecrypted.isEmpty,
+            guard let creditCard = creditCard, !creditCard.ccNumber.isEmpty,
                   let updatedDecryptedCreditCard = updateDecryptedCreditCard(
                     from: creditCard,
-                    with: ccNumberDecrypted,
+                    with: creditCard.ccNumber,
                     fieldValues: decryptedCreditCard)
             else {
                 return nil
@@ -286,12 +287,6 @@ final class CreditCardBottomSheetViewModel {
         decryptedCreditCardVal.ccExpYear = isValidYear ? decryptedYearVal : originalYearVal
 
         return decryptedCreditCardVal
-    }
-
-    func decryptCreditCardNumber(card: CreditCard?) -> String {
-        guard let card = card else { return "" }
-        let decryptedCardNum = autofill.decryptCreditCardNumber(encryptedCCNum: card.ccNumberEnc)
-        return decryptedCardNum ?? ""
     }
 
     private func listStoredCreditCards(completionHandler: @Sendable @escaping ([CreditCard]?) -> Void) {

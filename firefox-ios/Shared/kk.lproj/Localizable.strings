@@ -1501,6 +1501,9 @@
 /* Button label that appears in the settings to prompt the user to sign in to Firefox for iOS sync service to sync and save data. */
 "Settings.Sync.ButtonTitle.v103" = "Деректерді синхрондау және сақтау";
 
+/* In the settings account row, shown transiently while the user is being signed out of their account. */
+"Settings.Sync.SigningOut.Title.v154" = "Шығу…";
+
 /* Title for the page where the user sign in to their Firefox Sync account. */
 "Settings.Sync.SignInView.Title.v103" = "Деректерді синхрондау және сақтау";
 
@@ -1551,6 +1554,9 @@
 
 /* Footer information for tracker protection level. */
 "Settings.TrackingProtection.ProtectionLevel.Footer.Lock" = "Егер сайт күткендей жұмыс істемесе, адрес жолағындағы құлыпты шертіп, сол бет үшін бақылаудан кеңейтілген қорғанысты сөндіріңіз.";
+
+/* Footer information for tracker protection level. */
+"Settings.TrackingProtection.ProtectionLevel.Footer.Strict.v161" = "Егер сайт жұмыс істемесе, мәзірді ашып, Бақылаудан жақсартылған қорғанысты өшіріп көріңіз.";
 
 /* Description for standard level tracker protection */
 "Settings.TrackingProtection.ProtectionLevelStandard.Description" = "Веб сайттар дұрыс жұмыс істейтіндей кейбір жарнамалық трекерлерді рұқсат етеді.";

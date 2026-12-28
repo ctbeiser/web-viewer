@@ -91,7 +91,7 @@ struct CreditCardInputField: View {
             VStack(alignment: .leading, spacing: 0) {
                 provideInputField().onAppear {
                     updateFields(inputType: inputType)
-                }.onChange(of: viewModel.state) { val in
+                }.onChange(of: viewModel.state) { _, val in
                     switch val {
                     case .edit, .add:
                         shouldReveal = true
@@ -112,11 +112,16 @@ struct CreditCardInputField: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 20)
         .onAppear {
-            applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+            applyTheme(theme: themeManager.resolveTheme(for: windowUUID, privateOverride: false))
         }
         .onReceive(NotificationCenter.default.publisher(for: .ThemeDidChange)) { notification in
             guard let uuid = notification.windowUUID, uuid == windowUUID else { return }
-            applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+            applyTheme(theme: themeManager.resolveTheme(for: windowUUID, privateOverride: false))
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillHideNotification)
+        ) { _ in
+            viewModel.isEditing = false
         }
     }
 
@@ -127,7 +132,7 @@ struct CreditCardInputField: View {
         errorColor = Color(color.textCritical)
         titleColor = Color(color.textSecondary)
         textFieldColor = Color(color.textPrimary)
-        backgroundColor = Color(color.layer2)
+        backgroundColor = Color(theme.isNova ? color.layerSurfaceMedium : color.layer2)
     }
 
     // MARK: Views
@@ -181,6 +186,9 @@ struct CreditCardInputField: View {
     private func getTextField(editMode: Bool) -> some View {
         // TODO: FXIOS-6984 - use FocusState when iOS 14 is dropped
         TextField(text, text: $text, onEditingChanged: { (changed) in
+            if changed {
+                viewModel.isEditing = true
+            }
             if !changed {
                 _ = self.updateInputValidity(fieldChanged: !changed)
             }
@@ -190,14 +198,14 @@ struct CreditCardInputField: View {
         .padding(.vertical, 7.5)
         .foregroundColor(textFieldColor)
         .multilineTextAlignment(.leading)
-        .keyboardType(keyboardType)
+        .keyboardType(effectiveKeyboardType)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .focused($isFocused)
         .onTapGesture {
             isFocused = true
         }
-        .onChange(of: text) { [oldValue = text] newValue in
+        .onChange(of: text) { oldValue, newValue in
             handleTextInputWith(oldValue, and: newValue)
             viewModel.updateRightButtonState()
             if inputType == .expiration {
@@ -207,6 +215,13 @@ struct CreditCardInputField: View {
         .accessibilityLabel(fieldHeadline)
         .accessibilityIdentifier(inputType.rawValue)
         .accessibility(addTraits: .isButton)
+    }
+
+    private var effectiveKeyboardType: UIKeyboardType {
+        guard keyboardType == .numberPad,
+              UIDevice.current.userInterfaceIdiom == .pad,
+              viewModel.isEditing else { return keyboardType }
+        return .numbersAndPunctuation
     }
 
     // MARK: Helper

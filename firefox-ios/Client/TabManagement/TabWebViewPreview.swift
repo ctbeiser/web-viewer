@@ -7,7 +7,7 @@ import SiteImageView
 import Common
 
 final class TabWebViewPreview: UIView, ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let faviconCornerRadius: CGFloat = 20.0
         static let faviconImageViewSize: CGFloat = 45.0
         static let backgroundShadowCornerRadius: CGFloat = 14.0
@@ -21,9 +21,6 @@ final class TabWebViewPreview: UIView, ThemeApplicable {
     private lazy var faviconImageView: FaviconImageView = .build()
     /// Whether the next screenshot has invalid layout. When this is true we draw only the Favicon in the preview
     private var layoutWasInvalidated = false
-    private var screenCornerRadius: CGFloat {
-        return UIScreen.main.value(forKey: "_displayCornerRadius") as? CGFloat ?? 0.0
-    }
 
     // MARK: - Inits
     init() {
@@ -38,12 +35,12 @@ final class TabWebViewPreview: UIView, ThemeApplicable {
     // MARK: - Layout
     private func setupLayout() {
         layer.shadowRadius = UX.backgroundShadowCornerRadius
-        layer.cornerRadius = screenCornerRadius
+        applyScreenCornerRadius()
         layer.shadowOpacity = UX.backgroundShadowOpacity
         layer.shadowOffset = UX.backgroundShadowOffset
         layer.masksToBounds = false
 
-        webPageScreenshotImageView.layer.cornerRadius = screenCornerRadius
+        webPageScreenshotImageView.applyScreenCornerRadius()
         addSubviews(webPageScreenshotImageView, faviconImageView)
 
         NSLayoutConstraint.activate([

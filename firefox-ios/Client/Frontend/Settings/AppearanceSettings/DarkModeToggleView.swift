@@ -26,7 +26,7 @@ struct DarkModeToggleView: View {
         return Color(theme?.colors.layer5 ?? UIColor.clear)
     }
 
-    private struct UX {
+    private enum UX {
         static let horizontalSpacing: CGFloat = 16
         static let verticalSpacing: CGFloat = 8
         static let dividerHeight: CGFloat = 0.7
@@ -47,7 +47,7 @@ struct DarkModeToggleView: View {
                 .labelsHidden()
                 .toggleStyle(SwitchToggleStyle(tint: toggleTintColor))
                 .frame(alignment: .trailing)
-                .onChange(of: isEnabled) { newValue in
+                .onChange(of: isEnabled) { _, newValue in
                     onChange?(newValue)
                 }
             }
@@ -66,10 +66,6 @@ struct DarkModeToggleView: View {
     }
 
     var traits: AccessibilityTraits {
-        if #available(iOS 17.0, *) {
-            return [.isButton, .isToggle]
-        } else {
-            return [.isButton]
-        }
+        return [.isButton, .isToggle]
     }
 }

@@ -10,7 +10,7 @@ final class JumpBackInCell: UICollectionViewCell,
                             ReusableCell,
                             ThemeApplicable,
                             Blurrable {
-    struct UX {
+    enum UX {
         static let generalCornerRadius: CGFloat = 16
         static let cellSpacing: CGFloat = 16
         static let heroImageInsets: CGFloat = 4
@@ -58,6 +58,10 @@ final class JumpBackInCell: UICollectionViewCell,
         label.font = FXFontStyles.Regular.caption2.scaledFont()
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
+    }
+
+    var contextMenuPreviewPath: UIBezierPath {
+        UIBezierPath(roundedRect: contentView.bounds, cornerRadius: UX.generalCornerRadius)
     }
 
     // MARK: - Inits

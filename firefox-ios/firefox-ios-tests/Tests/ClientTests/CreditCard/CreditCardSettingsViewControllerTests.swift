@@ -14,7 +14,7 @@ final class CreditCardSettingsViewControllerTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         await DependencyHelperMock().bootstrapDependencies()
-        profile = MockProfile()
+        profile = makeProfile()
         viewModel = CreditCardInputViewModel(profile: profile, creditCardProvider: MockCreditCardProvider())
     }
 
@@ -58,7 +58,6 @@ final class CreditCardSettingsViewControllerTests: XCTestCase {
             windowUUID: WindowUUID.XCTestDefaultUUID
         )
         creditCardSettingsViewModel.toggleModel = ToggleModel(isEnabled: false)
-        let subject = CreditCardSettingsViewController(creditCardViewModel: creditCardSettingsViewModel)
-        return subject
+        return CreditCardSettingsViewController(creditCardViewModel: creditCardSettingsViewModel)
     }
 }

@@ -4,6 +4,7 @@
 
 import XCTest
 import Common
+import Shared
 import TestKit
 
 @testable import Client
@@ -15,16 +16,19 @@ final class RemoteTabsPanelTests: XCTestCase, StoreTestUtility {
     }
 
     private let windowUUID: WindowUUID = .XCTestDefaultUUID
-    private var mockStore: MockStoreForMiddleware<AppState>!
+    private var featureFlags: MockNimbusFeatureFlags!
+    var mockStore: MockStoreForMiddleware<AppState>!
 
     override func setUp() async throws {
         try await super.setUp()
-        DependencyHelperMock().bootstrapDependencies()
+        featureFlags = MockNimbusFeatureFlags()
+        DependencyHelperMock().bootstrapDependencies(injectedFeatureFlagProvider: featureFlags)
         setupStore()
     }
 
     override func tearDown() async throws {
         DependencyHelperMock().reset()
+        featureFlags = nil
         resetStore()
         try await  super.tearDown()
     }
@@ -41,6 +45,19 @@ final class RemoteTabsPanelTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(action1Type, ComponentActionType.addComponent)
         XCTAssertEqual(action2Type, RemoteTabsPanelActionType.panelDidAppear)
         XCTAssertEqual(mockStore.subscribeCallCount, 1)
+    }
+
+    func testSignedOutDescription_withUpdatedStringsEnabled_usesNewCopy() {
+        featureFlags.enabledFlags = [.perDeviceSync]
+        let subject = RemoteTabsPanelEmptyStateReason.notLoggedIn
+
+        XCTAssertEqual(subject.localizedString(), String.TabsTray.Sync.SignInDescription)
+    }
+
+    func testSignedOutDescription_withUpdatedStringsDisabled_usesExistingCopy() {
+        let subject = RemoteTabsPanelEmptyStateReason.notLoggedIn
+
+        XCTAssertEqual(subject.localizedString(), String.EmptySyncedTabsPanelNotSignedInStateDescription)
     }
 
     func testUnsubscribeFromRedux_dispatchesCloseScreenActionToStore() throws {
@@ -72,7 +89,7 @@ final class RemoteTabsPanelTests: XCTestCase, StoreTestUtility {
             refreshState: .refreshing,
             allowsRefresh: false,
             clientAndTabs: [],
-            showingEmptyState: nil,
+            contentState: .tabs,
             devices: []
         )
         subject.newState(state: newState)
@@ -144,6 +161,17 @@ final class RemoteTabsPanelTests: XCTestCase, StoreTestUtility {
 
     // MARK: - RemoteTabsEmptyViewDelegate
     @MainActor
+    func testRemotePanelDidRequestToRefreshTabs_dispatchesRefreshTabsAction() throws {
+        let subject = createSubject()
+        subject.remotePanelDidRequestToRefreshTabs()
+
+        let action = try XCTUnwrap(mockStore.dispatchedActions.last)
+        let actionType = try XCTUnwrap(action.actionType as? RemoteTabsPanelActionType)
+
+        XCTAssertEqual(actionType, RemoteTabsPanelActionType.refreshTabs)
+    }
+
+    @MainActor
     func testRemotePanelDidRequestToOpenInNewTab_dispatchesCloseSelectedRemoteURLAction() throws {
         let subject = createSubject()
         subject.remotePanelDidRequestToOpenInNewTab(
@@ -160,15 +188,6 @@ final class RemoteTabsPanelTests: XCTestCase, StoreTestUtility {
     // MARK: - StoreTestUtility
     func setupAppState() -> Client.AppState {
         return AppState()
-    }
-
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
-    }
-
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
     }
 
     // MARK: - Helpers

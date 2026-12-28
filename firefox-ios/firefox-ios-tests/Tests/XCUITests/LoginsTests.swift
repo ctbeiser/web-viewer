@@ -36,11 +36,8 @@ class LoginTest: BaseTestCase {
 
     override func setUp() async throws {
         // Fresh install the app
-        // removeApp() does not work on iOS 15 and 16 intermittently
         if name.contains("testLoginFreshInstallMessage") {
-            if #available(iOS 17, *) {
-                removeApp()
-            }
+            removeApp()
         }
         // The app is correctly installed
         try await super.setUp()
@@ -63,11 +60,6 @@ class LoginTest: BaseTestCase {
     }
 
     private func openLoginsSettings() {
-        // issue 28625: iOS 15 may not open the menu fully.
-        if #unavailable(iOS 16) {
-            navigator.goto(BrowserTabMenu)
-            app.swipeUp()
-        }
         navigator.goto(SettingsScreen)
         settingsScreen.connectSettingSwipeUp()
         navigator.goto(LoginsSettings)
@@ -88,6 +80,7 @@ class LoginTest: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306961
+    // Regression
     func testLoginsListFromBrowserTabMenu() {
         closeURLBar()
         // Make sure you can access empty Login List from Browser Tab Menu
@@ -107,11 +100,6 @@ class LoginTest: BaseTestCase {
         app.buttons[AccessibilityIdentifiers.TabTray.newTabButton].waitAndTap()
         saveLogin(givenUrl: testLoginPage)
         // Make sure you can access populated Login List from Browser Tab Menu
-        // issue 28625: iOS 15 may not open the menu fully.
-        if #unavailable(iOS 16) {
-            navigator.goto(BrowserTabMenu)
-            app.swipeUp()
-        }
         navigator.goto(LoginsSettings)
         unlockLoginsView()
         waitForElementsToExist(
@@ -133,26 +121,23 @@ class LoginTest: BaseTestCase {
         // Initially the login list should be empty
         openLoginsSettingsFromBrowserTab()
         loginSettingsScreen.assertLoginCount(is: defaultNumRowsLoginsList)
-        // iOS 15 may show "Toolbar" instead of "Settings" intermittently.
-        if #available(iOS 16, *) {
-            // Check to see how it works with multiple entries in the list- in this case, two for now
-            navigator.goto(HomePanelsScreen)
-            navigator.nowAt(HomePanelsScreen)
-            saveLogin(givenUrl: testLoginPage)
-            openLoginsSettings()
-            loginSettingsScreen.waitForLoginList()
-            loginSettingsScreen.assertDomainVisible(domain)
-            loginSettingsScreen.assertLoginCount(is: defaultNumRowsLoginsList + 1)
+        // Check to see how it works with multiple entries in the list- in this case, two for now
+        navigator.goto(HomePanelsScreen)
+        navigator.nowAt(HomePanelsScreen)
+        saveLogin(givenUrl: testLoginPage)
+        openLoginsSettings()
+        loginSettingsScreen.waitForLoginList()
+        loginSettingsScreen.assertDomainVisible(domain)
+        loginSettingsScreen.assertLoginCount(is: defaultNumRowsLoginsList + 1)
 
-            // Check to see how it works with multiple entries in the list- in this case, two for now
-            navigator.goto(HomePanelsScreen)
-            navigator.nowAt(HomePanelsScreen)
-            saveLogin(givenUrl: testSecondLoginPage)
-            openLoginsSettings()
-            loginSettingsScreen.waitForLoginList()
-            loginSettingsScreen.assertDomainVisible(domain)
-            loginSettingsScreen.assertLoginCount(is: defaultNumRowsLoginsList + 2)
-        }
+        // Check to see how it works with multiple entries in the list- in this case, two for now
+        navigator.goto(HomePanelsScreen)
+        navigator.nowAt(HomePanelsScreen)
+        saveLogin(givenUrl: testSecondLoginPage)
+        openLoginsSettings()
+        loginSettingsScreen.waitForLoginList()
+        loginSettingsScreen.assertDomainVisible(domain)
+        loginSettingsScreen.assertLoginCount(is: defaultNumRowsLoginsList + 2)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306965
@@ -211,21 +196,20 @@ class LoginTest: BaseTestCase {
         XCTAssertTrue(app.staticTexts[domainLogin].exists)
         app.staticTexts[domain].waitAndTap()
         // The login details are available
-        waitForExistence(app.tables["Login Detail List"])
+        loginSettingsScreen.assertLoginDetailListExists()
         mozWaitForElementToExist(app.tables.cells[loginsListURLLabel])
         mozWaitForElementToExist(app.tables.cells[loginsListUsernameLabel])
         mozWaitForElementToExist(app.tables.cells[loginsListPasswordLabel])
         mozWaitForElementToExist(app.tables.cells.staticTexts["Delete"])
         // Change the username
         app.buttons["Edit"].waitAndTap()
-        mozWaitForElementToExist(app.tables["Login Detail List"])
-        app.tables["Login Detail List"].cells.elementContainingText("Username").waitAndTap()
+        loginSettingsScreen.tapLoginDetailCellContaining("Username")
         app.menuItems["Select All"].waitAndTap()
         app.menuItems["Cut"].waitAndTap()
         enterTextInField(typedText: "foo")
         app.buttons["Done"].waitAndTap()
         // The username is correctly changed
-        mozWaitForElementToExist(app.tables["Login Detail List"])
+        loginSettingsScreen.assertLoginDetailListExists()
         mozWaitForElementToExist(app.tables.cells[loginsListURLLabel])
         mozWaitForElementToNotExist(app.tables.cells[loginsListUsernameLabel])
         mozWaitForElementToExist(app.tables.cells[loginsListUsernameLabelEdited])
@@ -233,6 +217,7 @@ class LoginTest: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306964
+    // Regression
     func testSearchLogin() {
         saveLogin(givenUrl: testLoginPage)
         openLoginsSettings()
@@ -286,6 +271,36 @@ class LoginTest: BaseTestCase {
         // XCTAssertEqual(passwordValue as! String, "••••••••")
     }
 
+    // https://mozilla.testrail.io/index.php?/cases/view/2306957
+    // Regression
+    func testUseSavedPasswordAsksForAuthentication() throws {
+        if iPad() {
+            throw XCTSkip("The Use saved password pill is not accessible on iPad and can't be tapped reliably")
+        }
+        // Precondition: a login is saved for the test server
+        saveLogin(givenUrl: testLoginPage)
+
+        // Step 1: a login form for the saved login is opened
+        navigator.nowAt(BrowserTab)
+        navigator.openURL(urlLogin)
+        waitUntilPageLoad()
+        webFormScreen.waitForLoginForm()
+
+        // Step 2: the keyboard is shown with the saved password option
+        webFormScreen.tapUsernameField()
+
+        // Step 3: the saved password option asks for device authentication
+        webFormScreen.tapUseSavedPasswordButton()
+        loginSettingsScreen.assertPasscodePromptShown()
+
+        // Step 4: the simulator's passcode prompt has no Cancel, so unlock it and close the saved logins
+        // sheet instead, which returns to the web page without filling the saved login
+        loginSettingsScreen.unlockLoginsView()
+        webFormScreen.closeSavedLoginsSheet()
+        webFormScreen.waitForLoginForm()
+        webFormScreen.assertUsernameFieldIsEmpty()
+    }
+
     // https://mozilla.testrail.io/index.php?/cases/view/2306953
     // Smoketest
     func testCreateLoginManually() {
@@ -296,11 +311,7 @@ class LoginTest: BaseTestCase {
         loginSettingsScreen.waitForInitialState()
         loginSettingsScreen.assertInitialButtonStates()
         loginSettingsScreen.createLoginManually()
-        if #unavailable(iOS 16) {
-            loginSettingsScreen.assertLoginCreatedFirstMatch()
-        } else {
-            loginSettingsScreen.assertLoginCreated(for: "https://testweb")
-        }
+        loginSettingsScreen.assertLoginCreated(for: "https://testweb")
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306954
@@ -323,6 +334,7 @@ class LoginTest: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2798587
+    // Regression
     func testVerifyPasswordsSettingMenu() {
         // Go to Settings - Passwords
         openLoginsSettingsFromBrowserTab()
@@ -353,37 +365,33 @@ class LoginTest: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2798590
+    // Regression
     func testSearchSavedLoginsByURL() {
         validateSearchSavedLoginsByUrlOrUsername(searchText: "localhost")
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2798591
+    // Regression
     func testSearchSavedLoginsByUsername() {
         validateSearchSavedLoginsByUrlOrUsername(searchText: "test")
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2798597
     // Smoketest
+    // Regression
     func testVerifyUpdatedPasswordIsSaved() throws {
-        guard #available(iOS 16, *) else {
-            throw XCTSkip("Test not supported on iOS versions prior to iOS 16")
-        }
         validateChangedPasswordSavedState()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2798598
+    // Regression
     func testVerifyUpdatedPasswordIsNotSaved() throws {
-        guard #available(iOS 16, *) else {
-            throw XCTSkip("Test not supported on iOS versions prior to iOS 16")
-        }
         validateChangedPasswordSavedState(isPasswordSaved: false)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/3001341
+    // Regression
     func testLoginFreshInstallMessage() throws {
-        if #unavailable(iOS 17) {
-            throw XCTSkip("setUp() fails to remove app intermittently")
-        }
         if #available(iOS 26, *) {
             throw XCTSkip("setUp() fails to remove app intermittently")
         }
@@ -439,16 +447,19 @@ class LoginTest: BaseTestCase {
     func testDismissedChangesAreNotSaved() {
         openLoginsSettingsFromBrowserTab()
         createLoginManually()
-        let savedCredentials = app.tables[loginList].cells.element(boundBy: 1)
         let passwordCell = app.tables.cells["Password"]
         let editButton = app.buttons["Edit"]
-        savedCredentials.waitAndTap()
+        // The passwords list has an "Edit" button of its own, so tapping before the detail screen has
+        // pushed puts the list into selection mode instead of editing the login.
+        loginSettingsScreen.openLoginAtIndex(defaultNumRowsLoginsList)
         editButton.waitAndTap()
+        // Focus the username field explicitly; relying on auto-focus after Edit is flaky on CI.
+        loginSettingsScreen.tapLoginDetailCellContaining("Username")
         clearAndEnterText(text: "test")
         passwordCell.waitAndTap()
         clearAndEnterText(text: "pass")
         navigator.goto(AutofillPasswordSettings)
-        savedCredentials.waitAndTap()
+        loginSettingsScreen.openLoginAtIndex(defaultNumRowsLoginsList)
         mozWaitForElementToExist(app.tables.cells[loginsListUsernameLabelEdited])
         editButton.waitAndTap()
         passwordCell.waitAndTap()
@@ -459,9 +470,6 @@ class LoginTest: BaseTestCase {
     func testLoginCopyPaste() throws {
         openLoginsSettingsFromBrowserTab()
         createLoginManually()
-        guard #available(iOS 16, *) else {
-            throw XCTSkip("Test not supported on iOS versions prior to iOS 16")
-        }
         validateLoginTextFieldsCanBeCopied(indexField: 0, copiedText: "https://testweb", field: "website")
         if #available(iOS 26, *) {
             if iPad() {
@@ -487,7 +495,6 @@ class LoginTest: BaseTestCase {
 
     private func validateChangedPasswordSavedState(isPasswordSaved: Bool = true) {
         let password = "password"
-        let selectAll = "Select All"
         let submit = "submit"
         saveLogin(givenUrl: testLoginPage)
         openLoginsSettings()
@@ -499,11 +506,13 @@ class LoginTest: BaseTestCase {
         navigator.performAction(Action.OpenNewTabFromTabTray)
         navigator.openURL(testLoginPage)
         waitUntilPageLoad()
+        browserScreen.dismissMicrosurveyIfExists()
         let passworField = app.secureTextFields.firstMatch
         mozWaitForElementToExist(passworField)
         passworField.waitAndTap()
-        passworField.press(forDuration: 1.5)
-        app.staticTexts[selectAll].waitAndTap()
+        revealCalloutMenuItem(labelled: "Select All") {
+            passworField.press(forDuration: 1.5)
+        }.waitAndTap()
         passworField.typeText(password)
         app.buttons[submit].waitAndTap()
 
@@ -521,27 +530,55 @@ class LoginTest: BaseTestCase {
     }
 
     private func validateLoginTextFieldsCanBeCopied(indexField: Int, copiedText: String, field: String) {
-        app.tables[loginList].cells.element(boundBy: defaultNumRowsLoginsList).waitAndTap()
-        // Long tap on the Website field and then tap on Copy
-        app.tables.cells.element(boundBy: indexField).press(forDuration: 1.5)
-        app.staticTexts["Copy"].waitAndTap()
+        loginSettingsScreen.openLoginAtIndex(defaultNumRowsLoginsList)
+        // Long tap on the field and then tap on Copy
+        let fieldCell = app.tables.cells.element(boundBy: indexField)
+        mozWaitForElementToExist(fieldCell)
+        revealCalloutMenuItem(labelled: "Copy") {
+            fieldCell.press(forDuration: 1.5)
+        }.waitAndTap()
         // Validate text was copied
         app.buttons["Passwords"].waitAndTap()
         let passwordSearchField = app.searchFields[passwordssQuery.searchPasswords]
-        if #available(iOS 17, *) {
+        revealCalloutMenuItem(labelled: "Paste") {
             passwordSearchField.press(forDuration: 1.5)
-        } else {
-            passwordSearchField.waitAndTap()
-            passwordSearchField.waitAndTap()
-        }
-        app.staticTexts["Paste"].waitAndTap()
+        }.waitAndTap()
         mozWaitForElementToExist(passwordSearchField)
         XCTAssertEqual(passwordSearchField.value! as? String,
                        copiedText,
                        "The \(field)) text was not copied")
     }
 
+    /// Repeats `gesture` until the edit-callout entry named `label` appears, and returns it. The entry
+    /// is a menuItem, a staticText or a button depending on the iOS version, so all three are polled.
+    private func revealCalloutMenuItem(labelled label: String,
+                                       maxAttempts: Int = 3,
+                                       gesture: () -> Void) -> XCUIElement {
+        let candidates = [app.menuItems[label], app.staticTexts[label], app.buttons[label]]
+        for _ in 0..<maxAttempts {
+            gesture()
+            if let revealed = waitForFirstToExist(candidates, timeout: 5) { return revealed }
+        }
+        XCTFail("The '\(label)' callout entry did not appear after \(maxAttempts) gestures")
+        return candidates[0]
+    }
+
+    private func waitForFirstToExist(_ elements: [XCUIElement], timeout: TimeInterval) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let existing = elements.first(where: { $0.exists }) { return existing }
+            usleep(10000)
+        } while Date() < deadline
+        return nil
+    }
+
     private func clearAndEnterText(text: String) {
+        mozWaitForElementToExist(app.keyboards.firstMatch)
+        // The keyboard does not expand automatically sometimes
+        if app.keyboards.buttons["Continue"].exists {
+            app.keyboards.buttons["Continue"].waitAndTap()
+            mozWaitForElementToNotExist(app.keyboards.buttons["Continue"])
+        }
         mozWaitForElementToExist(app.keyboards.keys["delete"])
         app.keyboards.keys["delete"].press(forDuration: 1.2)
         enterTextInField(typedText: text)
@@ -632,9 +669,12 @@ class LoginTest: BaseTestCase {
             mozWaitForElementToNotExist(app.keyboards.buttons["Continue"])
             mozWaitForElementToExist(app.keyboards.keys.firstMatch)
         }
+        // The first key match on iPad is a zero sized padding key that never becomes hittable,
+        // so the key about to be tapped is the one awaited
         for letter in typedText {
-            print("\(letter)")
-            app.keyboards.keys["\(letter)"].waitAndTap()
+            let key = app.keyboards.keys["\(letter)"]
+            mozWaitElementHittable(element: key, timeout: TIMEOUT)
+            key.tap()
         }
     }
 

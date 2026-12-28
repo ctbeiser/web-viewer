@@ -5,15 +5,19 @@
 import Common
 import Redux
 import XCTest
+import TestKit
 
 @testable import Client
 
-final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
-    private var mockProfile: MockProfile!
+final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility, FeatureFlagTestUtility {
+    internal var mockProfile: MockProfile!
+    internal var mockNimbusLayer: MockNimbusFeatureFlagLayer!
+    private var mockPinnedSites: MockablePinnedSites!
     private var mockWindowManager: MockWindowManager!
-    private var mockStore: MockStoreForMiddleware<AppState>!
+    private var mockTabsPanelTelemetry: MockTabsPanelTelemetry!
+    var mockStore: MockStoreForMiddleware<AppState>!
     private var mockTabManager: MockTabManager!
-    private var summarizerConfigFactory: MockSummarizerConfigFactory!
+    private var mockSummarizerConfigFactory: MockSummarizerConfigFactory!
     private var appState: AppState!
     private let homepageURLString = "internal://local/about/home"
 
@@ -21,16 +25,26 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
     override func setUp() async throws {
         try await super.setUp()
         DependencyHelperMock().bootstrapDependencies()
+
         setIsHostedSummaryEnabled(false)
-        mockProfile = MockProfile()
-        summarizerConfigFactory = MockSummarizerConfigFactory()
+        mockSummarizerConfigFactory = MockSummarizerConfigFactory()
+
+        mockPinnedSites = MockablePinnedSites()
+        mockProfile = makeProfile(injectedPinnedSites: mockPinnedSites)
+        mockNimbusLayer = MockNimbusFeatureFlagLayer()
         mockTabManager = MockTabManager()
         mockTabManager.recentlyAccessedNormalTabs = [createTab(profile: mockProfile)]
         mockWindowManager = MockWindowManager(
             wrappedManager: WindowManagerImplementation(),
             tabManager: mockTabManager
         )
-        DependencyHelperMock().bootstrapDependencies(injectedWindowManager: mockWindowManager)
+        mockTabsPanelTelemetry = MockTabsPanelTelemetry()
+
+        DependencyHelperMock().bootstrapDependencies(
+            injectedWindowManager: mockWindowManager,
+            injectedFeatureFlagProvider: featureFlagsProviderFactory()
+        )
+
         setupStore()
         appState = setupAppState()
     }
@@ -39,7 +53,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         mockProfile = nil
         mockWindowManager = nil
         mockTabManager = nil
-        summarizerConfigFactory = nil
+        mockSummarizerConfigFactory = nil
         DependencyHelperMock().reset()
         resetStore()
         try await super.tearDown()
@@ -61,13 +75,44 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         mockWindowManager.overrideWindows = true
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
         wait(for: [expectation])
         let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? TabPanelMiddlewareAction)
         let actionType = try XCTUnwrap(actionCalled.actionType as? TabPanelMiddlewareActionType)
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabPanelMiddlewareActionType.refreshTabs)
+    }
+
+    @MainActor
+    func testTabsDisplayModel_includesTheWindowsTabGroupsOnlyWhenEnabled() throws {
+        let mockTabManager = try XCTUnwrap(mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager)
+        let groups = TabGroupManager()
+        groups.load([])
+        let groupID = try groups.createGroup(title: "Work")
+        let grouped = Tab(profile: mockProfile, groupID: groupID, windowUUID: .XCTestDefaultUUID)
+        let ungrouped = Tab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
+        mockTabManager.tabGroupManager = groups
+        mockTabManager.tabs = [grouped, ungrouped]
+        mockTabManager.normalTabs = [grouped, ungrouped]
+        mockTabManager.selectedTabGroupID = groupID
+        mockWindowManager.overrideWindows = true
+
+        for enabled in [true, false] {
+            setFeatureFlag(.tabGroups, isEnabled: enabled)
+            mockStore.dispatchedActions.removeAll()
+            let action = ScreenshotAction(windowUUID: .XCTestDefaultUUID,
+                                          tab: grouped,
+                                          actionType: ScreenshotActionType.screenshotTaken)
+
+            createSubject().tabsPanelProvider.legacyMiddleware(appState, action)
+
+            let dispatched = try XCTUnwrap(mockStore.dispatchedActions.first as? TabPanelMiddlewareAction)
+            let model = try XCTUnwrap(dispatched.tabDisplayModel)
+            XCTAssertEqual(model.tabGroups.map(\.id), enabled ? [groupID] : [])
+            XCTAssertEqual(model.selectedTabGroupID, enabled ? groupID : nil)
+            XCTAssertEqual(model.tabs.map(\.groupID), enabled ? [groupID, nil] : [nil, nil])
+        }
     }
 
     func test_screenshotAction_returnsEarlyIfTabManagerDoesNotExistForWindow() {
@@ -85,9 +130,75 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
         wait(for: [expectation], timeout: 0.1)
         XCTAssertTrue(mockWindowManager.windowsWereAccessed)
+    }
+
+    func test_screenshotRestoredAction_triggersRefresh_withoutSavingToDisk() throws {
+        let subject = createSubject()
+        let tab = Tab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
+        let action = ScreenshotAction(
+            windowUUID: .XCTestDefaultUUID,
+            tab: tab,
+            actionType: ScreenshotActionType.screenshotRestored
+        )
+
+        let expectation = XCTestExpectation(description: "Refresh dispatched")
+
+        mockStore.dispatchCalled = {
+            expectation.fulfill()
+        }
+
+        mockWindowManager.overrideWindows = true
+
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
+        wait(for: [expectation])
+        let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? TabPanelMiddlewareAction)
+        let actionType = try XCTUnwrap(actionCalled.actionType as? TabPanelMiddlewareActionType)
+
+        XCTAssertEqual(actionType, TabPanelMiddlewareActionType.refreshTabs)
+        XCTAssertEqual(
+            mockTabManager.tabDidSetScreenshotCalls,
+            0,
+            "screenshotRestored should not write the loaded image back to disk."
+        )
+    }
+
+    func test_prefetchScreenshotsAction_callsPreloadScreenshotForTab() {
+        let subject = createSubject()
+        let tabA = createTab(profile: mockProfile, urlString: "https://firefox.com")
+        mockTabManager.tabsByUUID = [tabA.tabUUID: tabA]
+
+        let action = TabPanelViewAction(
+            panelType: .tabs,
+            tabUUID: tabA.tabUUID,
+            windowUUID: .XCTestDefaultUUID,
+            actionType: TabPanelViewActionType.prefetchScreenshots
+        )
+
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
+
+        XCTAssertEqual(
+            mockTabManager.restoreScreenshotCalls.map { $0.tabUUID },
+            [tabA.tabUUID]
+        )
+    }
+
+    func test_prefetchScreenshotsAction_skipsUnknownUUID() {
+        let subject = createSubject()
+        mockTabManager.tabsByUUID = [:]
+
+        let action = TabPanelViewAction(
+            panelType: .tabs,
+            tabUUID: "not-a-real-uuid",
+            windowUUID: .XCTestDefaultUUID,
+            actionType: TabPanelViewActionType.prefetchScreenshots
+        )
+
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
+
+        XCTAssertTrue(mockTabManager.restoreScreenshotCalls.isEmpty)
     }
 
     // MARK: - Recent Tabs
@@ -104,7 +215,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -113,7 +224,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabManagerMiddlewareActionType.fetchedRecentTabs)
-        XCTAssertEqual(actionCalled.recentTabs?.first?.tabState.title, "www.mozilla.org")
+        XCTAssertEqual(actionCalled.recentTabs?.first?.displayTitle, "www.mozilla.org")
     }
 
     func test_homepageAction_returnsRecentTabs() throws {
@@ -129,7 +240,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -138,7 +249,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabManagerMiddlewareActionType.fetchedRecentTabs)
-        XCTAssertEqual(actionCalled.recentTabs?.first?.tabState.title, "www.mozilla.org")
+        XCTAssertEqual(actionCalled.recentTabs?.first?.displayTitle, "www.mozilla.org")
     }
 
     func test_tabTrayDismissAction_returnsRecentTabs() throws {
@@ -154,7 +265,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -163,7 +274,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabManagerMiddlewareActionType.fetchedRecentTabs)
-        XCTAssertEqual(actionCalled.recentTabs?.first?.tabState.title, "www.mozilla.org")
+        XCTAssertEqual(actionCalled.recentTabs?.first?.displayTitle, "www.mozilla.org")
     }
 
     func test_tabTrayModalSwipedToCloseAction_returnsRecentTabs() throws {
@@ -179,7 +290,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -188,7 +299,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabManagerMiddlewareActionType.fetchedRecentTabs)
-        XCTAssertEqual(actionCalled.recentTabs?.first?.tabState.title, "www.mozilla.org")
+        XCTAssertEqual(actionCalled.recentTabs?.first?.displayTitle, "www.mozilla.org")
     }
 
     func test_tabTrayDoneButtonTappedAction_returnsRecentTabs() throws {
@@ -204,7 +315,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -213,7 +324,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabManagerMiddlewareActionType.fetchedRecentTabs)
-        XCTAssertEqual(actionCalled.recentTabs?.first?.tabState.title, "www.mozilla.org")
+        XCTAssertEqual(actionCalled.recentTabs?.first?.displayTitle, "www.mozilla.org")
     }
 
     func test_topTabsNewTabAction_returnsRecentTabs() throws {
@@ -229,7 +340,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -238,7 +349,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabManagerMiddlewareActionType.fetchedRecentTabs)
-        XCTAssertEqual(actionCalled.recentTabs?.first?.tabState.title, "www.mozilla.org")
+        XCTAssertEqual(actionCalled.recentTabs?.first?.displayTitle, "www.mozilla.org")
     }
 
     func test_topTabsCloseTabAction_returnsRecentTabs() throws {
@@ -254,7 +365,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -263,7 +374,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
 
         XCTAssertEqual(mockStore.dispatchedActions.count, 1)
         XCTAssertEqual(actionType, TabManagerMiddlewareActionType.fetchedRecentTabs)
-        XCTAssertEqual(actionCalled.recentTabs?.first?.tabState.title, "www.mozilla.org")
+        XCTAssertEqual(actionCalled.recentTabs?.first?.displayTitle, "www.mozilla.org")
     }
 
     func test_tapOnCell_fromJumpBackInAction_selectsCorrectTabs() {
@@ -279,7 +390,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         let mockTabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
         mockTabManager?.selectTabExpectation = expectation
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -294,17 +405,17 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject()
 
         let mockTabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
-        let tab = MockTab(profile: MockProfile(databasePrefix: ""), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
         tab.webView = MockTabWebView(tab: tab)
         mockTabManager?.selectedTab = tab
-        summarizerConfigFactory.returnedConfig = .defaultConfig
+        mockSummarizerConfigFactory.returnedConfig = .defaultConfig
 
         mockStore.dispatchCalled = { [weak self] in
             // requestTabInfo dispatches 2 actions, fulfill only when the second action is dispatched.
             guard self?.mockStore.dispatchedActions.count == 2 else { return }
             expectation.fulfill()
         }
-        subject.tabsPanelProvider(
+        subject.tabsPanelProvider.legacyMiddleware(
             appState,
             MainMenuAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -323,13 +434,13 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject()
 
         let mockTabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
-        let tab = MockTab(profile: MockProfile(databasePrefix: ""), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
         mockTabManager?.selectedTab = tab
 
         mockStore.dispatchCalled = {
             expectation.fulfill()
         }
-        subject.tabsPanelProvider(
+        subject.tabsPanelProvider.legacyMiddleware(
             appState,
             MainMenuAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -347,13 +458,13 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject()
 
         let mockTabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
-        let tab = MockTab(profile: MockProfile(databasePrefix: ""), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
         mockTabManager?.selectedTab = tab
 
         mockStore.dispatchCalled = {
             expectation.fulfill()
         }
-        subject.tabsPanelProvider(
+        subject.tabsPanelProvider.legacyMiddleware(
             appState,
             MainMenuAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -371,13 +482,13 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject()
 
         let mockTabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
-        let tab = MockTab(profile: MockProfile(databasePrefix: ""), windowUUID: .XCTestDefaultUUID, isHomePage: true)
+        let tab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID, isHomePage: true)
         mockTabManager?.selectedTab = tab
 
         mockStore.dispatchCalled = {
             expectation.fulfill()
         }
-        subject.tabsPanelProvider(
+        subject.tabsPanelProvider.legacyMiddleware(
             appState,
             MainMenuAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -395,13 +506,13 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject()
 
         let mockTabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
-        let tab = MockTab(profile: MockProfile(databasePrefix: ""), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
         mockTabManager?.selectedTab = tab
 
         mockStore.dispatchCalled = {
             expectation.fulfill()
         }
-        subject.tabsPanelProvider(
+        subject.tabsPanelProvider.legacyMiddleware(
             appState,
             MainMenuAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -420,14 +531,14 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject()
 
         let mockTabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
-        let tab = MockTab(profile: MockProfile(databasePrefix: ""), windowUUID: .XCTestDefaultUUID)
+        let tab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
         tab.overrideReaderModeState = .active
         mockTabManager?.selectedTab = tab
 
         mockStore.dispatchCalled = {
             expectation.fulfill()
         }
-        subject.tabsPanelProvider(
+        subject.tabsPanelProvider.legacyMiddleware(
             appState,
             MainMenuAction(
                 windowUUID: .XCTestDefaultUUID,
@@ -441,6 +552,31 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertEqual(action.currentTabInfo?.readerModeConfiguration.isActive, true)
     }
 
+    func testRequestTabInfo_dispatchesMainMenuAction_withAccountData() throws {
+        let subject = createSubject()
+        let expectation = XCTestExpectation(description: "Main Menu tab info with account data is dispatched.")
+        let tabManager = mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager
+        tabManager?.selectedTab = MockTab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
+
+        mockStore.dispatchCalled = { expectation.fulfill() }
+
+        subject.tabsPanelProvider.legacyMiddleware(
+            appState,
+            MainMenuAction(
+                windowUUID: .XCTestDefaultUUID,
+                actionType: MainMenuMiddlewareActionType.requestTabInfo
+            )
+        )
+        wait(for: [expectation])
+
+        // `requestTabInfo` builds the menu's tab info, which must carry the account header the menu renders
+        // (the menu reads `currentTabInfo.accountData`).
+        let action = try XCTUnwrap(mockStore.dispatchedActions.first as? MainMenuAction)
+        let accountData = try XCTUnwrap(action.currentTabInfo?.accountData)
+        // With no signed-in account in the test environment, the menu shows the signed-out header.
+        XCTAssertEqual(accountData.title, String.MainMenu.Account.SignedOutTitle)
+    }
+
     func test_shortcutsLibraryAction_switchTabToastButtonPressed_selectsTab() throws {
         let subject = createSubject()
         let tab = Tab(profile: mockProfile, windowUUID: .XCTestDefaultUUID)
@@ -450,7 +586,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: ShortcutsLibraryActionType.switchTabToastButtonTapped
         )
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
         let selectedTab = mockWindowManager.tabManager(for: .XCTestDefaultUUID)!.selectedTab
 
         XCTAssertEqual(selectedTab, tab)
@@ -465,10 +601,74 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             actionType: ShortcutsLibraryActionType.initialize
         )
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
         let selectedTab = mockWindowManager.tabManager(for: .XCTestDefaultUUID)!.selectedTab
 
         XCTAssertNotEqual(selectedTab, tab)
+    }
+
+    func test_mainMenuAddToShortcutsAction_dispatchesShortcutPinnedTelemetryAction() throws {
+        let subject = createSubject()
+        let tab = createTab(profile: mockProfile, urlString: "https://www.mozilla.org")
+        mockTabManager.tabForUUID = tab
+        let action = MainMenuAction(
+            windowUUID: .XCTestDefaultUUID,
+            actionType: MainMenuActionType.tapAddToShortcuts,
+            tabID: tab.tabUUID
+        )
+
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
+
+        let dispatchedAction = try XCTUnwrap(mockStore.dispatchedActions.first as? TopSitesAction)
+        let actionType = try XCTUnwrap(dispatchedAction.actionType as? TopSitesActionType)
+
+        XCTAssertEqual(actionType, .shortcutPinned)
+        XCTAssertEqual(dispatchedAction.shortcutPinnedSource, .appMenu)
+        XCTAssertEqual(mockPinnedSites.addPinnedTopSiteCalledCount, 1)
+    }
+
+    func test_mainMenuAddToShortcutsAction_withoutTab_doesNotDispatchShortcutPinnedTelemetryAction() {
+        let subject = createSubject()
+        let action = MainMenuAction(
+            windowUUID: .XCTestDefaultUUID,
+            actionType: MainMenuActionType.tapAddToShortcuts
+        )
+
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
+
+        XCTAssertTrue(mockStore.dispatchedActions.isEmpty)
+    }
+
+    func test_mainMenuRemoveFromShortcutsAction_dispatchesShortcutUnpinnedTelemetryAction() throws {
+        let subject = createSubject()
+        let tab = createTab(profile: mockProfile, urlString: "https://www.mozilla.org")
+        mockTabManager.tabForUUID = tab
+        let action = MainMenuAction(
+            windowUUID: .XCTestDefaultUUID,
+            actionType: MainMenuActionType.tapRemoveFromShortcuts,
+            tabID: tab.tabUUID
+        )
+
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
+
+        let dispatchedAction = try XCTUnwrap(mockStore.dispatchedActions.first as? TopSitesAction)
+        let actionType = try XCTUnwrap(dispatchedAction.actionType as? TopSitesActionType)
+
+        XCTAssertEqual(actionType, .shortcutUnpinned)
+        XCTAssertEqual(dispatchedAction.shortcutUnpinnedSource, .appMenu)
+        XCTAssertEqual(mockPinnedSites.removeFromPinnedTopSitesCalledCount, 1)
+    }
+
+    func test_mainMenuRemoveFromShortcutsAction_withoutTab_doesNotDispatchShortcutUnpinnedTelemetryAction() {
+        let subject = createSubject()
+        let action = MainMenuAction(
+            windowUUID: .XCTestDefaultUUID,
+            actionType: MainMenuActionType.tapRemoveFromShortcuts
+        )
+
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
+
+        XCTAssertTrue(mockStore.dispatchedActions.isEmpty)
     }
 
     // MARK: - Tab Peek Actions
@@ -488,7 +688,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -513,7 +713,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -543,7 +743,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -568,7 +768,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -593,7 +793,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -618,7 +818,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -643,7 +843,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -668,7 +868,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
             expectation.fulfill()
         }
 
-        subject.tabsPanelProvider(appState, action)
+        subject.tabsPanelProvider.legacyMiddleware(appState, action)
 
         wait(for: [expectation])
 
@@ -677,12 +877,146 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         XCTAssertFalse(actionCalled.tabPeekModel?.canCopyURL ?? false)
     }
 
+    // MARK: Test addNewTab action
+
+    func testAddNewTab_callsAddNewTabTelemetry_forNormalTabs() {
+        let addNewTabAction = TabPanelViewModernAction.addNewTab(ofType: .normal)
+        let subject = createSubject()
+
+        subject.modernProvider(appState, addNewTabAction, .XCTestDefaultUUID)
+
+        XCTAssertEqual(mockTabsPanelTelemetry.newTabButtonCalled.callCount, 1)
+        XCTAssertEqual(mockTabsPanelTelemetry.newTabButtonCalled.withMode, TabsPanelTelemetry.Mode.normal)
+    }
+
+    func testAddNewTab_callsAddNewTabTelemetry_forPrivateTabs() {
+        let addNewTabAction = TabPanelViewModernAction.addNewTab(ofType: .private)
+        let subject = createSubject()
+
+        subject.modernProvider(appState, addNewTabAction, .XCTestDefaultUUID)
+
+        XCTAssertEqual(mockTabsPanelTelemetry.newTabButtonCalled.callCount, 1)
+        XCTAssertEqual(mockTabsPanelTelemetry.newTabButtonCalled.withMode, TabsPanelTelemetry.Mode.private)
+    }
+
+    func testAddNewTab_addsNewNormalTab_andSelectsNewNormalTab() throws {
+        let mockTabManager = try XCTUnwrap(mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager)
+        let addNewTabAction = TabPanelViewModernAction.addNewTab(ofType: .normal)
+        let expectation = XCTestExpectation(description: "Tab should be selected")
+        mockTabManager.selectTabExpectation = expectation
+
+        let subject = createSubject()
+
+        XCTAssertEqual(mockTabManager.tabs.count, 0)
+        XCTAssertNil(mockTabManager.selectedTab)
+
+        subject.modernProvider(appState, addNewTabAction, .XCTestDefaultUUID)
+
+        wait(for: [expectation], timeout: 1.0)
+
+        XCTAssertTrue(mockTabManager.addTabWasCalled)
+        XCTAssertEqual(mockTabManager.lastSelectedTabs.count, 1)
+        XCTAssertEqual(mockTabManager.lastSelectedTabs.first?.isNormal, true)
+    }
+
+    func testAddNewTab_addsNewPrivateTab_andSelectsNewPrivateTab() throws {
+        let mockTabManager = try XCTUnwrap(mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager)
+        let addNewTabAction = TabPanelViewModernAction.addNewTab(ofType: .private)
+        let expectation = XCTestExpectation(description: "Tab should be selected")
+        mockTabManager.selectTabExpectation = expectation
+
+        let subject = createSubject()
+
+        XCTAssertEqual(mockTabManager.tabs.count, 0)
+        XCTAssertNil(mockTabManager.selectedTab)
+
+        subject.modernProvider(appState, addNewTabAction, .XCTestDefaultUUID)
+
+        wait(for: [expectation], timeout: 1.0)
+
+        XCTAssertTrue(mockTabManager.addTabWasCalled)
+        XCTAssertEqual(mockTabManager.lastSelectedTabs.count, 1)
+        XCTAssertEqual(mockTabManager.lastSelectedTabs.first?.isPrivate, true)
+    }
+
+    func testAddNewTab_dispatchesDismissTabTrayAction() throws {
+        let addNewTabAction = TabPanelViewModernAction.addNewTab(ofType: .private)
+        let subject = createSubject()
+        let expectation = XCTestExpectation(description: "General browser action is dispatched")
+        mockStore.dispatchCalled = {
+            expectation.fulfill()
+        }
+
+        subject.modernProvider(appState, addNewTabAction, .XCTestDefaultUUID)
+        wait(for: [expectation])
+
+        _ = try XCTUnwrap(
+            mockStore.dispatchedActions.first(where: {
+                ($0.actionType as? TabTrayActionType) == .dismissTabTray
+            })
+        )
+    }
+
+    func testAddNewTab_doesNotDispatchShowOverlayAction_whenTabTrayUIExperimentsEnabled() {
+        setFeatureFlag(.tabTrayUIExperiments, isEnabled: true)
+
+        let addNewTabAction = TabPanelViewModernAction.addNewTab(ofType: .private)
+        let subject = createSubject()
+        let expectation = XCTestExpectation(description: "showOverlay action dispatched")
+        mockStore.dispatchCalled = {
+            expectation.fulfill()
+        }
+
+        subject.modernProvider(appState, addNewTabAction, .XCTestDefaultUUID)
+        wait(for: [expectation])
+
+        XCTAssertNil(
+            mockStore.dispatchedActions.first(where: {
+                ($0.actionType as? GeneralBrowserActionType) == .showOverlay
+            })
+        )
+    }
+
+    func testAddNewTab_dispatchShowOverlayAction_whenTabTrayUIExperimentsDisabled() throws {
+        setFeatureFlag(.tabTrayUIExperiments, isEnabled: false)
+
+        let addNewTabAction = TabPanelViewModernAction.addNewTab(ofType: .private)
+        let subject = createSubject()
+        let expectation = XCTestExpectation(description: "showOverlay action dispatched")
+        mockStore.dispatchCalled = {
+            expectation.fulfill()
+        }
+
+        subject.modernProvider(appState, addNewTabAction, .XCTestDefaultUUID)
+        wait(for: [expectation])
+
+        _ = try XCTUnwrap(
+            mockStore.dispatchedActions.first(where: {
+                ($0.actionType as? GeneralBrowserActionType) == .showOverlay
+            })
+        )
+    }
+
+    @MainActor
+    func testAddNewTab_joinsTheSelectedTabGroupOnlyForNormalTabs() throws {
+        let mockTabManager = try XCTUnwrap(mockWindowManager.tabManager(for: .XCTestDefaultUUID) as? MockTabManager)
+        let groupID = UUID()
+        mockTabManager.selectedTabGroupID = groupID
+        let subject = createSubject()
+
+        subject.modernProvider(appState, TabPanelViewModernAction.addNewTab(ofType: .normal), .XCTestDefaultUUID)
+        subject.modernProvider(appState, TabPanelViewModernAction.addNewTab(ofType: .private), .XCTestDefaultUUID)
+
+        XCTAssertEqual(mockTabManager.addedTabs.map(\.groupID), [groupID, nil])
+    }
+
     // MARK: - Helpers
     private func createSubject() -> TabManagerMiddleware {
         return TabManagerMiddleware(
             profile: mockProfile,
             windowManager: mockWindowManager,
-            summarizerConfigFactory: summarizerConfigFactory
+            summarizerConfigFactory: mockSummarizerConfigFactory,
+            tabsPanelTelemetry: mockTabsPanelTelemetry
         )
     }
 
@@ -699,7 +1033,7 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
     }
 
     private func setIsHostedSummaryEnabled(_ isEnabled: Bool) {
-        return FxNimbus.shared.features.hostedSummarizerFeature.with { _, _ in
+        return FxNimbus.shared.features.hostedSummarizerFeature.with { _ in
             return HostedSummarizerFeature(enabled: isEnabled)
         }
     }
@@ -719,14 +1053,5 @@ final class TabManagerMiddlewareTests: XCTestCase, StoreTestUtility {
         )
         self.appState = appState
         return appState
-    }
-
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
-    }
-
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
     }
 }

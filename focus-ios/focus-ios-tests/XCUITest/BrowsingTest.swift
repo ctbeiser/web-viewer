@@ -19,27 +19,18 @@ class BrowsingTest: BaseTestCase {
 
         // Tap Share button
         // https://mozilla.testrail.io/index.php?/cases/view/1569888
-        let shareButton: XCUIElement
-        if #available(iOS 14, *) {
-            shareButton = app.cells.buttons["Share Page With…"]
-        } else {
-            shareButton = app.cells["Share Page With..."]
-        }
+        let shareButton = app.cells.buttons["Share Page With…"]
         waitForExistence(shareButton)
         waitForHittable(shareButton)
         shareButton.tap()
 
-        // Launch external app
-        let RemindersApp: XCUIElement
-        if #available(iOS 17, *) {
-            RemindersApp = app.collectionViews.scrollViews.cells["Reminders"]
-        } else {
-            if iPad() {
-                RemindersApp = app.collectionViews.scrollViews.cells.element(boundBy: 0)
-            } else {
-                RemindersApp = app.collectionViews.scrollViews.cells.element(boundBy: 1)
-            }
+        // The iPhone Duo simulator has no Reminders app, so it isn't offered in the share sheet
+        if iPhoneDuo() {
+            return
         }
+
+        // Launch external app
+        let RemindersApp = app.collectionViews.scrollViews.cells["Reminders"]
         waitForExistence(RemindersApp)
         waitForHittable(RemindersApp)
         RemindersApp.tap()
@@ -144,5 +135,32 @@ class BrowsingTest: BaseTestCase {
             app.swipeDown()
             waitForNoExistence(collapsedTruncatedurltextTextView)
         }
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/4104980
+    func testXssAccountTakeover() throws {
+        let pocURL = "https://firefoxuxss.v12.sh"
+        try skipIfSiteIsDown(pocURL)
+        loadWebPage(pocURL)
+        waitForWebPageLoad()
+
+        waitForExistence(app.otherElements["Firefox Focus UXSS POC"])
+        let buttons = [ "Google", "X", "YouTube", "Reddit" ]
+        buttons.forEach { button in
+            waitForExistence(app.buttons[button])
+        }
+
+        for _ in 0...5 {
+            app.buttons["X"].tap()
+            waitForWebPageLoad()
+            app.buttons["Back"].tap()
+            waitForWebPageLoad()
+            waitForExistence(app.otherElements["Firefox Focus UXSS POC"])
+        }
+
+        app.buttons["Google"].tap()
+        waitForNoExistence(app.buttons["Google"])
+        waitForWebPageLoad()
+        waitForExistence(app.webViews.staticTexts["Redirecting you to https://qrshaka.fun/poc/b.php?redirect=1"])
     }
 }

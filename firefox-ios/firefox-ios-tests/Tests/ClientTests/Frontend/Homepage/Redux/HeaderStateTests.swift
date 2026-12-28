@@ -7,17 +7,21 @@ import XCTest
 
 @testable import Client
 
+@MainActor
 final class HeaderStateTests: XCTestCase {
-    private var mockWorldCupStore: MockWorldCupStore!
+    private var mockQuickAnswersStore: MockQuickAnswersStore!
+    private var mockFeatureFlags: MockNimbusFeatureFlags!
 
-    override func setUp() {
-        super.setUp()
-        mockWorldCupStore = MockWorldCupStore()
+    override func setUp() async throws {
+        try await super.setUp()
+        mockQuickAnswersStore = MockQuickAnswersStore()
+        mockFeatureFlags = MockNimbusFeatureFlags()
     }
 
-    override func tearDown() {
-        mockWorldCupStore = nil
-        super.tearDown()
+    override func tearDown() async throws {
+        mockQuickAnswersStore = nil
+        mockFeatureFlags = nil
+        try await super.tearDown()
     }
 
     func tests_initialState_returnsExpectedState() {
@@ -25,72 +29,16 @@ final class HeaderStateTests: XCTestCase {
 
         XCTAssertEqual(initialState.windowUUID, .XCTestDefaultUUID)
         XCTAssertFalse(initialState.isPrivate)
-        XCTAssertFalse(initialState.showiPadSetup)
-        XCTAssertTrue(initialState.isWorldCupSectionEnabled)
+        XCTAssertFalse(initialState.showQuickAnswersButton)
     }
 
-    @MainActor
-    func test_worldCupDidUpdate_sectionEnabled_setsFlagTrue() {
-        let initialState = createSubject()
-        let reducer = headerReducer()
-
-        let newState = reducer(
-            initialState,
-            WorldCupAction(
-                windowUUID: .XCTestDefaultUUID,
-                actionType: WorldCupMiddlewareActionType.didUpdate,
-                shouldShowHomepageWorldCupSection: true
-            )
-        )
-
-        XCTAssertTrue(newState.isWorldCupSectionEnabled)
-    }
-
-    @MainActor
-    func test_worldCupDidUpdate_sectionDisabled_setsFlagFalse() {
-        let initialState = createSubject()
-        let reducer = headerReducer()
-
-        let newState = reducer(
-            initialState,
-            WorldCupAction(
-                windowUUID: .XCTestDefaultUUID,
-                actionType: WorldCupMiddlewareActionType.didUpdate,
-                shouldShowHomepageWorldCupSection: false
-            )
-        )
-
-        XCTAssertFalse(newState.isWorldCupSectionEnabled)
-    }
-
-    @MainActor
-    func test_viewWillAppearAction_returnsExpectedState() {
-        let initialState = createSubject()
-        let reducer = headerReducer()
-
-        let newState = reducer(
-            initialState,
-            HomepageAction(
-                showiPadSetup: true,
-                windowUUID: .XCTestDefaultUUID,
-                actionType: HomepageActionType.viewWillAppear
-            )
-        )
-
-        XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertFalse(newState.isPrivate)
-        XCTAssertTrue(newState.showiPadSetup)
-    }
-
-    @MainActor
     func test_initializeAction_returnsExpectedState() {
         let initialState = createSubject()
         let reducer = headerReducer()
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             HomepageAction(
-                showiPadSetup: true,
                 windowUUID: .XCTestDefaultUUID,
                 actionType: HomepageActionType.initialize
             )
@@ -98,63 +46,167 @@ final class HeaderStateTests: XCTestCase {
 
         XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
         XCTAssertFalse(newState.isPrivate)
-        XCTAssertTrue(newState.showiPadSetup)
     }
 
-    @MainActor
-    func test_initializeAction_withoutIpadSetup_returnsExpectedState() {
-        let initialState = createSubject()
-        let reducer = headerReducer()
-
-        let newState = reducer(
-            initialState,
-            HomepageAction(
-                showiPadSetup: false,
-                windowUUID: .XCTestDefaultUUID,
-                actionType: HomepageActionType.initialize
-            )
-        )
-
-        XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertFalse(newState.isPrivate)
-        XCTAssertFalse(newState.showiPadSetup)
-    }
-
-    func test_init_worldCupFeatureAndSectionEnabled_setsWorldCupFlagTrue() {
-        mockWorldCupStore.isFeatureEnabled = true
-        mockWorldCupStore.isHomepageSectionEnabled = true
+    func test_init_quickAnswersEnabled_setsShowQuickAnswersButtonTrue() {
+        mockQuickAnswersStore.isQuickAnswersEnabled = true
 
         let state = createSubject()
 
-        XCTAssertTrue(state.isWorldCupSectionEnabled)
+        XCTAssertTrue(state.showQuickAnswersButton)
     }
 
-    func test_init_worldCupFeatureDisabled_setsWorldCupFlagFalse() {
-        mockWorldCupStore.isFeatureEnabled = false
-        mockWorldCupStore.isHomepageSectionEnabled = true
+    func test_init_quickAnswersDisabled_setsShowQuickAnswersButtonFalse() {
+        mockQuickAnswersStore.isQuickAnswersEnabled = false
 
         let state = createSubject()
 
-        XCTAssertFalse(state.isWorldCupSectionEnabled)
+        XCTAssertFalse(state.showQuickAnswersButton)
     }
 
-    func test_init_worldCupSectionDisabled_setsWorldCupFlagFalse() {
-        mockWorldCupStore.isFeatureEnabled = true
-        mockWorldCupStore.isHomepageSectionEnabled = false
-
-        let state = createSubject()
-
-        XCTAssertFalse(state.isWorldCupSectionEnabled)
-    }
-
-    func test_init_privateMode_forcesWorldCupFlagFalse_evenWhenStoreEnabled() {
-        mockWorldCupStore.isFeatureEnabled = true
-        mockWorldCupStore.isHomepageSectionEnabled = true
+    func test_init_privateMode_forcesShowQuickAnswersButtonFalse_evenWhenStoreEnabled() {
+        mockQuickAnswersStore.isQuickAnswersEnabled = true
 
         let state = createSubject(isPrivate: true)
 
         XCTAssertTrue(state.isPrivate)
-        XCTAssertFalse(state.isWorldCupSectionEnabled)
+        XCTAssertFalse(state.showQuickAnswersButton)
+    }
+
+    func test_init_storeShouldStartGlow_setsShouldStartQuickAnswersButtonGlowTrue() {
+        mockQuickAnswersStore.shouldStartEntryPointButtonGlow = true
+
+        let state = createSubject()
+
+        XCTAssertTrue(state.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_init_storeShouldNotStartGlow_setsShouldStartQuickAnswersButtonGlowFalse() {
+        mockQuickAnswersStore.shouldStartEntryPointButtonGlow = false
+
+        let state = createSubject()
+
+        XCTAssertFalse(state.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_quickAnswersDidUpdateSettings_shouldStartGlow_setsShouldStartQuickAnswersButtonGlowTrue() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                shouldStartEntryPointButtonGlow: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertTrue(newState.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_quickAnswersDidUpdateSettings_shouldNotStartGlow_setsShouldStartQuickAnswersButtonGlowFalse() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                shouldStartEntryPointButtonGlow: false,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertFalse(newState.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_quickAnswersDidUpdateSettings_withoutGlowValue_setsShouldStartQuickAnswersButtonGlowFalse() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertFalse(newState.shouldStartQuickAnswersButtonGlow)
+    }
+
+    func test_quickAnswersDidUpdateSettings_enabled_setsShowQuickAnswersButtonTrue() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertTrue(newState.showQuickAnswersButton)
+    }
+
+    func test_quickAnswersDidUpdateSettings_disabled_setsShowQuickAnswersButtonFalse() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: false,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertFalse(newState.showQuickAnswersButton)
+    }
+
+    func test_quickAnswersDidUpdateSettings_enabledInPrivateMode_setsShowQuickAnswersButtonFalse() {
+        let initialState = createSubject(isPrivate: true)
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            QuickAnswersMiddlewareAction(
+                isQuickAnswersEnabled: true,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: QuickAnswersMiddlewareActionType.didUpdateSettings
+            )
+        )
+
+        XCTAssertFalse(newState.showQuickAnswersButton)
+    }
+
+    func test_init_foxDashFlagEnabled_setsIsFoxDashEnabledTrue() {
+        mockFeatureFlags.enabledFlags = [.foxDash]
+
+        let state = createSubject()
+
+        XCTAssertTrue(state.isFoxDashEnabled)
+    }
+
+    func test_init_foxDashFlagDisabled_setsIsFoxDashEnabledFalse() {
+        let state = createSubject()
+
+        XCTAssertFalse(state.isFoxDashEnabled)
+    }
+
+    func test_init_foxDashFlagEnabledInPrivateMode_setsIsFoxDashEnabledFalse() {
+        mockFeatureFlags.enabledFlags = [.foxDash]
+
+        let state = createSubject(isPrivate: true)
+
+        XCTAssertFalse(state.isFoxDashEnabled)
     }
 
     // MARK: - Private
@@ -162,7 +214,8 @@ final class HeaderStateTests: XCTestCase {
         return HeaderState(
             windowUUID: .XCTestDefaultUUID,
             isPrivate: isPrivate,
-            worldCupStore: mockWorldCupStore
+            quickAnswersStore: mockQuickAnswersStore,
+            featureFlagsProvider: mockFeatureFlags
         )
     }
 

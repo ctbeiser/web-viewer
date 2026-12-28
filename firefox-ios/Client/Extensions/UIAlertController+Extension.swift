@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Common
+import Shared
 import UIKit
 
 typealias UIAlertActionCallback = (UIAlertAction) -> Void
@@ -67,24 +69,31 @@ extension UIAlertController {
      */
     class func deleteLoginAlertWithDeleteCallback(
         _ deleteCallback: @escaping UIAlertActionCallback,
-        hasSyncedLogins: Bool) -> UIAlertController {
+        hasSyncedLogins: Bool,
+        usesUpdatedSyncStrings: Bool
+    ) -> UIAlertController {
+        let title: String = usesUpdatedSyncStrings ? .DeleteLoginAlert.Title : .DeleteLoginAlertTitle
         let deleteAlert: UIAlertController
         if hasSyncedLogins {
+            let message: String = usesUpdatedSyncStrings
+                ? String(format: .DeleteLoginAlert.SyncedMessage, AppName.shortName.rawValue)
+                : .DeleteLoginAlertSyncedMessage
             deleteAlert = UIAlertController(
-                title: .DeleteLoginAlertTitle,
-                message: .DeleteLoginAlertSyncedMessage,
+                title: title,
+                message: message,
                 preferredStyle: .alert
             )
         } else {
             deleteAlert = UIAlertController(
-                title: .DeleteLoginAlertTitle,
+                title: title,
                 message: .DeleteLoginAlertLocalMessage,
                 preferredStyle: .alert
             )
         }
 
         let cancelAction = UIAlertAction(title: .DeleteLoginAlertCancel, style: .default, handler: nil)
-        let deleteAction = UIAlertAction(title: .DeleteLoginAlertDelete, style: .destructive, handler: deleteCallback)
+        let deleteTitle: String = usesUpdatedSyncStrings ? .DeleteLoginAlert.DeleteButtonTitle : .DeleteLoginAlertDelete
+        let deleteAction = UIAlertAction(title: deleteTitle, style: .destructive, handler: deleteCallback)
 
         deleteAlert.addAction(cancelAction)
         deleteAlert.addAction(deleteAction)
@@ -92,7 +101,8 @@ extension UIAlertController {
         return deleteAlert
     }
 
-    class func addShortcutAlert() -> UIAlertController {
+    /// FXIOS-15928 - App crashes when dynamic type changes on iOS 26
+    class func addShortcutAlert(saveHandler: @escaping (URL) -> Void) -> UIAlertController {
         let alert = UIAlertController(
             title: .FirefoxHomepage.Shortcuts.AddShortcut.AlertTitle,
             message: .FirefoxHomepage.Shortcuts.AddShortcut.AlertDescription,
@@ -107,10 +117,16 @@ extension UIAlertController {
         let saveAction = UIAlertAction(
             title: .FirefoxHomepage.Shortcuts.AddShortcut.SaveButtonTitle,
             style: .default
-        )
+        ) { [weak alert] _ in
+            guard let text = alert?.textFields?.first?.text,
+                  let url = URIFixup.getURL(text)
+            else { return }
+
+            saveHandler(url)
+        }
         saveAction.isEnabled = false
 
-        alert.addTextField { textField in
+        alert.addTextField { [weak saveAction] textField in
             textField.placeholder = .FirefoxHomepage.Shortcuts.AddShortcut.URLTextFieldPlaceholder
             textField.keyboardType = .URL
             textField.autocapitalizationType = .none
@@ -119,9 +135,9 @@ extension UIAlertController {
             textField.clearButtonMode = .whileEditing
             textField.accessibilityIdentifier =
                 AccessibilityIdentifiers.FirefoxHomepage.TopSites.AddShortcutAlert.urlTextField
-            textField.addAction(UIAction { [weak textField, weak saveAction] _ in
-                let text = textField?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                saveAction?.isEnabled = !text.isEmpty
+            textField.addAction(UIAction { [weak textField] _ in
+                let text = textField?.text ?? ""
+                saveAction?.isEnabled = URIFixup.getURL(text) != nil
             }, for: .editingChanged)
         }
 
@@ -129,5 +145,29 @@ extension UIAlertController {
         alert.addAction(saveAction)
 
         return alert
+    }
+
+    class func cameraAccessDisabledAlert(okayCallback: UIAlertActionCallback? = nil) -> UIAlertController {
+        let featureFlagsProvider: FeatureFlagProviding = AppContainer.shared.resolve()
+        let alertMessage: String = featureFlagsProvider.isEnabled(.googleLens) ?
+            String(format: .CameraAccess.DisabledAlertMessage, AppName.shortName.rawValue)
+            : .ScanQRCodePermissionErrorMessage
+
+        let alert = UIAlertController(
+            title: "",
+            message: alertMessage,
+            preferredStyle: .alert
+        )
+
+        alert.addAction(UIAlertAction(title: .OKString, style: .default, handler: okayCallback))
+        return alert
+    }
+
+    func applyNovaActionTint(_ theme: Theme) {
+        // The violet action tint only applies below iOS 26
+        guard #unavailable(iOS 26.0) else { return }
+        let featureFlagsProvider: FeatureFlagProviding = AppContainer.shared.resolve()
+        guard featureFlagsProvider.isEnabled(.novaDesign) else { return }
+        view.tintColor = theme.colors.actionPrimary
     }
 }

@@ -58,25 +58,31 @@ enum UX {
         static let titleFontRegular = FXFontStyles.Regular.title1.scaledSwiftUIFont()
         static let bodyFont = FXFontStyles.Regular.subheadline.scaledSwiftUIFont()
         // TODO: FXIOS-14022 Check Japanese alignment depeding on the experiment branch
-        static func isJapanLocale(languageCode: String? = Locale.current.languageCode) -> Bool {
+        static func isJapanLocale(languageCode: String? = Locale.current.language.languageCode?.identifier) -> Bool {
             languageCode == "ja"
         }
 
-        static func titleFont(forLanguageCode languageCode: String? = Locale.current.languageCode) -> DynamicFont {
+        static func titleFont(
+            forLanguageCode languageCode: String? = Locale.current.language.languageCode?.identifier
+        ) -> DynamicFont {
             isJapanLocale(languageCode: languageCode) ? titleFontRegular : titleFont
         }
 
-        static func textAlignment(forLanguageCode languageCode: String? = Locale.current.languageCode) -> TextAlignment {
+        static func textAlignment(
+            forLanguageCode languageCode: String? = Locale.current.language.languageCode?.identifier
+        ) -> TextAlignment {
             isJapanLocale(languageCode: languageCode) ? .leading : .center
         }
 
         static func horizontalAlignment(
-            forLanguageCode languageCode: String? = Locale.current.languageCode
+            forLanguageCode languageCode: String? = Locale.current.language.languageCode?.identifier
         ) -> HorizontalAlignment {
             isJapanLocale(languageCode: languageCode) ? .leading : .center
         }
 
-        static func frameAlignment(forLanguageCode languageCode: String? = Locale.current.languageCode) -> Alignment {
+        static func frameAlignment(
+            forLanguageCode languageCode: String? = Locale.current.language.languageCode?.identifier
+        ) -> Alignment {
             isJapanLocale(languageCode: languageCode) ? .leading : .center
         }
 
@@ -113,8 +119,8 @@ enum UX {
         static let containerSpacing: CGFloat = 0
     }
 
-    struct Onboarding {
-        struct Spacing {
+    enum Onboarding {
+        enum Spacing {
             static let standard: CGFloat = 20
             static let small: CGFloat = 10
             static let contentPadding: CGFloat = 24
@@ -122,18 +128,18 @@ enum UX {
             static let vertical: CGFloat = 16
         }
 
-        struct Font {
+        enum Font {
             static let skipButtonSizeCap: CGFloat = 23
         }
 
-        struct Layout {
+        enum Layout {
             static let logoSize = CGSize(width: 150, height: 150)
             static let buttonCornerRadius: CGFloat = 12
         }
     }
 
-    struct LaunchScreen {
-        struct Logo {
+    enum LaunchScreen {
+        enum Logo {
             static let rotationDuration: TimeInterval = 2.0
             static let rotationAngle: Double = .pi * 2.0
             static let animationKey = "rotationAnimation"

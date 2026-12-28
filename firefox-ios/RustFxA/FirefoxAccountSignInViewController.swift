@@ -21,8 +21,6 @@ enum FxASignInParentType {
 }
 
 public enum NotificationPermissionRequestBehavior {
-    /// Automatically determine based on the telemetry object (parent type)
-    case automatic
     /// Explicitly request notification permission
     case request
     /// Explicitly do not request notification permission
@@ -31,7 +29,7 @@ public enum NotificationPermissionRequestBehavior {
 
 /// ViewController handling Sign In through QR Code or Email address
 class FirefoxAccountSignInViewController: UIViewController, Themeable {
-    struct UX {
+    enum UX {
         static let horizontalPadding: CGFloat = 16
         static let buttonCornerRadius: CGFloat = 8
         static let buttonVerticalInset: CGFloat = 12
@@ -51,6 +49,9 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
     weak var qrCodeNavigationHandler: QRCodeNavigationHandler?
     var currentWindowUUID: UUID? { windowUUID }
 
+    let shouldUsePrivateOverride: Bool
+    var shouldBeInPrivateTheme: Bool { return false }
+
     /// This variable is used to track parent page that launched this sign in VC.
     /// telemetryObject deduced from parentType initializer is sent with telemetry events on button click
     private let telemetryObject: TelemetryWrapper.EventObject
@@ -66,6 +67,7 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
     // UI
     private lazy var scrollView: UIScrollView = .build { view in
         view.backgroundColor = .clear
+        view.contentInsetAdjustmentBehavior = .always
     }
 
     private lazy var containerView: UIView = .build { view in
@@ -84,7 +86,7 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
     }
 
     private let pairImageView: UIImageView = .build { imageView in
-        imageView.image = UIImage(named: ImageIdentifiers.signinSync)
+        imageView.image = UIImage(named: StandardIllustrationIdentifiers.Exports.illSyncSignedInCamera)
         imageView.contentMode = .scaleAspectFit
     }
 
@@ -101,10 +103,13 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
                 guard let url = try? result.get(), let host = url.host else { return }
 
                 let font = FXFontStyles.Regular.headline.scaledFont()
+                // `FXFontStyles.Bold.headline` is semibold, same as the regular headline, so the URL is given a
+                // true bold weight at the same text style to keep it standing out from the surrounding copy.
+                let boldFont = DefaultDynamicFontHelper.preferredBoldFont(withTextStyle: .headline, size: 17)
 
                 let shortUrl = host + url.path // "firefox.com" + "/pair"
                 let msg: String = .FxASignin_QRInstructions.replaceFirstOccurrence(of: placeholder, with: shortUrl)
-                label.attributedText = msg.attributedText(boldString: shortUrl, font: font)
+                label.attributedText = msg.attributedText(boldString: shortUrl, font: font, boldFont: boldFont)
             }
         }
     }
@@ -141,13 +146,19 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
          parentType: FxASignInParentType,
          deepLinkParams: FxALaunchParams,
          windowUUID: WindowUUID,
-         notificationPermissionBehavior: NotificationPermissionRequestBehavior = .automatic,
+         notificationPermissionBehavior: NotificationPermissionRequestBehavior = .request,
          logger: Logger = DefaultLogger.shared,
          notificationCenter: NotificationProtocol = NotificationCenter.default,
          themeManager: ThemeManager = AppContainer.shared.resolve()) {
         self.deepLinkParams = deepLinkParams
         self.profile = profile
         self.windowUUID = windowUUID
+        switch parentType {
+        case .settings, .library:
+            self.shouldUsePrivateOverride = true
+        case .appMenu, .onboarding, .upgrade, .tabTray:
+            self.shouldUsePrivateOverride = false
+        }
         switch parentType {
         case .appMenu:
             self.telemetryObject = .appMenu
@@ -169,10 +180,6 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
             self.fxaDismissStyle = .dismiss
         }
         switch notificationPermissionBehavior {
-        case .automatic:
-            self.shouldAskForNotificationPermission = OnboardingNotificationCardHelper().shouldAskForNotificationsPermission(
-                telemetryObj: self.telemetryObject
-            )
         case .request:
             self.shouldAskForNotificationPermission = true
         case .skip:
@@ -220,7 +227,7 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            scrollView.frameLayoutGuide.widthAnchor.constraint(equalTo: containerView.widthAnchor),
+            containerView.widthAnchor.constraint(equalTo: view.safeAreaLayoutGuide.widthAnchor),
 
             scrollView.contentLayoutGuide.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             scrollView.contentLayoutGuide.topAnchor.constraint(equalTo: containerView.topAnchor),
@@ -236,6 +243,8 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
             pairImageView.topAnchor.constraint(equalTo: qrSignInLabel.bottomAnchor,
                                                constant: UX.horizontalPadding),
             pairImageView.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
+            pairImageView.widthAnchor.constraint(lessThanOrEqualTo: containerView.widthAnchor,
+                                                 constant: -2 * UX.horizontalPadding),
 
             instructionsLabel.topAnchor.constraint(equalTo: pairImageView.bottomAnchor,
                                                    constant: UX.horizontalPadding),
@@ -257,12 +266,18 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
                                                   constant: -UX.horizontalPadding),
             emailButton.bottomAnchor.constraint(equalTo: containerView.bottomAnchor, constant: -8),
         ])
+        if let imageSize = pairImageView.image?.size, imageSize.width > 0 {
+            pairImageView.heightAnchor.constraint(equalTo: pairImageView.widthAnchor,
+                                                  multiplier: imageSize.height / imageSize.width).isActive = true
+        }
         containerView.setNeedsLayout()
         containerView.layoutIfNeeded()
     }
 
     func applyTheme() {
-        let theme = themeManager.getCurrentTheme(for: windowUUID)
+        let theme = themeManager.resolveTheme(for: windowUUID,
+                                              shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                              shouldBeInPrivateTheme: shouldBeInPrivateTheme)
         let colors = theme.colors
         view.backgroundColor = colors.layer1
         qrSignInLabel.textColor = colors.textPrimary
@@ -310,10 +325,17 @@ class FirefoxAccountSignInViewController: UIViewController, Themeable {
                     // password
                     scopes: [OAuthScope.profile, OAuthScope.oldSync, OAuthScope.session]
                 ) { [weak self] result in
-                    guard self != nil else { return }
+                    guard let self else { return }
 
-                    if case .success(let url) = result {
+                    switch result {
+                    case .success(let url):
                         completion(url)
+                    case .failure(let error):
+                        logger.log(
+                                "Failed to begin pairing authentication: \(error).",
+                                level: .warning,
+                                category: .sync
+                            )
                     }
                 }
             }
@@ -365,7 +387,7 @@ extension FirefoxAccountSignInViewController {
         referringPage: ReferringPage,
         profile: Profile,
         windowUUID: WindowUUID,
-        notificationPermissionBehavior: NotificationPermissionRequestBehavior = .automatic
+        notificationPermissionBehavior: NotificationPermissionRequestBehavior = .request
     ) -> UIViewController {
         // Show the settings page if we have already signed in. If we haven't then show the signin page
         let parentType: FxASignInParentType
@@ -399,7 +421,10 @@ extension FirefoxAccountSignInViewController {
             return signInVC
         }
 
-        let settingsTableViewController = SyncContentSettingsViewController(windowUUID: windowUUID)
+        let settingsTableViewController = SyncContentSettingsViewController(
+            windowUUID: windowUUID,
+            referringPage: referringPage
+        )
         settingsTableViewController.profile = profile
         return settingsTableViewController
     }

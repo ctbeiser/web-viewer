@@ -4,7 +4,7 @@
 
 import SwiftUI
 
-internal struct PagingCarouselUX {
+internal enum PagingCarouselUX {
     static let itemWidthRatio: CGFloat = 0.85
     static let interItemSpacing: CGFloat = 12
     static let scrollAnimationDuration: CGFloat = 0.3
@@ -66,7 +66,7 @@ public struct PagingCarousel<Item, Content: View>: View {
                 .accessibilityAdjustableAction { direction in
                     handleAccessibilityAdjustment(direction: direction)
                 }
-                .onChange(of: selection) { _ in
+                .onChange(of: selection) {
                     postScreenChangedNotification()
                 }
         }

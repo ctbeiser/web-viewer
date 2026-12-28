@@ -13,7 +13,7 @@ protocol TopTabsDelegate: AnyObject {
     @MainActor
     func topTabsDidPressNewTab(_ isPrivate: Bool)
     @MainActor
-    func topTabsDidLongPressNewTab(button: UIButton)
+    func topTabsNewTabMenu() -> UIMenu?
     @MainActor
     func topTabsDidChangeTab()
     @MainActor
@@ -21,7 +21,7 @@ protocol TopTabsDelegate: AnyObject {
 }
 
 class TopTabsViewController: UIViewController, Themeable, Notifiable {
-    private struct UX {
+    private enum UX {
         static let trailingEdgeSpace: CGFloat = 10
         static let topTabsViewHeight: CGFloat = 44
         static let topTabsBackgroundShadowWidth: CGFloat = 12
@@ -64,16 +64,17 @@ class TopTabsViewController: UIViewController, Themeable, Notifiable {
         return collectionView
     }()
 
-    private lazy var newTab: UIButton = .build { button in
+    private lazy var newTab: UIButton = .build { [weak self] button in
         button.setImage(UIImage.templateImageNamed(StandardImageIdentifiers.Large.plus), for: .normal)
         button.semanticContentAttribute = .forceLeftToRight
         button.addTarget(self, action: #selector(TopTabsViewController.newTabTapped), for: .touchUpInside)
 
-        let longPressRecognizer = UILongPressGestureRecognizer(
-            target: self,
-            action: #selector(TopTabsViewController.newTabLongPressed)
-        )
-        button.addGestureRecognizer(longPressRecognizer)
+        let deferredMenu = UIDeferredMenuElement.uncached { [weak self] completion in
+            completion(self?.delegate?.topTabsNewTabMenu()?.children ?? [])
+        }
+        button.menu = UIMenu(children: [deferredMenu])
+        button.showsMenuAsPrimaryAction = false
+        button.preferredMenuElementOrder = .fixed
 
         button.accessibilityIdentifier = AccessibilityIdentifiers.Toolbar.addNewTabButton
         button.accessibilityLabel = .AddTabAccessibilityLabel
@@ -231,13 +232,6 @@ class TopTabsViewController: UIViewController, Themeable, Notifiable {
     }
 
     @objc
-    func newTabLongPressed(_ gestureRecognizer: UILongPressGestureRecognizer) {
-        if gestureRecognizer.state == .began {
-            delegate?.topTabsDidLongPressNewTab(button: newTab)
-        }
-    }
-
-    @objc
     func togglePrivateModeTapped() {
         delegate?.topTabsDidPressPrivateMode()
         topTabDisplayManager.togglePrivateMode(isOn: !topTabDisplayManager.isPrivate,
@@ -287,7 +281,7 @@ class TopTabsViewController: UIViewController, Themeable, Notifiable {
         view.addSubview(newTab)
         view.addSubview(privateModeButton)
 
-        NSLayoutConstraint.activate([
+        var constraints = [
             view.heightAnchor.constraint(equalToConstant: UX.topTabsViewHeight),
 
             newTab.centerYAnchor.constraint(equalTo: view.centerYAnchor),
@@ -295,7 +289,6 @@ class TopTabsViewController: UIViewController, Themeable, Notifiable {
             newTab.heightAnchor.constraint(equalTo: view.heightAnchor),
 
             privateModeButton.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            privateModeButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             privateModeButton.widthAnchor.constraint(equalTo: view.heightAnchor),
             privateModeButton.heightAnchor.constraint(equalTo: view.heightAnchor),
 
@@ -308,7 +301,21 @@ class TopTabsViewController: UIViewController, Themeable, Notifiable {
             collectionView.bottomAnchor.constraint(equalTo: topTabFader.bottomAnchor),
             collectionView.leadingAnchor.constraint(equalTo: topTabFader.leadingAnchor),
             collectionView.trailingAnchor.constraint(equalTo: topTabFader.trailingAnchor),
-        ])
+        ]
+
+        if #available(iOS 26.0, *) {
+            constraints.append(
+                privateModeButton.leadingAnchor.constraint(
+                    equalTo: view.layoutGuide(for: .margins(cornerAdaptation: .horizontal)).leadingAnchor
+                )
+            )
+        } else {
+            constraints.append(
+                privateModeButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10)
+            )
+        }
+
+        NSLayoutConstraint.activate(constraints)
 
         newTab.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -UX.trailingEdgeSpace).isActive = true
     }
@@ -369,7 +376,7 @@ extension TopTabsViewController: TabDisplayerDelegate {
 extension TopTabsViewController: TopTabCellDelegate {
     @MainActor
     func tabCellDidClose(_ cell: UICollectionViewCell) {
-        store.dispatch(ToolbarAction(windowUUID: windowUUID, actionType: ToolbarActionType.cancelEdit))
+        store.dispatch(ToolbarModernAction.cancelEdit(url: nil), forWindowUUID: windowUUID)
         topTabDisplayManager.closeActionPerformed(forCell: cell)
         NotificationCenter.default.post(name: .TopTabsTabClosed, object: nil, userInfo: windowUUID.userInfo)
         store.dispatch(TopTabsAction(windowUUID: windowUUID, actionType: TopTabsActionType.didTapCloseTab))

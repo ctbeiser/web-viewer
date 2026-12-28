@@ -30,7 +30,7 @@ final class MicrosurveyViewController: UIViewController,
     private var selectedOption: String?
 
     // MARK: UI Elements
-    private struct UX {
+    private enum UX {
         static let headerStackSpacing: CGFloat = 8
         static let scrollStackSpacing: CGFloat = 22
         static let logoSize: CGFloat = 24
@@ -200,7 +200,7 @@ final class MicrosurveyViewController: UIViewController,
     deinit {
         // TODO: FXIOS-13097 This is a work around until we can leverage isolated deinits
         guard Thread.isMainThread else {
-            assertionFailure("AddressBarPanGestureHandler was not deallocated on the main thread. Observer was not removed")
+            assertionFailure("tabSwipeGestureHandler was not deallocated on the main thread. Observer was not removed")
             return
         }
 

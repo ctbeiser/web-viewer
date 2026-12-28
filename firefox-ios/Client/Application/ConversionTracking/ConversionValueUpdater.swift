@@ -19,20 +19,12 @@ struct SKAdNetworkUpdater: ConversionValueUpdater {
     }
 
     func update(conversionValue: ConversionValue) {
-        if #available(iOS 16.1, *) {
-            SKAdNetwork.updatePostbackConversionValue(
-                conversionValue.fine,
-                coarseValue: conversionValue.coarse.value,
-                lockWindow: conversionValue.lockWindow
-            ) { error in
-                log(with: error)
-            }
-        } else if #available(iOS 15.4, *) {
-            SKAdNetwork.updatePostbackConversionValue(conversionValue.fine) { error in
-                self.log(with: error)
-            }
-        } else {
-            SKAdNetwork.registerAppForAdNetworkAttribution()
+        SKAdNetwork.updatePostbackConversionValue(
+            conversionValue.fine,
+            coarseValue: conversionValue.coarse.value,
+            lockWindow: conversionValue.lockWindow
+        ) { error in
+            log(with: error)
         }
     }
 

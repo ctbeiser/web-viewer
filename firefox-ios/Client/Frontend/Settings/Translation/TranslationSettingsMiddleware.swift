@@ -34,7 +34,13 @@ final class TranslationSettingsMiddleware {
         loadSettingsTask?.cancel()
     }
 
-    lazy var translationSettingsProvider: Middleware<AppState> = { state, action in
+    lazy var translationSettingsProvider: Middleware<AppState> = (legacyProvider, modernProvider)
+
+    lazy var modernProvider: MiddlewareClosure<AppState> = { [self] state, action, windowUUID in
+        // Does not test any modern actions
+    }
+
+    lazy var legacyProvider: LegacyMiddlewareClosure<AppState> = { [self] state, action in
         guard let action = action as? TranslationSettingsViewAction else { return }
         self.handleAction(action, state: state)
     }
@@ -166,7 +172,7 @@ final class TranslationSettingsMiddleware {
     }
 
     private func buildLanguageDetails(from codes: [String]) -> [PreferredLanguageDetails] {
-        let deviceCode = localeProvider.current.languageCode ?? ""
+        let deviceCode = localeProvider.current.language.languageCode?.identifier ?? ""
         return codes.map { code in
             let native = localeProvider.nativeLanguageName(for: code)
             let localized = localeProvider.localizedLanguageName(for: code)

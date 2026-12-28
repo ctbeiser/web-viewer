@@ -56,6 +56,7 @@ class DownloadsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306897
+    // Regression
     func testDownloadFileContextMenu() {
         navigator.openURL(testURL)
         waitUntilPageLoad()
@@ -68,12 +69,11 @@ class DownloadsTests: BaseTestCase {
 
         waitForElementsToExist(
             [
-                app.tables["Context Menu"],
-                app.tables["Context Menu"].staticTexts[testFileNameDownloadPanel],
-                app.tables["Context Menu"].buttons[StandardImageIdentifiers.Large.download]
+                app.staticTexts[testFileNameDownloadPanel],
+                app.buttons[AccessibilityIdentifiers.Alert.downloadNow]
             ]
         )
-        app.buttons["Cancel"].waitAndTap()
+        app.buttons[AccessibilityIdentifiers.Alert.downloadCancel].firstMatch.waitAndTap()
         navigator.goto(BrowserTabMenu)
         navigator.goto(LibraryPanel_Downloads)
         checkTheNumberOfDownloadedItems(items: 0)
@@ -107,6 +107,7 @@ class DownloadsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306900
+    // Regression
     func testDeleteDownloadedFile() throws {
         downloadFile(fileName: testFileName, numberOfDownloads: 1)
         navigator.goto(BrowserTabMenu)
@@ -145,7 +146,7 @@ class DownloadsTests: BaseTestCase {
                     app.collectionViews.cells["Save to Files"]
                 ]
             )
-        } else if #available(iOS 17, *) {
+        } else {
             waitForElementsToExist(
                 [
                     app.collectionViews.cells["Copy"],
@@ -153,10 +154,6 @@ class DownloadsTests: BaseTestCase {
                     app.collectionViews.cells["Save to Files"]
                 ]
             )
-        } else if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells["Copy"])
-        } else {
-            mozWaitForElementToExist(app.collectionViews.buttons["Copy"])
         }
         if #available(iOS 26, *) {
             app.buttons["Done"].waitAndTap()
@@ -170,6 +167,7 @@ class DownloadsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306902
+    // Regression
     func testLongPressOnDownloadedFile() {
         downloadFile(fileName: testFileName, numberOfDownloads: 1)
         navigator.goto(BrowserTabMenu)
@@ -191,7 +189,7 @@ class DownloadsTests: BaseTestCase {
                     app.collectionViews.cells["Save to Files"]
                 ]
             )
-        } else if #available(iOS 17, *) {
+        } else {
             waitForElementsToExist(
                 [
                     app.collectionViews.cells["Copy"],
@@ -199,10 +197,6 @@ class DownloadsTests: BaseTestCase {
                     app.collectionViews.cells["Save to Files"]
                 ]
             )
-        } else if #available(iOS 16, *) {
-            mozWaitForElementToExist(app.collectionViews.cells["Copy"])
-        } else {
-            mozWaitForElementToExist(app.collectionViews.buttons["Copy"])
         }
         if #available(iOS 26, *) {
             app.buttons["Done"].waitAndTap()
@@ -221,11 +215,7 @@ class DownloadsTests: BaseTestCase {
         app.webViews.firstMatch.swipeLeft()
         for _ in 0..<numberOfDownloads {
             app.webViews.links[testFileName].firstMatch.waitAndTap()
-
-            mozWaitForElementToExist(
-                app.tables["Context Menu"].buttons[StandardImageIdentifiers.Large.download]
-            )
-            app.tables["Context Menu"].buttons[StandardImageIdentifiers.Large.download].waitAndTap()
+            app.buttons[AccessibilityIdentifiers.Alert.downloadNow].firstMatch.waitAndTap()
         }
         waitForTabsButton()
     }
@@ -248,6 +238,7 @@ class DownloadsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306904
+    // Regression
     func testRemoveUserDataRemovesDownloadedFiles() {
         navigator.nowAt(NewTabScreen)
         // The option to remove downloaded files from clear private data is off by default

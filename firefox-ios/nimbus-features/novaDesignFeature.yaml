@@ -1,0 +1,27 @@
+# The configuration for the Nova design feature
+features:
+  nova-design-feature:
+    no-lint: [MISSING_CONTACTS]
+    description: >
+      The feature flag to manage the rollout of Nova design.
+    variables:
+      enabled:
+        description: >
+          Enables Nova design.
+        type: Boolean
+        default: true
+      privateThemeOverride:
+        description: >
+          If true, screens that opt in follow the regular light/dark Nova theme while the user is
+          browsing in private mode, instead of the purple private theme.
+        type: Boolean
+        default: true
+    defaults:
+      - channel: beta
+        value:
+          enabled: true
+          privateThemeOverride: true
+      - channel: developer
+        value:
+          enabled: true
+          privateThemeOverride: true

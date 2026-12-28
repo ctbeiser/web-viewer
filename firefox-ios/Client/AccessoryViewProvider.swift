@@ -16,7 +16,7 @@ final class AccessoryViewProvider: UIView,
                                    UserFeaturePreferenceProvider,
                                    Notifiable {
     // MARK: - Constants
-    private struct UX {
+    private enum UX {
         static let accessoryViewHeight: CGFloat = 56
         static let fixedSpacerWidth: CGFloat = if #available(iOS 26.0, *) { 8 } else { 10 }
         static let fixedSpacerHeight: CGFloat = 30
@@ -65,7 +65,7 @@ final class AccessoryViewProvider: UIView,
         if isiPad {
             return [.flexibleSpace(), autofillAccessoryView].compactMap { $0 }
         } else if let autofillAccessoryView {
-            return [navigationButtonsBarItem, autofillAccessoryView, doneButton]
+            return [navigationButtonsBarItem, .flexibleSpace(), autofillAccessoryView, .flexibleSpace(), doneButton]
         } else {
             return [navigationButtonsBarItem, .flexibleSpace(), doneButton]
         }
@@ -102,6 +102,16 @@ final class AccessoryViewProvider: UIView,
     /// we can control the spacing between them, then add the stack view as a single `UIBarButtonItem`.
     private lazy var navigationButtonsBarItem: UIBarButtonItem = {
         let barButton = UIBarButtonItem(customView: navigationButtonsStackView)
+        barButton.menuRepresentation = UIMenu(options: .displayInline, children: [
+            UIAction(title: .KeyboardAccessory.PreviousButtonA11yLabel,
+                     image: UIImage(named: StandardImageIdentifiers.Large.chevronUp)) { [weak self] _ in
+                self?.tappedPreviousButton()
+            },
+            UIAction(title: .KeyboardAccessory.NextButtonA11yLabel,
+                     image: UIImage(named: StandardImageIdentifiers.Large.chevronDown)) { [weak self] _ in
+                self?.tappedNextButton()
+            }
+        ])
         return barButton
     }()
 
@@ -113,6 +123,12 @@ final class AccessoryViewProvider: UIView,
         let barButton = UIBarButtonItem(customView: button)
         barButton.accessibilityIdentifier = AccessibilityIdentifiers.Browser.KeyboardAccessory.doneButton
         barButton.accessibilityLabel = .CreditCard.Settings.Done
+        barButton.menuRepresentation = UIAction(
+            title: .CreditCard.Settings.Done,
+            image: UIImage(named: StandardImageIdentifiers.Large.checkmark)
+        ) { [weak self] _ in
+            self?.tappedDoneButton()
+        }
         return barButton
     }()
 
@@ -199,8 +215,7 @@ final class AccessoryViewProvider: UIView,
         self.windowUUID = windowUUID
         self.notificationCenter = notificationCenter
 
-        super.init(frame: CGRect(width: UIScreen.main.bounds.width,
-                                 height: UX.accessoryViewHeight))
+        super.init(frame: CGRect(width: 0, height: UX.accessoryViewHeight))
 
         setupLayout()
         configureToolbarItems()
@@ -219,6 +234,7 @@ final class AccessoryViewProvider: UIView,
     }
 
     // MARK: - Lifecycle
+
     override func removeFromSuperview() {
         super.removeFromSuperview()
         // Reset showing of credit card when dismissing the view
@@ -259,20 +275,22 @@ final class AccessoryViewProvider: UIView,
 
     private func setupHeightSpacer(_ spacer: UIView, height: CGFloat) {
         NSLayoutConstraint.activate([
-            spacer.widthAnchor.constraint(equalToConstant: UIScreen.main.bounds.width),
+            spacer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            spacer.trailingAnchor.constraint(equalTo: trailingAnchor),
             spacer.heightAnchor.constraint(equalToConstant: height)
         ])
         spacer.accessibilityElementsHidden = true
     }
 
     private func setupLayout() {
+        addSubviews(toolbarTopHeightSpacer, toolbar)
+
         [previousButton, nextButton].forEach { navigationButtonsStackView.addArrangedSubview($0) }
         setupHeightSpacer(toolbarTopHeightSpacer, height: UX.spacerViewHeight)
         setupSpacer(leadingFixedSpacer, width: UX.fixedLeadingSpacerWidth)
         setupSpacer(trailingFixedSpacer, width: UX.fixedTrailingSpacerWidth)
         if #unavailable(iOS 26.0) { layer.cornerRadius = UX.cornerRadius }
 
-        addSubviews(toolbarTopHeightSpacer, toolbar)
         if #available(iOS 26.0, *) {
             NSLayoutConstraint.activate([
                 previousButton.widthAnchor.constraint(equalToConstant: UX.buttonsWidth),

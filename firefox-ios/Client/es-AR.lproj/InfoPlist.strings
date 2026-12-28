@@ -1,3 +1,6 @@
+/* iOS Home screen shortcut menu: Option to launch the app to the app icon customization screen */
+"App Icon" = "Icono de la aplicación";
+
 /* (No Comment) */
 "New Private Tab" = "Nueva pestaña privada";
 
@@ -5,7 +8,7 @@
 "New Tab" = "Nueva pestaña";
 
 /* Privacy - Camera Usage Description */
-"NSCameraUsageDescription" = "Firefox usa la cámara para escanear los códigos QR, sacar fotos y grabar video.";
+"NSCameraUsageDescription" = "Firefox puede usar tu cámara para escanear códigos QR o tomar fotos y videos.";
 
 /* Privacy - Face ID Usage Description */
 "NSFaceIDUsageDescription" = "Firefox requiere Face ID para acceder a tus contraseñas guardadas y métodos de pago.";
@@ -20,7 +23,7 @@
 "NSPhotoLibraryAddUsageDescription" = "Esto te permite guardar las fotos.";
 
 /* Privacy - Speech Recognition Usage Description */
-"NSSpeechRecognitionUsageDescription" = "Firefox usa reconocimiento de voz para convertir tu voz a texto para la búsqueda por voz.";
+"NSSpeechRecognitionUsageDescription" = "Esto permite que Firefox transcriba tu audio.";
 
 /* (No Comment) */
 "Scan QR Code" = "Escanear código QR";

@@ -9,10 +9,14 @@ import XCTest
 @MainActor
 final class SummarizerConfigProviderTests: XCTestCase {
     private let locale = Locale(identifier: "en-US")
+    private let languages = SummarizerLanguageResolution(
+        summaryLocale: Locale(identifier: "en-US"),
+        pageLocale: Locale(identifier: "de")
+    )
 
     func testReturnsEmptyConfigWhenNoSourcesProvided() async {
         let subject = createSubject(sources: [])
-        let config = subject.getConfig(summarizerModel: .appleSummarizer, contentType: .generic, locale: locale)
+        let config = await subject.getConfig(summarizerModel: .appleSummarizer, contentType: .generic, languages: languages)
         XCTAssertEqual(config.instructions, "")
         XCTAssertTrue(config.options.isEmpty)
     }
@@ -30,7 +34,7 @@ final class SummarizerConfigProviderTests: XCTestCase {
         ]
 
         let subject = createSubject(sources: mockSources)
-        let config = subject.getConfig(summarizerModel: .appleSummarizer, contentType: .generic, locale: locale)
+        let config = await subject.getConfig(summarizerModel: .appleSummarizer, contentType: .generic, languages: languages)
         XCTAssertEqual(config.instructions, "")
         XCTAssertTrue(config.options.isEmpty)
     }
@@ -48,7 +52,9 @@ final class SummarizerConfigProviderTests: XCTestCase {
         ]
 
         let subject = createSubject(sources: mockSources)
-        let config = subject.getConfig(summarizerModel: .liteLLMSummarizer, contentType: .recipe, locale: locale)
+        let config = await subject.getConfig(summarizerModel: .liteLLMSummarizer,
+                                             contentType: .recipe,
+                                             languages: languages)
         XCTAssertEqual(config.instructions, "Instructions")
         XCTAssertTrue(config.options.isEmpty)
     }
@@ -70,7 +76,7 @@ final class SummarizerConfigProviderTests: XCTestCase {
         ]
 
         let subject = createSubject(sources: mockSources)
-        let config = subject.getConfig(summarizerModel: .appleSummarizer, contentType: .generic, locale: locale)
+        let config = await subject.getConfig(summarizerModel: .appleSummarizer, contentType: .generic, languages: languages)
 
         // Highest priority instructions
         XCTAssertEqual(config.instructions, "Instructions 1")
@@ -95,7 +101,9 @@ final class SummarizerConfigProviderTests: XCTestCase {
         ]
 
         let subject = createSubject(sources: mockSources)
-        let config = subject.getConfig(summarizerModel: .liteLLMSummarizer, contentType: .recipe, locale: locale)
+        let config = await subject.getConfig(summarizerModel: .liteLLMSummarizer,
+                                             contentType: .recipe,
+                                             languages: languages)
 
         XCTAssertEqual(config.instructions, "Instructions 2")
         XCTAssertEqual(config.options["topP"] as? Int, 2)
@@ -104,7 +112,7 @@ final class SummarizerConfigProviderTests: XCTestCase {
         XCTAssertEqual(config.options["model"] as? String, "foo")
     }
 
-    func testAppliesLocaleToInstructions() {
+    func testAppliesLocaleToInstructions() async {
         let mockSources = [
             MockSummarizerConfigSource(configToReturn: SummarizerConfig(
                 instructions: "Instructions with **{lang}**",
@@ -114,16 +122,27 @@ final class SummarizerConfigProviderTests: XCTestCase {
         let enLocale = Locale(identifier: "en")
 
         let subject = createSubject(sources: mockSources)
-        let config = subject.getConfig(
+        let config = await subject.getConfig(
             summarizerModel: .appleSummarizer,
             contentType: .recipe,
-            locale: locale
+            languages: languages
         )
 
         XCTAssertEqual(
             config.instructions,
             "Instructions with \(enLocale.localizedString(forIdentifier: locale.identifier) ?? "English")"
         )
+    }
+
+    func testAttachesResolvedLanguagesToConfig() async {
+        let subject = createSubject(sources: [])
+
+        let config = await subject.getConfig(summarizerModel: .appleSummarizer,
+                                             contentType: .generic,
+                                             languages: languages)
+
+        XCTAssertEqual(config.summaryLocale, languages.summaryLocale)
+        XCTAssertEqual(config.pageLocale, languages.pageLocale)
     }
 
     private func createSubject(sources: [SummarizerConfigSourceProtocol]) -> DefaultSummarizerConfigProvider {

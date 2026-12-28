@@ -52,9 +52,11 @@ final class TopSitesManager: TopSitesManagerInterface, UserFeaturePreferenceProv
     private let searchEnginesManager: SearchEnginesManagerProvider
     private let unifiedAdsProvider: UnifiedAdsProviderInterface
     private let notification: NotificationProtocol
+    private let sponsoredTilesFetchTimeoutNanoseconds: UInt64
 
     private let maxTopSites: Int
     private let maxNumberOfSponsoredTile = 2
+    private static let defaultSponsoredTilesFetchTimeoutNanoseconds: UInt64 = 3_000_000_000
 
     init(
         profile: Profile,
@@ -64,7 +66,8 @@ final class TopSitesManager: TopSitesManagerInterface, UserFeaturePreferenceProv
         searchEnginesManager: SearchEnginesManagerProvider,
         logger: Logger = DefaultLogger.shared,
         notification: NotificationProtocol = NotificationCenter.default,
-        maxTopSites: Int = 4 * 14 // Max rows * max tiles on the largest screen plus some padding
+        maxTopSites: Int = 4 * 14, // Max rows * max tiles on the largest screen plus some padding
+        sponsoredTilesFetchTimeoutNanoseconds: UInt64 = TopSitesManager.defaultSponsoredTilesFetchTimeoutNanoseconds
     ) {
         self.profile = profile
         self.unifiedAdsProvider = unifiedAdsProvider
@@ -74,6 +77,7 @@ final class TopSitesManager: TopSitesManagerInterface, UserFeaturePreferenceProv
         self.logger = logger
         self.notification = notification
         self.maxTopSites = maxTopSites
+        self.sponsoredTilesFetchTimeoutNanoseconds = sponsoredTilesFetchTimeoutNanoseconds
     }
 
     @MainActor
@@ -91,34 +95,102 @@ final class TopSitesManager: TopSitesManagerInterface, UserFeaturePreferenceProv
     }
 
     // MARK: Google tile
+    @MainActor
     private func addGoogleTopSite(with availableSpaceCount: Int) -> [TopSiteConfiguration] {
         guard googleTopSiteManager.shouldAddGoogleTopSite(hasSpace: availableSpaceCount > 0),
               let googleSite = googleTopSiteManager.pinnedSiteData
         else {
             return []
         }
-        return [TopSiteConfiguration(site: googleSite)]
+        // For pre-V3, we use the existing `googleSite` (same V2 behavior as before)
+        return [TopSiteConfiguration(site: searchConfigV3GoogleTopSite() ?? googleSite)]
+    }
+
+    /// For search-config-v3, the Google top site uses the Google engine's `topsite` partner code.
+    /// Returns `nil` for pre-V3 engines, so the previous Google top site is used as before (no changes for V2).
+    @MainActor
+    private func searchConfigV3GoogleTopSite() -> Site? {
+        guard let googleEngine = searchEnginesManager.orderedEngines.first(where: {
+            $0.isGoogleEngine && $0.partners != nil
+        }) else { return nil }
+
+        let partnerCode = SearchPartnerResolver.resolve(engineIdentifier: googleEngine.engineID,
+                                                        partners: googleEngine.partners,
+                                                        accessPoint: .topsite).partnerCode
+        return GoogleTopSiteManager.makePinnedSite(url: GoogleTopSiteManager.searchConfigV3URL(partnerCode: partnerCode))
     }
 
     // MARK: Sponsored tiles (Unified Tiles)
     func fetchSponsoredSites() async -> [Site] {
         guard shouldLoadSponsoredTiles else { return [] }
-        let unifiedTiles = await withCheckedContinuation { continuation in
+        return await fetchSponsoredSitesWithTimeout()
+    }
+
+    private func fetchSponsoredSitesWithTimeout() async -> [Site] {
+        await withCheckedContinuation { continuation in
+            let fetchState = SponsoredTilesFetchState()
+            let timeoutTask = startSponsoredTilesTimeout(
+                fetchState: fetchState,
+                continuation: continuation
+            )
+
             unifiedAdsProvider.fetchTiles { [weak self] result in
-                if case .success(let unifiedTiles) = result {
-                    continuation.resume(returning: unifiedTiles)
-                } else {
-                    self?.logger.log(
-                        "Unified ads provider did not return any sponsored tiles when requested",
-                        level: .warning,
-                        category: .homepage
-                    )
-                    continuation.resume(returning: [])
-                }
+                timeoutTask.cancel()
+                Self.resumeSponsoredTilesFetch(
+                    result,
+                    fetchState: fetchState,
+                    continuation: continuation,
+                    logger: self?.logger
+                )
             }
         }
+    }
 
-        return unifiedTiles.compactMap { Site.createSponsoredSite(fromUnifiedTile: $0) }
+    private func startSponsoredTilesTimeout(
+        fetchState: SponsoredTilesFetchState,
+        continuation: CheckedContinuation<[Site], Never>
+    ) -> Task<Void, Never> {
+        return Task { [logger, sponsoredTilesFetchTimeoutNanoseconds] in
+            do {
+                try await Task.sleep(nanoseconds: sponsoredTilesFetchTimeoutNanoseconds)
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled else { return }
+
+            logger.log(
+                "Unified ads provider timed out when requesting sponsored tiles",
+                level: .warning,
+                category: .homepage
+            )
+            fetchState.resumeOnce {
+                continuation.resume(returning: [])
+            }
+        }
+    }
+
+    private static func resumeSponsoredTilesFetch(
+        _ result: SponsoredTileResult,
+        fetchState: SponsoredTilesFetchState,
+        continuation: CheckedContinuation<[Site], Never>,
+        logger: Logger?
+    ) {
+        switch result {
+        case .success(let sponsoredSites):
+            fetchState.resumeOnce {
+                continuation.resume(returning: sponsoredSites)
+            }
+        case .failure:
+            logger?.log(
+                "Unified ads provider did not return any sponsored tiles when requested",
+                level: .warning,
+                category: .homepage
+            )
+            fetchState.resumeOnce {
+                continuation.resume(returning: [])
+            }
+        }
     }
 
     private var shouldLoadSponsoredTiles: Bool {
@@ -135,12 +207,10 @@ final class TopSitesManager: TopSitesManagerInterface, UserFeaturePreferenceProv
 
         guard !unifiedTiles.isEmpty else { return [] }
 
-        let filteredTiles = unifiedTiles
+        return unifiedTiles
             .prefix(maxNumberOfSponsoredTile)
             .filter { shouldShowSponsoredSite(with: $0, and: otherSites) }
             .compactMap { TopSiteConfiguration(site: $0) }
-
-        return filteredTiles
     }
 
     /// Show the sponsored site only if site is not already present in the pinned sites
@@ -241,5 +311,22 @@ final class TopSitesManager: TopSitesManagerInterface, UserFeaturePreferenceProv
         profile.places.deleteVisitsFor(url: site.url).uponQueue(.main) { [weak self] _ in
             self?.notification.post(name: .TopSitesUpdated, withObject: nil)
         }
+    }
+}
+
+private final class SponsoredTilesFetchState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var hasResumed = false
+
+    func resumeOnce(_ resume: () -> Void) {
+        lock.lock()
+        guard !hasResumed else {
+            lock.unlock()
+            return
+        }
+        hasResumed = true
+        lock.unlock()
+
+        resume()
     }
 }

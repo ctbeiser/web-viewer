@@ -13,12 +13,11 @@ class SearchBarLocationSaverTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        profile = MockProfile()
+        profile = makeProfile()
         await DependencyHelperMock().bootstrapDependencies(injectedProfile: profile)
     }
 
     override func tearDown() async throws {
-        profile.shutdown()
         profile = nil
 
         DependencyHelperMock().reset()
@@ -93,60 +92,13 @@ class SearchBarLocationSaverTests: XCTestCase {
         XCTAssertEqual(searchBarPosition, SearchBarPosition.top.rawValue)
     }
 
-    // MARK: - iPad bottom-bar migration (FXIOS-15653)
-
-    @MainActor
-    func test_migrateBottomBarPositionToTopOnIPad_resetsBottomToTop_onIPad() async throws {
-        let subject = createSubject()
-        profile.prefs.setString(SearchBarPosition.bottom.rawValue,
-                                forKey: PrefsKeys.FeatureFlags.SearchBarPosition)
-
-        subject.migrateBottomBarPositionToTopOnIPad(profile: profile, userInterfaceIdiom: .pad)
-
-        XCTAssertEqual(profile.prefs.stringForKey(PrefsKeys.FeatureFlags.SearchBarPosition),
-                       SearchBarPosition.top.rawValue)
-    }
-
-    @MainActor
-    func test_migrateBottomBarPositionToTopOnIPad_doesNothing_whenAlreadyTop_onIPad() async throws {
-        let subject = createSubject()
-        profile.prefs.setString(SearchBarPosition.top.rawValue,
-                                forKey: PrefsKeys.FeatureFlags.SearchBarPosition)
-
-        subject.migrateBottomBarPositionToTopOnIPad(profile: profile, userInterfaceIdiom: .pad)
-
-        XCTAssertEqual(profile.prefs.stringForKey(PrefsKeys.FeatureFlags.SearchBarPosition),
-                       SearchBarPosition.top.rawValue)
-    }
-
-    @MainActor
-    func test_migrateBottomBarPositionToTopOnIPad_doesNothing_whenNoPositionSaved_onIPad() async throws {
-        let subject = createSubject()
-
-        subject.migrateBottomBarPositionToTopOnIPad(profile: profile, userInterfaceIdiom: .pad)
-
-        XCTAssertNil(profile.prefs.stringForKey(PrefsKeys.FeatureFlags.SearchBarPosition))
-    }
-
-    @MainActor
-    func test_migrateBottomBarPositionToTopOnIPad_doesNothing_onIPhone_evenWhenBottom() async throws {
-        let subject = createSubject()
-        profile.prefs.setString(SearchBarPosition.bottom.rawValue,
-                                forKey: PrefsKeys.FeatureFlags.SearchBarPosition)
-
-        subject.migrateBottomBarPositionToTopOnIPad(profile: profile, userInterfaceIdiom: .phone)
-
-        XCTAssertEqual(profile.prefs.stringForKey(PrefsKeys.FeatureFlags.SearchBarPosition),
-                       SearchBarPosition.bottom.rawValue)
-    }
-
     // MARK: - Helper
     private func createSubject() -> SearchBarLocationSaver {
         return SearchBarLocationSaver()
     }
 
     private func setupNimbusToolbarLayoutTesting(isEnabled: Bool, layout: ToolbarLayoutType?) {
-        FxNimbus.shared.features.toolbarRefactorFeature.with { _, _ in
+        FxNimbus.shared.features.toolbarRefactorFeature.with { _ in
             return ToolbarRefactorFeature(
                 layout: layout,
                 unifiedSearch: false)
@@ -154,7 +106,7 @@ class SearchBarLocationSaverTests: XCTestCase {
     }
 
     private func resetNimbusToolbarLayoutTesting() {
-        FxNimbus.shared.features.toolbarRefactorFeature.with { _, _ in
+        FxNimbus.shared.features.toolbarRefactorFeature.with { _ in
             return ToolbarRefactorFeature(
                 layout: .version1,
                 unifiedSearch: false)

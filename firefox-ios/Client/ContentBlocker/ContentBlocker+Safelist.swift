@@ -33,11 +33,9 @@ extension ContentBlocker {
         // Note that * is added to the front of domains, so foo.com becomes *foo.com
         let list = "\"*" + safelistedDomains.domainSet.joined(separator: "\",\"*") + "\""
 
-        let script =
-        """
+        return """
         , {"action": { "type": "ignore-previous-rules" }, "trigger": { "url-filter": ".*", "if-domain": [\(list)] }}
         """
-        return script
     }
 
     func safelist(enable: Bool, url: URL, completion: (() -> Void)?) {
@@ -60,8 +58,11 @@ extension ContentBlocker {
     private func updateSafelist(completion: (() -> Void)?) {
         removeAllRulesInStore {
             self.compileListsNotInStore {
-                completion?()
-                NotificationCenter.default.post(name: .contentBlockerTabSetupRequired, object: nil)
+                Task {
+                    await self.reloadAdBlockerList()
+                    completion?()
+                    NotificationCenter.default.post(name: .contentBlockerTabSetupRequired, object: nil)
+                }
             }
         }
 

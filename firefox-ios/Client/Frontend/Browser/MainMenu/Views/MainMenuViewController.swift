@@ -15,13 +15,15 @@ class MainMenuViewController: UIViewController,
                               UIScrollViewDelegate,
                               Themeable,
                               Notifiable,
+                              FeatureFlaggable,
                               StoreSubscriber {
-    private struct UX {
+    private enum UX {
         static let hintViewCornerRadius: CGFloat = 20
         static let hintViewHeight: CGFloat = 140
         static let hintViewMargin: CGFloat = 20
         static let menuHeightTolerance: CGFloat = 20
         static let topMarginCFR: CGFloat = 100
+        static let novaBackgroundAlpha: CGFloat = 0.85
     }
     typealias SubscriberStateType = MainMenuState
 
@@ -43,6 +45,7 @@ class MainMenuViewController: UIViewController,
     private var menuState: MainMenuState
     private let logger: Logger
     private let mainMenuHelper: MainMenuInterface
+    private let userPreferences: UserFeaturePreferring
 
     var viewProvider: ContextualHintViewProvider?
 
@@ -57,8 +60,13 @@ class MainMenuViewController: UIViewController,
         profile.prefs.boolForKey(PrefsKeys.defaultBrowserBannerShown) ?? false
     }
 
-    private var hasBeenExpanded = false
     private var currentCustomMenuHeight = 0.0
+    private var menuContentHeight: CGFloat = 0
+    private var navigationCloseItem: UIBarButtonItem?
+
+    private var menuSheetPresentationController: UISheetPresentationController? {
+        navigationController?.sheetPresentationController ?? sheetPresentationController
+    }
     private var isBrowserDefault = false
     private var isPhoneLandscape = false
 
@@ -83,7 +91,8 @@ class MainMenuViewController: UIViewController,
         notificationCenter: NotificationProtocol = NotificationCenter.default,
         themeManager: ThemeManager = AppContainer.shared.resolve(),
         logger: Logger = DefaultLogger.shared,
-        mainMenuHelper: MainMenuInterface = MainMenuHelper()
+        mainMenuHelper: MainMenuInterface = MainMenuHelper(),
+        userPreferences: UserFeaturePreferring = AppContainer.shared.resolve()
     ) {
         self.windowUUID = windowUUID
         self.profile = profile
@@ -91,6 +100,7 @@ class MainMenuViewController: UIViewController,
         self.themeManager = themeManager
         self.logger = logger
         self.mainMenuHelper = mainMenuHelper
+        self.userPreferences = userPreferences
         self.menuState = MainMenuState(windowUUID: windowUUID)
         self.lastOrientation = UIDevice.current.orientation
         super.init(nibName: nil, bundle: nil)
@@ -112,8 +122,17 @@ class MainMenuViewController: UIViewController,
     // MARK: - View lifecycle & setup
     override func viewDidLoad() {
         super.viewDidLoad()
-        presentationController?.delegate = self
-        sheetPresentationController?.delegate = self
+        let traits: [UITrait] = [
+            UITraitHorizontalSizeClass.self,
+            UITraitVerticalSizeClass.self,
+            UITraitPreferredContentSizeCategory.self
+        ] + UITraitCollection.verticalSystemBarTraits
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
+        (navigationController?.presentationController ?? presentationController)?.delegate = self
+        menuSheetPresentationController?.delegate = self
+        setupNavigationCloseButton()
 
         subscribeToRedux()
 
@@ -137,27 +156,9 @@ class MainMenuViewController: UIViewController,
         }
 
         menuContent.onCalculatedHeight = { [weak self] height in
-            let customHeight: CGFloat = self?.currentCustomMenuHeight ?? 0
-            if (height > customHeight + UX.menuHeightTolerance) || (height < customHeight - UX.menuHeightTolerance) {
-                self?.currentCustomMenuHeight = height
-                if #available(iOS 16.0, *) {
-                    let customDetent = UISheetPresentationController.Detent.custom { context in
-                        return height
-                    }
-                    // The detents are large or medium only on the first presentation. We can avoid animating the new
-                    // detent in such case cause the animation is already running.
-                    let shouldAnimateDetentChange = self?.sheetPresentationController?.detents.contains { detent in
-                        return detent.identifier != .medium && detent.identifier != .large
-                    } ?? true
-                    guard shouldAnimateDetentChange else {
-                        self?.sheetPresentationController?.detents = [customDetent]
-                        return
-                    }
-                    self?.sheetPresentationController?.animateChanges({
-                        self?.sheetPresentationController?.detents = [customDetent]
-                    })
-                }
-            }
+            guard let self, menuContentHeight != height else { return }
+            menuContentHeight = height
+            view.setNeedsLayout()
         }
 
         menuContent.bannerButtonCallback = { [weak self] in
@@ -172,6 +173,14 @@ class MainMenuViewController: UIViewController,
             self?.dispatchSiteProtectionAction()
         }
 
+        menuContent.siteProtectionHeader.adBlockerButtonCallback = { [weak self] in
+            self?.dispatchAdBlockerAction()
+        }
+
+        menuContent.siteProtectionHeader.vpnButtonCallback = { [weak self] in
+            self?.dispatchVPNAction()
+        }
+
         menuContent.closeButtonCallback = { [weak self] in
             self?.dispatchCloseMenuAction()
         }
@@ -182,10 +191,74 @@ class MainMenuViewController: UIViewController,
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         applyTheme()
+    }
 
-        // An extra reload for menu content is necessary only on iOS 15
-        if #unavailable(iOS 16) {
-            reloadTableView(with: menuState.menuElements)
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        updateCloseButtonPlacement()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateMenuDetent()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        view.setNeedsLayout()
+    }
+
+    private func updateMenuDetent() {
+        guard menuContentHeight > 0,
+              let sheet = menuSheetPresentationController else { return }
+        let height = menuContentHeight + view.safeAreaInsets.top
+        guard abs(height - currentCustomMenuHeight) > UX.menuHeightTolerance else { return }
+        currentCustomMenuHeight = height
+        let customDetent = UISheetPresentationController.Detent.custom { context in
+            min(height, context.maximumDetentValue)
+        }
+        // Keep the initial presentation animation; animate subsequent content or bar-size changes.
+        let shouldAnimate = sheet.detents.contains { $0.identifier != .medium && $0.identifier != .large }
+        if shouldAnimate {
+            sheet.animateChanges { sheet.detents = [customDetent] }
+        } else {
+            sheet.detents = [customDetent]
+        }
+    }
+
+    private func setupNavigationCloseButton() {
+        guard navigationController != nil else { return }
+        let closeItem = UIBarButtonItem(barButtonSystemItem: .close,
+                                        target: self,
+                                        action: #selector(dispatchCloseMenuAction))
+        closeItem.accessibilityIdentifier = AccessibilityIdentifiers.MainMenu.HeaderView.closeButton
+        closeItem.accessibilityLabel = .MainMenu.AccessibilityLabels.CloseButton
+        closeItem.accessibilityTraits = .button
+        navigationCloseItem = closeItem
+    }
+
+    private func updateCloseButtonPlacement() {
+        guard let navigationController else { return }
+        let usesVerticalBar: Bool = {
+            #if compiler(>=6.4)
+            if #available(iOS 27.1, *) {
+                switch traitCollection.verticalBarEdge {
+                case .leading, .trailing:
+                    return true
+                default:
+                    break
+                }
+            }
+            #endif
+            return false
+        }()
+        let closeItem = usesVerticalBar ? navigationCloseItem : nil
+        if navigationItem.leftBarButtonItem !== closeItem {
+            navigationItem.leftBarButtonItem = closeItem
+        }
+        menuContent.siteProtectionHeader.setCloseButtonHidden(usesVerticalBar)
+        if navigationController.isNavigationBarHidden == usesVerticalBar {
+            navigationController.setNavigationBarHidden(!usesVerticalBar, animated: false)
         }
     }
 
@@ -224,13 +297,9 @@ class MainMenuViewController: UIViewController,
         let shouldShowBlur = !mainMenuHelper.isReduceTransparencyEnabled
 
         if shouldShowBlur {
-#if canImport(FoundationModels)
             if #unavailable(iOS 26.0) {
                 view.addBlurEffectWithClearBackgroundAndClipping(using: .regular)
             }
-#else
-            view.addBlurEffectWithClearBackgroundAndClipping(using: .regular)
-#endif
         } else {
             view.removeVisualEffectView()
         }
@@ -254,8 +323,7 @@ class MainMenuViewController: UIViewController,
     }
 
     // MARK: View Transitions
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
         adjustLayout()
         store.dispatch(
             MainMenuAction(
@@ -291,13 +359,9 @@ class MainMenuViewController: UIViewController,
     }
 
     private func setupView() {
-        #if canImport(FoundationModels)
         if #unavailable(iOS 26.0) {
             view.addBlurEffectWithClearBackgroundAndClipping(using: .regular)
         }
-        #else
-            view.addBlurEffectWithClearBackgroundAndClipping(using: .regular)
-        #endif
         view.addSubview(menuContent)
 
         NSLayoutConstraint.activate([
@@ -310,7 +374,7 @@ class MainMenuViewController: UIViewController,
         menuContent.setupDetails(
             title: String(format: .MainMenu.HeaderBanner.Title, AppName.shortName.rawValue),
             subtitle: .MainMenu.HeaderBanner.Subtitle,
-            image: UIImage(named: ImageIdentifiers.foxDefaultBrowser),
+            image: UIImage(named: StandardIllustrationIdentifiers.Exports.kitDefaultBrowserHomeMenu),
             isBrowserDefault: isBrowserDefault,
             bannerShown: bannerShown
         )
@@ -339,8 +403,10 @@ class MainMenuViewController: UIViewController,
         if isPad {
             view.addSubview(hintView)
             NSLayoutConstraint.activate([
-                hintView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: UX.hintViewMargin * 4),
-                hintView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -UX.hintViewMargin * 4)
+                hintView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor,
+                                                  constant: UX.hintViewMargin * 4),
+                hintView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor,
+                                                   constant: -UX.hintViewMargin * 4)
             ])
             hintView.topAnchor.constraint(equalTo: menuContent.topAnchor,
                                           constant: UX.hintViewMargin).isActive = true
@@ -349,7 +415,7 @@ class MainMenuViewController: UIViewController,
             window.addSubview(hintView)
 
             let contentHeight =  UX.hintViewHeight + menuContent.frame.height + UX.hintViewMargin
-            let safeHeight = UIScreen.main.bounds.height - UX.topMarginCFR
+            let safeHeight = window.bounds.height - UX.topMarginCFR
             if safeHeight < contentHeight {
                 hintView.topAnchor.constraint(equalTo: menuContent.topAnchor,
                                               constant: UX.hintViewMargin).isActive = true
@@ -358,8 +424,10 @@ class MainMenuViewController: UIViewController,
                                                  constant: -UX.hintViewMargin).isActive = true
             }
             NSLayoutConstraint.activate([
-                hintView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: UX.hintViewMargin),
-                hintView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -UX.hintViewMargin)
+                hintView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor,
+                                                  constant: UX.hintViewMargin),
+                hintView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor,
+                                                   constant: -UX.hintViewMargin)
             ])
         }
         hintViewHeightConstraint = hintView.heightAnchor.constraint(equalToConstant: UX.hintViewHeight)
@@ -417,7 +485,6 @@ class MainMenuViewController: UIViewController,
             return
         }
 
-        changeDetentIfNecessary()
         removeHintViewIfNecessary()
         reloadTableView(with: menuState.menuElements)
 
@@ -427,7 +494,7 @@ class MainMenuViewController: UIViewController,
         }
     }
 
-    private func dispatchCloseMenuAction() {
+    @objc private func dispatchCloseMenuAction() {
         store.dispatch(
             MainMenuAction(
                 windowUUID: self.windowUUID,
@@ -448,6 +515,28 @@ class MainMenuViewController: UIViewController,
         )
     }
 
+    private func dispatchAdBlockerAction() {
+        store.dispatch(
+            MainMenuAction(
+                windowUUID: self.windowUUID,
+                actionType: MainMenuActionType.tapNavigateToDestination,
+                navigationDestination: MenuNavigationDestination(.adBlocker),
+                currentTabInfo: menuState.currentTabInfo
+            )
+        )
+    }
+
+    private func dispatchVPNAction() {
+        store.dispatch(
+            MainMenuAction(
+                windowUUID: self.windowUUID,
+                actionType: MainMenuActionType.tapNavigateToDestination,
+                navigationDestination: MenuNavigationDestination(.vpn),
+                currentTabInfo: menuState.currentTabInfo
+            )
+        )
+    }
+
     private func dispatchDefaultBrowserAction() {
         store.dispatch(
             MainMenuAction(
@@ -462,25 +551,66 @@ class MainMenuViewController: UIViewController,
     // MARK: - UX related
     func applyTheme() {
         let theme = themeManager.getCurrentTheme(for: windowUUID)
-        view.backgroundColor = theme.colors.layerSurfaceLow.withAlphaComponent(mainMenuHelper.backgroundAlpha())
+        let menuBackground = theme.isNova ? theme.colors.layer1 : theme.colors.layerSurfaceLow
+        let shouldUseNovaAlpha = theme.isNova && !mainMenuHelper.isReduceTransparencyEnabled
+        let alpha = shouldUseNovaAlpha ? UX.novaBackgroundAlpha : mainMenuHelper.backgroundAlpha()
+        view.backgroundColor = menuBackground.withAlphaComponent(alpha)
+        navigationCloseItem?.tintColor = theme.colors.iconPrimary
         menuContent.applyTheme(theme: theme)
     }
 
     private func updateSiteProtectionsHeaderWith(siteProtectionsData: SiteProtectionsData) {
-        var state = String.MainMenu.SiteProtection.ProtectionsOn
+        let state = String.MainMenu.SiteProtection.Protections
         var stateImage = StandardImageIdentifiers.Small.shieldCheckmarkFill
         var shouldUseRenderMode = false
+        var isProtectionsOn = false
 
         switch siteProtectionsData.state {
         case .notSecure:
-            state = String.MainMenu.SiteProtection.ConnectionNotSecure
             stateImage = StandardImageIdentifiers.Small.shieldSlashFillMulticolor
         case .on:
             shouldUseRenderMode = true
+            isProtectionsOn = true
         case .off:
-            state = String.MainMenu.SiteProtection.ProtectionsOff
             stateImage = StandardImageIdentifiers.Small.shieldSlashFillMulticolor
         }
+
+        let currentTheme = themeManager.getCurrentTheme(for: windowUUID)
+        if currentTheme.isNova {
+            stateImage = isProtectionsOn
+                ? StandardImageIdentifiers.Small.shieldCheckmarkFillGradient
+                : StandardImageIdentifiers.Small.shieldSlashFillMulticolor
+            shouldUseRenderMode = false
+        }
+
+        let protectionsTintColor = isProtectionsOn
+            ? currentTheme.colors.iconAccentGreen
+            : currentTheme.colors.iconAccentYellow
+
+        let adBlocker: MenuSiteBadgeData? = {
+            guard featureFlagsProvider.isEnabled(.adBlocker),
+                  featureFlagsProvider.isEnabled(.adBlockerBadge) else { return nil }
+            let isAdBlockerOn = profile.prefs.boolForKey(PrefsKeys.BlockAds) ?? false
+            let adBlockerImage = isAdBlockerOn
+                ? StandardImageIdentifiers.Medium.adBlockerCheckmark
+                : StandardImageIdentifiers.Medium.adBlockerCross
+            let adBlockerTintColor = isAdBlockerOn
+                ? currentTheme.colors.iconAccentGreen
+                : currentTheme.colors.iconAccentYellow
+            return MenuSiteBadgeData(title: String.MainMenu.SiteProtection.AdBlocker,
+                                     image: adBlockerImage,
+                                     shouldUseRenderMode: true,
+                                     iconTintColor: adBlockerTintColor)
+        }()
+
+        let vpn: MenuSiteBadgeData? = {
+            guard featureFlagsProvider.isEnabled(.vpnFeature) else { return nil }
+            let isVPNOn = userPreferences.getPreferenceFor(.vpnFeature)
+            return MenuSiteBadgeData(title: String.MainMenu.SiteProtection.VPN,
+                                     image: StandardImageIdentifiers.Large.globe,
+                                     shouldUseRenderMode: true,
+                                     iconTintColor: isVPNOn ? currentTheme.colors.iconAccentViolet : nil)
+        }()
 
         menuContent.siteProtectionHeader.setupDetails(
             title: siteProtectionsData.title,
@@ -488,7 +618,12 @@ class MainMenuViewController: UIViewController,
             image: siteProtectionsData.image,
             state: state,
             stateImage: stateImage,
-            shouldUseRenderMode: shouldUseRenderMode)
+            shouldUseRenderMode: shouldUseRenderMode,
+            stateIconTintColor: protectionsTintColor,
+            stateTextColor: currentTheme.isNova ? currentTheme.colors.textPrimary : nil,
+            stateChevronTintColor: currentTheme.isNova ? currentTheme.colors.iconPrimary : nil,
+            adBlocker: adBlocker,
+            vpn: vpn)
     }
 
     // MARK: - A11y
@@ -496,11 +631,11 @@ class MainMenuViewController: UIViewController,
     // in voice over. To prevent this we manually turn this off.
     private func updateModalA11y() {
         var currentDetent: UISheetPresentationController.Detent.Identifier? = getCurrentDetent(
-            for: sheetPresentationController
+            for: menuSheetPresentationController
         )
 
         if currentDetent == nil,
-           let sheetPresentationController,
+           let sheetPresentationController = menuSheetPresentationController,
            let firstDetent = sheetPresentationController.detents.first {
             if firstDetent == .medium() {
                 currentDetent = .medium
@@ -509,7 +644,8 @@ class MainMenuViewController: UIViewController,
             }
         }
 
-        view.accessibilityViewIsModal = currentDetent == .large ? true : false
+        let accessibilityContainer = navigationController?.view ?? view
+        accessibilityContainer?.accessibilityViewIsModal = currentDetent == .large
     }
 
     private func getCurrentDetent(
@@ -565,18 +701,6 @@ class MainMenuViewController: UIViewController,
         }
 
         return viewProvider.shouldPresentContextualHint()
-    }
-
-    private func changeDetentIfNecessary() {
-        // For iOS 16 or above we are using custom detents
-        if #unavailable(iOS 16) {
-            if isExpanded {
-                if let sheet = self.sheetPresentationController, !hasBeenExpanded {
-                    sheet.selectedDetentIdentifier = .large
-                    hasBeenExpanded = true
-                }
-            }
-        }
     }
 
     private func removeHintViewIfNecessary() {

@@ -18,14 +18,16 @@ struct TranslationConfiguration: Equatable, FeatureFlaggable {
         case loading
         case active
 
-        var buttonImageName: String? {
+        func buttonImageName(isNovaDesignEnabled: Bool) -> String? {
             switch self {
             case .inactive:
                 return StandardImageIdentifiers.Medium.translate
             case .loading:
                 return nil
             case .active:
-                return ImageIdentifiers.Translations.translationActive
+                return isNovaDesignEnabled
+                    ? StandardImageIdentifiers.Large.translateActiveAltMulticolor
+                    : ImageIdentifiers.Translations.translationActive
             }
         }
 
@@ -75,18 +77,6 @@ struct TranslationConfiguration: Equatable, FeatureFlaggable {
         self.state = state
         self.translatedToLanguage = translatedToLanguage
         self.sourceLanguage = sourceLanguage
-    }
-
-    init?(from action: Action) {
-        if let config = (action as? ToolbarAction)?.translationConfiguration {
-            self = config
-            return
-        }
-        if let config = (action as? TranslationsAction)?.translationConfiguration {
-            self = config
-            return
-        }
-        return nil
     }
 
     var isMultiLanguageFlow: Bool {

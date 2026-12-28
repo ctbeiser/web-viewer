@@ -1,0 +1,266 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# This file defines the metrics that are recorded by the Glean SDK. They are
+# automatically converted to Swift code at build time using the `glean_parser`
+# PyPI package.
+
+# This file is organized (roughly) alphabetically by metric names
+# for easy navigation
+
+---
+$schema: moz://mozilla.org/schemas/glean/metrics/2-0-0
+
+$tags:
+  - Ai
+  - QuickAnswers
+
+###############################################################################
+# Documentation
+###############################################################################
+
+# Add your new metrics and/or events here.
+
+ai.quick_answers:
+  button_viewed:
+    type: event
+    description: |
+      Recorded when the Quick Answers entry point, the button in the homepage header, is visible to the user.
+      Recorded at most once per homepage view, see `homepage.viewed` for more details on what is considered
+      a homepage view.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/35176
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/35175
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Homepage
+  requested:
+    type: event
+    description: |
+      Recorded the instant the user initiates the Quick Answers flow (e.g. taps the button on the homepage).
+    extra_keys:
+      model:
+        type: string
+        description: |
+          The model backing the Quick Answers request. See the `QuickAnswersModel` enum for the
+          valid values.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+      - https://github.com/mozilla-mobile/firefox-ios/pull/35786
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  recording_started:
+    type: event
+    description: |
+      Recorded when the Quick Answers service starts attempting to capture user audio.
+    extra_keys:
+      is_follow_up:
+        type: boolean
+        description: |
+          True when the event belongs to a question asked after a previous answer in the same
+          Quick Answers session, false for the first question.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  recording_completed:
+    type: event
+    description: |
+      Recorded when the transcription completes.
+    extra_keys:
+      is_follow_up:
+        type: boolean
+        description: |
+          True when the event belongs to a question asked after a previous answer in the same
+          Quick Answers session, false for the first question.
+      outcome:
+        type: boolean
+        description: |
+          True for success, false otherwise.
+      error_type:
+        type: string
+        description: |
+          Optional. The error message if present.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  results_started:
+    type: event
+    description: |
+      Recorded when the Quick Answers results service starts to fetch the results from the backend.
+    extra_keys:
+      is_follow_up:
+        type: boolean
+        description: |
+          True when the event belongs to a question asked after a previous answer in the same
+          Quick Answers session, false for the first question.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  results_completed:
+    type: event
+    description: |
+      Recorded when the Quick Answers result service returns the response or errors out.
+      In the success case (when outcome is true), the response is displayed to the user.
+      In the failure case (when the search service errors out), an error message is displayed instead.
+    extra_keys:
+      is_follow_up:
+        type: boolean
+        description: |
+          True when the event belongs to a question asked after a previous answer in the same
+          Quick Answers session, false for the first question.
+      outcome:
+        type: boolean
+        description: |
+          True for success, false otherwise.
+      error_type:
+        type: string
+        description: |
+          Optional. The error message if present.
+      model:
+        type: string
+        description: |
+          The model backing the Quick Answers request. See the `QuickAnswersModel` enum for the
+          valid values.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+      - https://github.com/mozilla-mobile/firefox-ios/pull/35786
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  permission_denied:
+    type: event
+    description: |
+      Recorded when the user denies one of the permissions the Quick Answers voice flow needs,
+      which stops the flow before any audio is transcribed. Quick Answers asks for the microphone
+      to capture the user's audio and for speech recognition to turn that audio into a transcription,
+      so the user can be prompted for, and deny, either of them.
+    extra_keys:
+      permission:
+        type: string
+        description: |
+          The permission the user denied. See the `QuickAnswersPermission` enum for the
+          valid values.
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-16927
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/35786
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  closed:
+    type: event
+    description: |
+      Recorded when the user cancels or closes the Quick Answers screen at any point.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  results_time:
+    type: timing_distribution
+    description: |
+      Records the total time for generating the results and showing them to the user.
+      Starts when the request for fetching results starts.
+      Ends when the user sees the results or an error.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  citation_tapped:
+    type: event
+    description: |
+      Recorded when the user taps a citation source in the Quick Answers results.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  consent_shown:
+    type: event
+    description: |
+      Recorded when the user is shown the Use Quick Answers consent dialogue.
+    extra_keys:
+      agreed:
+        type: boolean
+        description: |
+          Whether the consent prompt was accepted.
+    bugs:
+      - https://github.com/mozilla-mobile/firefox-ios/issues/33376
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/34483
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  return_pill_shown:
+    type: event
+    description: |
+      Recorded when the Quick Answers return pill is shown after the user opens a citation.
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17380
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/36610
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  return_pill_tapped:
+    type: event
+    description: |
+      Recorded when the user taps the Quick Answers return pill to go back to the answer.
+    extra_keys:
+      is_minimized:
+        type: boolean
+        description: |
+          Whether the pill was in its minimized form (minimal address bar) when tapped.
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17380
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/36610
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never
+  return_pill_dismissed:
+    type: event
+    description: |
+      Recorded when the Quick Answers return pill goes away without the user returning to the answer.
+    extra_keys:
+      reason:
+        type: string
+        description: |
+          Why the pill went away. One of `swipe` or `new_session`. See the
+          `QuickAnswersReturnPillDismissReason` enum for the valid values.
+    bugs:
+      - https://mozilla-hub.atlassian.net/browse/FXIOS-17380
+    data_reviews:
+      - https://github.com/mozilla-mobile/firefox-ios/pull/36610
+    notification_emails:
+      - fx-ios-data-stewards@mozilla.com
+    expires: never

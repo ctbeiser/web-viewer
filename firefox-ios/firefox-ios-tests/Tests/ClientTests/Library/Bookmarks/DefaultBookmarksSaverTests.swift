@@ -9,7 +9,7 @@ import Shared
 
 final class DefaultBookmarksSaverTests: XCTestCase {
     let rootFolderGUID = BookmarkRoots.MobileFolderGUID
-    let testBookmark = Bookmark(title: "test", url: "https://www.test.com")
+    let testBookmark = (title: "test", url: "https://www.test.com")
     var testBookmarkGUID: Guid?
     // the guid is empty since it is assigned by the system
     let testFolder = Folder(title: "test", guid: "", indentation: 0)
@@ -18,7 +18,7 @@ final class DefaultBookmarksSaverTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        let mockProfile = MockProfile()
+        let mockProfile = makeProfile()
         helper = BookmarksSaverTestsHelper(mockProfile: mockProfile, rootFolderGUID: rootFolderGUID)
         testBookmarkGUID = await helper.addBookmark(title: testBookmark.title, url: testBookmark.url)
         testFolderGUID = await helper.addFolder(title: testFolder.title)
@@ -56,7 +56,7 @@ final class DefaultBookmarksSaverTests: XCTestCase {
     }
 
     func testSave_updateAlreadyPresentBookmark() async throws {
-        let testBookmark = Bookmark(title: "test", url: "https://www.test.com")
+        let testBookmark = (title: "test", url: "https://www.test.com")
         let subject = createSubject()
 
         let previouslyAddedBookmark = try await unwrapAsync {
@@ -84,6 +84,47 @@ final class DefaultBookmarksSaverTests: XCTestCase {
 
         XCTAssertEqual(readModfiedBookmark.title, newTitle)
         XCTAssertEqual(readModfiedBookmark.url, newUrl)
+    }
+
+    func testSave_movedBookmarkIsAddedAtEndOfFolder() async throws {
+        let folderGUID = try XCTUnwrap(testFolderGUID)
+        _ = await helper.addBookmark(title: "first", url: "https://www.first.com", position: 0, parentFolderGUID: folderGUID)
+        _ = await helper.addBookmark(title: "second", url: "https://www.second.com", position: 1, parentFolderGUID: folderGUID)
+        let bookmarkGUID = try await unwrapAsync {
+            return await helper.addBookmark(title: "third", url: "https://www.third.com")
+        }
+        let bookmark = try await unwrapAsync {
+            return await helper.readNode(guid: bookmarkGUID) as? BookmarkItemData
+        }
+        let subject = createSubject()
+
+        _ = await subject.save(bookmark: bookmark, parentFolderGUID: folderGUID)
+
+        let movedBookmark = try await unwrapAsync {
+            return await helper.readNode(guid: bookmarkGUID) as? BookmarkItemData
+        }
+        XCTAssertEqual(movedBookmark.parentGUID, folderGUID)
+        XCTAssertEqual(movedBookmark.position, 2)
+    }
+
+    func testSave_movedFolderIsAddedAtEndOfFolder() async throws {
+        let folderGUID = try XCTUnwrap(testFolderGUID)
+        _ = await helper.addBookmark(title: "first", url: "https://www.first.com", position: 0, parentFolderGUID: folderGUID)
+        let movingFolderGUID = try await unwrapAsync {
+            return await helper.addFolder(title: "moving folder")
+        }
+        let movingFolder = try await unwrapAsync {
+            return await helper.readNode(guid: movingFolderGUID) as? BookmarkFolderData
+        }
+        let subject = createSubject()
+
+        _ = await subject.save(bookmark: movingFolder, parentFolderGUID: folderGUID)
+
+        let movedFolder = try await unwrapAsync {
+            return await helper.readNode(guid: movingFolderGUID) as? BookmarkFolderData
+        }
+        XCTAssertEqual(movedFolder.parentGUID, folderGUID)
+        XCTAssertEqual(movedFolder.position, 1)
     }
 
     func testSave_createNewFolder() async throws {

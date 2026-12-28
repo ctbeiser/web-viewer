@@ -8,37 +8,44 @@ import Shared
 @testable import Client
 
 @MainActor
-final class HomePageSettingViewControllerTests: XCTestCase {
-    private var profile: MockProfile!
-    private var wallpaperManager: WallpaperManagerMock!
+final class HomePageSettingViewControllerTests: XCTestCase, FeatureFlagTestUtility {
+    internal var mockProfile: MockProfile!
+    internal var mockNimbusLayer: MockNimbusFeatureFlagLayer!
     private var delegate: MockSettingsDelegate!
 
     override func setUp() async throws {
         try await super.setUp()
-        profile = MockProfile()
-        setIsWorldCupFeatureFlagEnabled(false)
-        DependencyHelperMock().bootstrapDependencies()
-        self.profile = MockProfile()
-        self.delegate = MockSettingsDelegate()
-        self.wallpaperManager = WallpaperManagerMock()
+        mockProfile = makeProfile()
+        mockNimbusLayer = MockNimbusFeatureFlagLayer()
+
+        DependencyHelperMock().bootstrapDependencies(
+            injectedProfile: mockProfile,
+            injectedFeatureFlagProvider: featureFlagsProviderFactory(),
+            injectedUserFeaturePreferences: userFeaturePreferenceManagerFactory()
+        )
+
+        delegate = MockSettingsDelegate()
     }
 
     override func tearDown() async throws {
         DependencyHelperMock().reset()
-        self.profile = nil
-        self.delegate = nil
+        mockProfile = nil
+        delegate = nil
+        mockNimbusLayer = nil
 
         try await super.tearDown()
     }
 
     func testHomePageSettingsLeaks_InitCall() throws {
         let subject = createSubject()
-        trackForMemoryLeaks(subject)
+        subject.profile = mockProfile
+        // Mirrors viewWillAppear(_:), which retains the generated settings on the controller.
+        subject.settings = subject.generateSettings()
     }
 
     func testHomepageSettings_generateSettings_jumpBackInSectionDefaultValue_isFalse() throws {
         let subject = createSubject()
-        subject.profile = profile
+        subject.profile = mockProfile
 
         let settingsList = subject.generateSettings()
 
@@ -59,7 +66,7 @@ final class HomePageSettingViewControllerTests: XCTestCase {
 
     func testHomepageSettings_generateSettings_bookmarksSectionDefaultValue_isFalse() throws {
         let subject = createSubject()
-        subject.profile = profile
+        subject.profile = mockProfile
 
         let settingsList = subject.generateSettings()
 
@@ -70,7 +77,7 @@ final class HomePageSettingViewControllerTests: XCTestCase {
 
         let bookmarksSectionSetting = customizeFirefoxHomeSettingsList?.children.first(
             where: {
-                ($0 as? BoolSetting)?.prefKey == PrefsKeys.HomepageSettings.JumpBackInSection
+                ($0 as? BoolSetting)?.prefKey == PrefsKeys.HomepageSettings.BookmarksSection
             }) as? BoolSetting
 
         let bookmarksSectionSettingValue = try XCTUnwrap(bookmarksSectionSetting?.getDefaultValue())
@@ -78,10 +85,9 @@ final class HomePageSettingViewControllerTests: XCTestCase {
         XCTAssertFalse(bookmarksSectionSettingValue)
     }
 
-    func testHomepageSettings_generateSettings_worldCupSectionDefaultValue_whenFFEnabled_isTrue() throws {
+    func testHomepageSettings_generateSettings_trackerBlockerModule_whenFeatureDisabled_isHidden() throws {
         let subject = createSubject()
-        subject.profile = profile
-        setIsWorldCupFeatureFlagEnabled(true)
+        subject.profile = mockProfile
 
         let settingsList = subject.generateSettings()
 
@@ -90,26 +96,70 @@ final class HomePageSettingViewControllerTests: XCTestCase {
                 $0.title?.string == .Settings.Homepage.CustomizeFirefoxHome.Title
             })
 
-        let worldCupSectionSetting = customizeFirefoxHomeSettingsList?.children.first(
+        let trackerBlockerModuleSetting = customizeFirefoxHomeSettingsList?.children.first(
             where: {
-                ($0 as? BoolSetting)?.prefKey == PrefsKeys.HomepageSettings.WorldCupSection
+                ($0 as? BoolSetting)?.prefKey == PrefsKeys.HomepageSettings.TrackerBlockerSection
             }) as? BoolSetting
 
-        let worldCupSectionSettingValue = try XCTUnwrap(worldCupSectionSetting?.getDefaultValue())
-
-        XCTAssertTrue(worldCupSectionSettingValue)
+        XCTAssertNil(trackerBlockerModuleSetting)
     }
 
-    // MARK: - Helper
-    private func setIsWorldCupFeatureFlagEnabled(_ isEnabled: Bool) {
-        FxNimbus.shared.features.worldCupWidgetFeature.with { _, _ in
-            return WorldCupWidgetFeature(enabled: isEnabled)
-        }
+    func testHomepageSettings_generateSettings_trackerBlockerModule_whenFeatureEnabledDefaultValue_isTrue() throws {
+        setFeatureFlag(.homepageTrackerBlockerModule, isEnabled: true)
+        let subject = createSubject()
+        subject.profile = mockProfile
+
+        let settingsList = subject.generateSettings()
+
+        let customizeFirefoxHomeSettingsList = settingsList.first(
+            where: {
+                $0.title?.string == .Settings.Homepage.CustomizeFirefoxHome.Title
+            })
+
+        let trackerBlockerModuleSetting = customizeFirefoxHomeSettingsList?.children.first(
+            where: {
+                ($0 as? BoolSetting)?.prefKey == PrefsKeys.HomepageSettings.TrackerBlockerSection
+            }) as? BoolSetting
+
+        let trackerBlockerModuleSettingValue = try XCTUnwrap(trackerBlockerModuleSetting?.getDefaultValue())
+
+        XCTAssertTrue(trackerBlockerModuleSettingValue)
     }
+
+    func testHomepageSettings_generateSettings_trackerBlockerModule_isOrderedBetweenShortcutsAndJumpBackIn() throws {
+        setFeatureFlag(.homepageTrackerBlockerModule, isEnabled: true)
+        let subject = createSubject()
+        subject.profile = mockProfile
+
+        let settingsList = subject.generateSettings()
+
+        let customizeFirefoxHomeSettingsList = try XCTUnwrap(settingsList.first(
+            where: {
+                $0.title?.string == .Settings.Homepage.CustomizeFirefoxHome.Title
+            }))
+
+        let children = customizeFirefoxHomeSettingsList.children
+        let shortcutsIndex = try XCTUnwrap(children.firstIndex(
+            where: {
+                $0 is HomePageSettingViewController.TopSitesSettings
+            }))
+        let trackerBlockerModuleIndex = try XCTUnwrap(children.firstIndex(
+            where: {
+                ($0 as? BoolSetting)?.prefKey == PrefsKeys.HomepageSettings.TrackerBlockerSection
+            }))
+        let jumpBackInIndex = try XCTUnwrap(children.firstIndex(
+            where: {
+                ($0 as? BoolSetting)?.prefKey == PrefsKeys.HomepageSettings.JumpBackInSection
+            }))
+
+        XCTAssertLessThan(shortcutsIndex, trackerBlockerModuleIndex)
+        XCTAssertLessThan(trackerBlockerModuleIndex, jumpBackInIndex)
+    }
+
+    // MARK: - Helpers
 
     private func createSubject() -> HomePageSettingViewController {
-        let subject = HomePageSettingViewController(prefs: profile.prefs,
-                                                    wallpaperManager: wallpaperManager,
+        let subject = HomePageSettingViewController(prefs: mockProfile.prefs,
                                                     settingsDelegate: delegate,
                                                     tabManager: MockTabManager())
         trackForMemoryLeaks(subject)

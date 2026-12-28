@@ -15,14 +15,15 @@ private let MessageOpenInSafari = "openInSafari"
 private let MessageCertVisitOnce = "certVisitOnce"
 private let ErrorPageBadCertParam = "badcert"
 private let ErrorPageCertErrorParam = "certerror"
+private let ErrorPageCellularDataRestrictedParam = "cellularDataRestricted"
 private let PeerCertificateChainKey = "NSErrorPeerCertificateChainKey"
 private let StreamErrorCodeKey = "_kCFStreamErrorCodeKey"
 
-private struct LegacyCertErrors {
+struct CertErrorsMapping {
     // Error codes copied from Gecko. The ints corresponding to these codes were determined
     // by inspecting the NSError in each of these cases.
-    // TODO: This legacy constant should eventually be removed in favor of CertErrorCodes
-    // in NativeErrorPageHelper.swift once ErrorPageHelper is fully replaced.
+    // TODO: FXIOS-15970 This impacts the NativeErrorPageHelper too, once ErrorPageHelper is fully replaced,
+    // we should move this code over there.
     enum GeckoCode: Int {
         case unknownIssuer = -9813
         case expiredCertificate = -9814
@@ -55,12 +56,12 @@ private struct LegacyCertErrors {
     ]
 }
 
-private let legacyCertErrors = LegacyCertErrors()
+private let legacyCertErrors = CertErrorsMapping()
 
 private func certErrorFromNetworkErrorCode(_ networkErrorCode: Int) -> String {
     guard let geckoCode = legacyCertErrors.errorMapping[networkErrorCode] else {
         assertionFailure("Missing legacy cert mapping for NSURLErrorDomain code: \(networkErrorCode)")
-        return LegacyCertErrors.GeckoCode.unknownIssuer.description
+        return CertErrorsMapping.GeckoCode.unknownIssuer.description
     }
     return geckoCode.description
 }
@@ -180,43 +181,22 @@ private func cfErrorToName(_ err: CFNetworkErrors) -> String {
     }
 }
 
-final class ErrorPageHandler: InternalSchemeResponse {
+final class ErrorPageHandler: InternalSchemeResponse, FeatureFlaggable {
     static let path = InternalURL.Path.errorpage.rawValue
     // When nativeErrorPage feature flag is true, only create
     // html page with gray background similar to homepage or private homepage.
     // TODO: responseForErrorWebPage() will be removed in future with rest of the old error page code.
-    var isNativeErrorPageEnabled: Bool {
-        return NativeErrorPageFeatureFlag().isNativeErrorPageEnabled
-    }
-
-    var isNICErrorPageEnabled: Bool {
-        return NativeErrorPageFeatureFlag().isNICErrorPageEnabled
-    }
-
-    var isBadCertDomainErrorPageEnabled: Bool {
-        return NativeErrorPageFeatureFlag().isBadCertDomainErrorPageEnabled
-    }
 
     @MainActor
     func response(forRequest request: URLRequest, useOldErrorPage: Bool) -> (URLResponse, Data)? {
         guard let url = request.url,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let code = components.valueForQuery("code"),
-              let errCode = Int(code) else {
+              Int(code) != nil else {
             return nil
         }
 
-        /// Used for checking if current error code is for no internet connection
-        let noInternetErrorCode = Int(
-            CFNetworkErrors.cfurlErrorNotConnectedToInternet.rawValue
-        )
-
-        let isNoInternetError = isNICErrorPageEnabled && (errCode == noInternetErrorCode) && !useOldErrorPage
-        let isBadCertDomainURL = NativeErrorPageHelper.isBadCertDomainErrorURL(url)
-        let isCertificateError = isBadCertDomainErrorPageEnabled && isBadCertDomainURL && !useOldErrorPage
-
-        // Handle No internet access or certificate errors with native error page
-        if isNoInternetError || isCertificateError {
+        if featureFlagsProvider.isEnabled(.nativeErrorPage) && !useOldErrorPage {
             return responseForNativeErrorPage(request: request)
         } else {
             return responseForErrorWebPage(request: request)
@@ -256,11 +236,30 @@ final class ErrorPageHandler: InternalSchemeResponse {
         }
 
         var asset = Bundle.main.path(forResource: "NetError", ofType: "html")
+        // Plain text values, HTML-escaped on substitution. Some of them come from web content
+        // (e.g. a Service Worker can choose the error description), so they must never be treated as markup.
         var variables = [
             "error_code": "\(errCode)",
             "error_title": errDescription,
             "short_description": errDomain,
             ]
+        // Markup built by the app, substituted as is. Any dynamic value in it must be escaped first.
+        var htmlVariables = [String: String]()
+
+        let offlineErrorCode = Int(CFNetworkErrors.cfurlErrorNotConnectedToInternet.rawValue)
+        let isCellularDataRestricted = featureFlagsProvider.isEnabled(.cellularDataRestrictedErrorPage)
+            && errCode == offlineErrorCode
+            && components.valueForQuery(ErrorPageCellularDataRestrictedParam) == "true"
+        if isCellularDataRestricted {
+            variables["error_title"] = String(
+                format: .NativeErrorPage.Legacy.CellularDataRestricted.TitleLabel,
+                AppName.shortName.rawValue
+            )
+            variables["short_description"] = String(
+                format: .NativeErrorPage.Legacy.CellularDataRestricted.Description,
+                AppName.shortName.rawValue
+            )
+        }
 
         let tryAgain: String = .ErrorPageTryAgain
         // swiftlint:disable line_length
@@ -288,16 +287,19 @@ final class ErrorPageHandler: InternalSchemeResponse {
             actions = "<button onclick='history.back()'>\(String.ErrorPagesGoBackButton)</button>"
             variables["error_title"] = .ErrorPagesCertWarningTitle
             variables["cert_error"] = certError
-            variables["long_description"] = String(format: .ErrorPagesCertWarningDescription, "<b>\(errURLDomain)</b>")
+            htmlVariables["long_description"] = String(
+                format: .ErrorPagesCertWarningDescription,
+                "<b>\(errURLDomain.htmlEntityEncodedString)</b>"
+            )
             variables["advanced_button"] = .ErrorPagesAdvancedButton
             variables["warning_description"] = .ErrorPagesCertWarningDescription
             variables["warning_advanced1"] = .ErrorPagesAdvancedWarning1
             variables["warning_advanced2"] = .ErrorPagesAdvancedWarning2
-            variables["warning_actions"] =
-                "<p><a id='\(UserScriptManager.appIdToken)__firefox__visitOnce' href='#'>\(String.ErrorPagesVisitOnceButton)</button></p>"
+            htmlVariables["warning_actions"] =
+                "<p><a id='\(UserScriptManager.appIdToken)__firefox__visitOnce' href='#'>\(String.ErrorPagesVisitOnceButton)</a></p>"
         }
 
-        variables["actions"] = actions
+        htmlVariables["actions"] = actions
 
         let response = InternalSchemeHandler.response(forUrl: originalUrl)
         guard let file = asset, var html = try? String(contentsOfFile: file) else {
@@ -305,7 +307,11 @@ final class ErrorPageHandler: InternalSchemeResponse {
             return nil
         }
 
-        variables.forEach { (arg, value) in
+        // App markup first, escaped text last, so a placeholder inside a text value
+        // can never be expanded into markup.
+        let substitutions = htmlVariables.map { ($0.key, $0.value) }
+            + variables.map { ($0.key, $0.value.htmlEntityEncodedString) }
+        substitutions.forEach { (arg, value) in
             html = html.replacingOccurrences(of: "%\(arg)%", with: value)
         }
 
@@ -314,14 +320,17 @@ final class ErrorPageHandler: InternalSchemeResponse {
     }
 }
 
-class ErrorPageHelper {
+class ErrorPageHelper: FeatureFlaggable {
     fileprivate weak var certStore: CertStore?
     private var logger: Logger
+    private let cellularDataStateProvider: any CellularDataStateProvider
 
     init(certStore: CertStore?,
-         logger: Logger = DefaultLogger.shared) {
+         logger: Logger = DefaultLogger.shared,
+         cellularDataStateProvider: any CellularDataStateProvider = SystemCellularDataStateProvider.shared) {
         self.certStore = certStore
         self.logger = logger
+        self.cellularDataStateProvider = cellularDataStateProvider
     }
 
     @MainActor
@@ -344,6 +353,11 @@ class ErrorPageHelper {
             URLQueryItem(name: "timestamp", value: "\(Int(Date().timeIntervalSince1970 * 1000))")
         ]
 
+        if featureFlagsProvider.isEnabled(.cellularDataRestrictedErrorPage) &&
+            cellularDataStateProvider.isRestrictedOfflineError(error) {
+            queryItems.append(URLQueryItem(name: ErrorPageCellularDataRestrictedParam, value: "true"))
+        }
+
         // If this is an invalid certificate, show a certificate error allowing the
         // user to go back or continue. The certificate itself is encoded and added as
         // a query parameter to the error page URL; we then read the certificate from
@@ -359,17 +373,16 @@ class ErrorPageHelper {
 
             let underlyingError = error.userInfo[NSUnderlyingErrorKey] as? NSError
             let certErrorCode = underlyingError?.userInfo[StreamErrorCodeKey] as? Int
-            let certError = LegacyCertErrors.GeckoCode(rawValue: certErrorCode ?? Int.min)?.description
+            let certError = CertErrorsMapping.GeckoCode(rawValue: certErrorCode ?? Int.min)?.description
                 ?? certErrorFromNetworkErrorCode(error.code)
             queryItems.append(URLQueryItem(name: ErrorPageCertErrorParam, value: certError))
         }
 
         components.queryItems = queryItems
         if let urlWithQuery = components.url {
-            logger.log("An error page will show.",
+            logger.log("An error page will show. Error code: \(error.code)",
                        level: .info,
-                       category: .webview,
-                       extra: ["Error code": "\(error.code)"])
+                       category: .webview)
 
             TelemetryWrapper.shared.recordEvent(
                 category: .information,
@@ -401,7 +414,12 @@ extension ErrorPageHelper: TabContentScript {
         _ userContentController: WKUserContentController,
         didReceiveScriptMessage message: WKScriptMessage
     ) {
-        guard let errorURL = message.frameInfo.request.url,
+        // The message is validated against the frame that posted it, but acted on through the web view.
+        // Make sure the web view is still showing that error page, and hasn't navigated elsewhere since.
+        guard message.frameInfo.isMainFrame,
+              let errorURL = message.frameInfo.request.url,
+              let currentURL = message.webView?.url,
+              Self.isSameDocument(currentURL, errorURL),
               let internalUrl = InternalURL(errorURL),
               internalUrl.isErrorPage,
               let originalURL = internalUrl.originalURLFromErrorPage,
@@ -416,8 +434,7 @@ extension ErrorPageHelper: TabContentScript {
         case MessageCertVisitOnce:
             // User taps "visit anyway" for an untrusted connection
             if let cert = certFromErrorURL(errorURL),
-                let host = originalURL.host {
-                let origin = "\(host):\(originalURL.port ?? 443)"
+               let origin = CertStore.origin(for: originalURL) {
                 certStore?.addCertificate(cert, forOrigin: origin)
                 // Note: webview.reload will not change the error URL back to the original URL
                 message.webView?.replaceLocation(with: originalURL)
@@ -425,6 +442,17 @@ extension ErrorPageHelper: TabContentScript {
         default:
             assertionFailure("Unknown error message")
         }
+    }
+
+    /// Compares two URLs ignoring their fragments, which can change without loading a new document.
+    static func isSameDocument(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard var lhsComponents = URLComponents(url: lhs, resolvingAgainstBaseURL: false),
+              var rhsComponents = URLComponents(url: rhs, resolvingAgainstBaseURL: false) else {
+            return false
+        }
+        lhsComponents.fragment = nil
+        rhsComponents.fragment = nil
+        return lhsComponents == rhsComponents
     }
 }
 

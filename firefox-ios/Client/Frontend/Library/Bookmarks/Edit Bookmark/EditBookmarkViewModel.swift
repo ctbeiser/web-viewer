@@ -7,6 +7,8 @@ import Foundation
 import MozillaAppServices
 import Shared
 
+// This typealias should probably move somewhere else possibly its own file since eventually this file
+// will be removed and this alias which is used all over the app will be gone
 typealias VoidReturnCallback = @MainActor () -> Void
 
 protocol ParentFolderSelector: AnyObject {
@@ -17,8 +19,8 @@ protocol ParentFolderSelector: AnyObject {
     func selectFolderCreatedFromChild(folder: Folder)
 }
 
-// FIXME: FXIOS-14161 Make EditBookmarkViewModel actually Sendable
-class EditBookmarkViewModel: ParentFolderSelector, @unchecked Sendable {
+@MainActor
+class EditBookmarkViewModel: ParentFolderSelector {
     private let parentFolder: FxBookmarkNode
     private var node: BookmarkItemData?
     private let profile: Profile
@@ -78,7 +80,6 @@ class EditBookmarkViewModel: ParentFolderSelector, @unchecked Sendable {
         return folder.indentation
     }
 
-    @MainActor
     func selectFolder(_ folder: Folder) {
         isFolderCollapsed.toggle()
         selectedFolder = folder
@@ -90,7 +91,6 @@ class EditBookmarkViewModel: ParentFolderSelector, @unchecked Sendable {
         }
     }
 
-    @MainActor
     func createNewFolder() {
         bookmarkCoordinatorDelegate?.showBookmarkDetail(
             bookmarkType: .folder,
@@ -139,7 +139,6 @@ class EditBookmarkViewModel: ParentFolderSelector, @unchecked Sendable {
         }
     }
 
-    @MainActor
     func didFinish() {
         bookmarkCoordinatorDelegate?.didFinish()
     }
@@ -151,17 +150,5 @@ class EditBookmarkViewModel: ParentFolderSelector, @unchecked Sendable {
         selectedFolder = folder
         folderStructures = [folder]
         onFolderStatusUpdate?()
-    }
-}
-
-extension BookmarkItemData {
-    func copy(with title: String, url: String) -> BookmarkItemData {
-        return BookmarkItemData(guid: guid,
-                                dateAdded: dateAdded,
-                                lastModified: lastModified,
-                                parentGUID: parentGUID,
-                                position: position,
-                                url: url,
-                                title: title)
     }
 }

@@ -5,7 +5,7 @@
 import Common
 import Storage
 
-struct ZoomConstants {
+enum ZoomConstants {
     static let defaultZoomLimit: CGFloat = ZoomLevel.oneHundredPercent.rawValue
     static let lowerZoomLimit: CGFloat = ZoomLevel.fiftyPercent.rawValue
     static let upperZoomLimit: CGFloat = ZoomLevel.threeHundredPercent.rawValue
@@ -106,8 +106,7 @@ class ZoomPageManager: TabEventHandler {
         let domainZoomLevels = zoomStore.getDomainZoomLevel()
 
         // Filter current default zoom level from the list
-        let filterList = domainZoomLevels.filter { $0.zoomLevel != defaultZoomLevel }
-        return filterList
+        return domainZoomLevels.filter { $0.zoomLevel != defaultZoomLevel }
     }
 
     /// Saves the zoom level for a given host and notifies other windows of the change

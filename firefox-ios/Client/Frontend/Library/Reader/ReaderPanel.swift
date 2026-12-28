@@ -9,7 +9,7 @@ import Common
 
 import enum MozillaAppServices.VisitType
 
-private struct ReadingListTableViewCellUX {
+private enum ReadingListTableViewCellUX {
     static let RowHeight: CGFloat = 86
 
     static let ReadIndicatorWidth: CGFloat = 16  // image width
@@ -166,7 +166,6 @@ class ReadingListTableViewCell: UITableViewCell, ThemeApplicable {
 
 class ReadingListPanel: UITableViewController,
                         LibraryPanel,
-                        LibraryPanelContextMenu,
                         Themeable,
                         Notifiable {
     weak var libraryPanelDelegate: LibraryPanelDelegate?
@@ -181,10 +180,10 @@ class ReadingListPanel: UITableViewController,
     let windowUUID: WindowUUID
     var currentWindowUUID: UUID? { windowUUID }
     private let logger: Logger
-
-    private lazy var longPressRecognizer: UILongPressGestureRecognizer = {
-        return UILongPressGestureRecognizer(target: self, action: #selector(longPress))
-    }()
+    private lazy var nativeMenuHelper = ReaderNativeMenuHelper(
+        libraryPanelDelegate: libraryPanelDelegate,
+        navigationHandler: navigationHandler
+    )
 
     private var records: [ReadingListItem]?
 
@@ -201,7 +200,7 @@ class ReadingListPanel: UITableViewController,
         self.notificationCenter = notificationCenter
         self.logger = logger
         self.state = .readingList
-        super.init(nibName: nil, bundle: nil)
+        super.init(style: .libraryPanel)
 
         startObservingNotifications(
             withNotificationCenter: NotificationCenter.default,
@@ -226,24 +225,16 @@ class ReadingListPanel: UITableViewController,
         tableView.accessibilityIdentifier = "ReadingTable"
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-
-        // Set reading list accessibility content size as needed
-        let size = CGSize(width: self.emptyStateViewA11YScroll.frame.size.width,
-                          height: self.emptyStateView.frame.size.height)
-        self.emptyStateViewA11YScroll.contentSize = size
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        tableView.addGestureRecognizer(longPressRecognizer)
         tableView.estimatedRowHeight = ReadingListTableViewCellUX.RowHeight
         tableView.rowHeight = UITableView.automaticDimension
         tableView.cellLayoutMarginsFollowReadableWidth = false
         tableView.separatorInset = .zero
-        tableView.layoutMargins = .zero
+        if tableView.style == .plain {
+            tableView.layoutMargins = .zero
+        }
         tableView.register(ReadingListTableViewCell.self, forCellReuseIdentifier: "ReadingListTableViewCell")
 
         // Set an empty footer to prevent empty cells from appearing in the list.
@@ -254,8 +245,13 @@ class ReadingListPanel: UITableViewController,
         applyTheme()
     }
 
+    var shouldUsePrivateOverride: Bool { return true }
+    var shouldBeInPrivateTheme: Bool { return false }
+
     private func currentTheme() -> Theme {
-        return themeManager.getCurrentTheme(for: windowUUID)
+        return themeManager.resolveTheme(for: windowUUID,
+                                         shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                         shouldBeInPrivateTheme: shouldBeInPrivateTheme)
     }
 
     // MARK: Notifiable
@@ -303,18 +299,23 @@ class ReadingListPanel: UITableViewController,
             let emptyView = self.emptyStateView
 
             if visible {
-                guard scrollView.superview == nil else { return }
+                guard scrollView.superview == nil, let containerView = self.tableView.superview else { return }
                 scrollView.addSubview(emptyView)
                 NSLayoutConstraint.activate([
-                    emptyView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
-                    emptyView.topAnchor.constraint(equalTo: scrollView.topAnchor),
-                    emptyView.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
-                    emptyView.heightAnchor.constraint(greaterThanOrEqualTo: scrollView.heightAnchor)
+                    emptyView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+                    emptyView.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+                    emptyView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+                    emptyView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+                    emptyView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
+                    emptyView.heightAnchor.constraint(greaterThanOrEqualTo: scrollView.frameLayoutGuide.heightAnchor)
                 ])
-                self.tableView.superview?.insertSubview(scrollView, aboveSubview: self.tableView)
-                scrollView.frame = self.tableView.bounds
-                scrollView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                scrollView.translatesAutoresizingMaskIntoConstraints = true
+                containerView.insertSubview(scrollView, aboveSubview: self.tableView)
+                NSLayoutConstraint.activate([
+                    scrollView.leadingAnchor.constraint(equalTo: self.tableView.safeAreaLayoutGuide.leadingAnchor),
+                    scrollView.trailingAnchor.constraint(equalTo: self.tableView.safeAreaLayoutGuide.trailingAnchor),
+                    scrollView.topAnchor.constraint(equalTo: self.tableView.safeAreaLayoutGuide.topAnchor),
+                    scrollView.bottomAnchor.constraint(equalTo: self.tableView.safeAreaLayoutGuide.bottomAnchor)
+                ])
                 scrollView.isScrollEnabled = true
             } else {
                 scrollView.subviews.forEach { $0.removeFromSuperview() }
@@ -323,28 +324,16 @@ class ReadingListPanel: UITableViewController,
         }
     }
 
-    private lazy var emptyStateViewA11YScroll: UIScrollView = {
-        let scrollView: UIScrollView = .build { scrollView in
-            scrollView.showsHorizontalScrollIndicator = false
-            scrollView.bouncesZoom = false
-            scrollView.minimumZoomScale = 1.0
-            scrollView.maximumZoomScale = 1.0
-        }
+    private lazy var emptyStateViewA11YScroll: UIScrollView = .build { scrollView in
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.bouncesZoom = false
+        scrollView.minimumZoomScale = 1.0
+        scrollView.maximumZoomScale = 1.0
+    }
 
-        return scrollView
-    }()
-
-    private lazy var emptyStateView: UIView = {
+    private lazy var emptyStateView: ReaderPanelEmptyStateView = {
         return ReaderPanelEmptyStateView(windowUUID: self.windowUUID)
     }()
-
-    @objc
-    fileprivate func longPress(_ longPressGestureRecognizer: UILongPressGestureRecognizer) {
-        guard longPressGestureRecognizer.state == .began else { return }
-        let touchPoint = longPressGestureRecognizer.location(in: tableView)
-        guard let indexPath = tableView.indexPathForRow(at: touchPoint) else { return }
-        presentContextMenu(for: indexPath)
-    }
 
     override func numberOfSections(in tableView: UITableView) -> Int {
         return 1
@@ -359,16 +348,19 @@ class ReadingListPanel: UITableViewController,
             withIdentifier: "ReadingListTableViewCell",
             for: indexPath
         ) as? ReadingListTableViewCell else {
-            logger.log("Failed to dequeue ReadingListTableViewCell at indexPath: \(indexPath)",
+            logger.log("Failed to dequeue ReadingListTableViewCell",
                        level: .fatal,
-                       category: .library)
+                       category: .library,
+                       extra: ["indexPath": "\(indexPath)"])
             return UITableViewCell()
         }
         if let record = records?[indexPath.row] {
             cell.title = record.title
             cell.url = URL(string: record.url)!
             cell.unread = record.unread
-            cell.applyTheme(theme: currentTheme())
+            let theme = currentTheme()
+            cell.applyTheme(theme: theme)
+            cell.applyGroupedBackground(theme: theme, in: tableView)
         }
         return cell
     }
@@ -411,7 +403,7 @@ class ReadingListPanel: UITableViewController,
         tableView.deselectRow(at: indexPath, animated: false)
         if let record = records?[indexPath.row],
             let url = URL(string: record.url),
-            let encodedURL = url.encodeReaderModeURL(WebServer.sharedInstance.baseReaderModeURL()) {
+            let encodedURL = url.encodeReaderModeURL(ReaderModeSchemeHandler.currentBaseURL) {
             // Mark the item as read
             profile.readingList.updateRecord(record, unread: false)
             // Reading list items are closest in concept to bookmarks.
@@ -423,6 +415,43 @@ class ReadingListPanel: UITableViewController,
                 object: .readingListItem
             )
         }
+    }
+
+    override func tableView(
+        _ tableView: UITableView,
+        previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration
+    ) -> UITargetedPreview? {
+        guard let indexPath = configuration.identifier as? IndexPath else { return nil }
+        return targetedPreview(for: indexPath)
+    }
+
+    override func tableView(
+        _ tableView: UITableView,
+        previewForDismissingContextMenuWithConfiguration configuration: UIContextMenuConfiguration
+    ) -> UITargetedPreview? {
+        guard let indexPath = configuration.identifier as? IndexPath else { return nil }
+        return targetedPreview(for: indexPath)
+    }
+
+    private func targetedPreview(for indexPath: IndexPath) -> UITargetedPreview? {
+        guard let cell = tableView.cellForRow(at: indexPath) else { return nil }
+
+        let parameters = UIPreviewParameters()
+        parameters.shadowPath = UIBezierPath()
+        return UITargetedPreview(view: cell, parameters: parameters)
+    }
+
+    override func tableView(_ tableView: UITableView,
+                            contextMenuConfigurationForRowAt indexPath: IndexPath,
+                            point: CGPoint) -> UIContextMenuConfiguration? {
+        guard let site = getSiteDetails(for: indexPath),
+              let cell = tableView.cellForRow(at: indexPath),
+              let menu = nativeMenuHelper.menu(for: site, sourceView: cell, onRemove: { [weak self] in
+                  self?.deleteItem(atIndex: indexPath)
+              })
+        else { return nil }
+
+        return UIContextMenuConfiguration(identifier: indexPath as NSCopying, previewProvider: nil) { _ in menu }
     }
 
     fileprivate func deleteItem(atIndex indexPath: IndexPath) {
@@ -470,42 +499,15 @@ class ReadingListPanel: UITableViewController,
         tableView.separatorColor = currentTheme().colors.borderPrimary
         view.backgroundColor = currentTheme().colors.layer1
         tableView.backgroundColor = currentTheme().colors.layer1
+        emptyStateView.applyTheme(theme: currentTheme())
         refreshReadingList()
     }
 
-    // MARK: - LibraryPanelContextMenu
-
-    func presentContextMenu(
-        for site: Site,
-        with indexPath: IndexPath,
-        completionHandler: @escaping () -> PhotonActionSheet?
-    ) {
-        guard let contextMenu = completionHandler() else { return }
-        self.present(contextMenu, animated: true, completion: nil)
-    }
+    // MARK: - Helpers
 
     func getSiteDetails(for indexPath: IndexPath) -> Site? {
         guard let record = records?[indexPath.row] else { return nil }
         return Site.createBasicSite(url: record.url, title: record.title)
-    }
-
-    func getContextMenuActions(for site: Site, with indexPath: IndexPath) -> [PhotonRowActions]? {
-        guard var actions = getDefaultContextMenuActions(
-            for: site,
-            libraryPanelDelegate: libraryPanelDelegate
-        ) else { return nil }
-
-        let removeAction = SingleActionViewModel(title: .RemoveContextMenuTitle,
-                                                 iconString: StandardImageIdentifiers.Large.cross,
-                                                 tapHandler: { _ in
-            self.deleteItem(atIndex: indexPath)
-        }).items
-
-        actions.append(removeAction)
-
-        let cell = tableView.cellForRow(at: indexPath)
-        actions.append(getShareAction(site: site, sourceView: cell ?? self.view, delegate: navigationHandler))
-        return actions
     }
 }
 

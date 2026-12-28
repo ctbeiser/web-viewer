@@ -8,7 +8,7 @@ import UIKit
 import ComponentLibrary
 
 public final class OnboardingVideoIntroViewController: UIViewController, Themeable, Notifiable {
-    private struct UX {
+    private enum UX {
         static let buttonHorizontalPadding: CGFloat = 24
         static let buttonBottomPadding: CGFloat = 16
         static let buttonMaxWidth: CGFloat = 400.0
@@ -23,10 +23,10 @@ public final class OnboardingVideoIntroViewController: UIViewController, Themeab
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
     private let notificationCenter: NotificationProtocol
-    private lazy var continueButton: PrimaryRoundedButton = .build {
+    private lazy var continueButton: PrimaryRoundedButton = .build { [weak self] in
         $0.addAction(
             UIAction(
-                handler: { [weak self] _ in
+                handler: { _ in
                     self?.onDismiss?()
                 }),
             for: .touchUpInside

@@ -26,6 +26,11 @@ final class SearchScreen {
         BaseTestCase().mozWaitForElementToExist(text)
     }
 
+    func assertSearchSuggestionExists(containing text: String, timeout: TimeInterval = TIMEOUT) {
+        let suggestion = sel.suggestion(containing: text).element(in: app)
+        BaseTestCase().mozWaitForElementToExist(suggestion, timeout: timeout)
+    }
+
     func tapOnFirstCell() {
         searchTable.cells.firstMatch.waitAndTap()
     }
@@ -36,8 +41,8 @@ final class SearchScreen {
     }
 
     func assertTrendingSearchesSectionTitleDoesNotExist(with engineName: String) {
-        _ = sel.trendingSearchesSectionTitle(with: engineName).element(in: app)
-        BaseTestCase().mozWaitForElementToNotExist(recentSearchesSectionTitle)
+        let text = sel.trendingSearchesSectionTitle(with: engineName).element(in: app)
+        BaseTestCase().mozWaitForElementToNotExist(text)
     }
 
     func assertRecentSearchesSectionTitle() {
@@ -46,5 +51,13 @@ final class SearchScreen {
 
     func assertRecentSearchesSectionTitleDoesNotExist() {
         BaseTestCase().mozWaitForElementToNotExist(recentSearchesSectionTitle)
+    }
+
+    func tapSearchEngineButton(named engineName: String) {
+        sel.searchEngineButton(named: engineName).element(in: app).waitAndTap()
+    }
+
+    func assertSearchEngineButtonDoesNotExist(named engineName: String) {
+        BaseTestCase().mozWaitForElementToNotExist(sel.searchEngineButton(named: engineName).element(in: app))
     }
 }

@@ -130,10 +130,8 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
         button.translatesAutoresizingMaskIntoConstraints = false
         button.setImage(.hamburgerMenu, for: .normal)
         button.tintColor = .primaryText
-        if #available(iOS 14.0, *) {
-            button.showsMenuAsPrimaryAction = true
-            button.menu = UIMenu(children: [])
-        }
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(children: [])
         button.accessibilityLabel = UIConstants.strings.browserSettings
         button.accessibilityIdentifier = "HomeView.settingsButton"
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -219,8 +217,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
     }()
 
     private lazy var collapsedUrlAndLockWrapper: UIView = {
-        let collapsedUrlAndLockWrapper = UIView()
-        return collapsedUrlAndLockWrapper
+        return UIView()
     }()
 
     private lazy var progressBar: GradientProgressBar = {
@@ -271,9 +268,17 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
     public var contextMenuButtonAnchor: UIView { contextMenuButton }
     public var deleteButtonAnchor: UIView { deleteButton }
     public var textFieldAnchor: UIView { urlTextField }
+    var isUrlTextFieldFirstResponder: Bool { urlTextField.isFirstResponder }
 
     private let leftBarViewLayoutGuide = UILayoutGuide()
     private let rightBarViewLayoutGuide = UILayoutGuide()
+    private var windowControlAdjustedLayoutGuide: UILayoutGuide {
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+            return layoutGuide(for: .margins(cornerAdaptation: .horizontal))
+        } else {
+            return safeAreaLayoutGuide
+        }
+    }
     var draggableUrlTextView: UIView { return urlTextField }
 
     var centerURLBar = false {
@@ -413,7 +418,10 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             make.height.equalTo(UIConstants.layout.urlBarButtonTargetSize)
             make.width.equalTo(UIConstants.layout.urlBarButtonTargetSize).priority(900)
 
-            hideToolsetConstraints.append(make.leading.equalTo(leftBarViewLayoutGuide).offset(UIConstants.layout.urlBarMargin).constraint)
+            hideToolsetConstraints.append(
+                make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
+                    .offset(UIConstants.layout.urlBarMargin).constraint
+            )
 
             showToolsetConstraints.append(make.leading.equalTo( forwardButton.snp.trailing).offset(UIConstants.layout.urlBarToolsetOffset).constraint)
         }
@@ -440,7 +448,8 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
         }
 
         backButton.snp.makeConstraints { make in
-            make.leading.equalTo(safeAreaLayoutGuide).offset(UIConstants.layout.urlBarMargin)
+            make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
+                .offset(UIConstants.layout.urlBarMargin)
             make.centerY.equalTo(self)
             make.width.equalTo(self).multipliedBy(toolsetButtonWidthMultiplier)
         }
@@ -481,7 +490,10 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
 
             compressedBarConstraints.append(make.height.equalTo(UIConstants.layout.urlBarBorderHeight).constraint)
             if inBrowsingMode {
-                compressedBarConstraints.append(make.trailing.equalTo(safeAreaLayoutGuide.snp.trailing).inset(UIConstants.layout.urlBarMargin).constraint)
+                compressedBarConstraints.append(
+                    make.trailing.equalTo(windowControlAdjustedLayoutGuide.snp.trailing)
+                        .inset(UIConstants.layout.urlBarMargin).constraint
+                )
             } else {
                 compressedBarConstraints.append(make.trailing.equalTo(contextMenuButton.snp.leading).offset(-UIConstants.layout.contextMenuButtonMargin).constraint)
             }
@@ -664,13 +676,7 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             }
             .store(in: &cancellables)
 
-        let event: UIControl.Event
-        if #available(iOS 14.0, *) {
-            event = .menuActionTriggered
-        } else {
-            event = .touchUpInside
-        }
-        contextMenuButton.publisher(event: event)
+        contextMenuButton.publisher(event: .menuActionTriggered)
             .sink { [unowned self] _ in
                 self.viewModel.viewActionSubject.send(.contextMenuTap(anchor: self.contextMenuButton))
             }
@@ -776,7 +782,8 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             make.centerY.equalToSuperview()
             make.height.equalTo(UIConstants.layout.urlBarButtonTargetSize)
             make.width.equalTo(UIConstants.layout.urlBarButtonTargetSize).priority(900)
-            make.leading.equalTo(safeAreaLayoutGuide).offset(UIConstants.layout.urlBarMargin)
+            make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
+                .offset(UIConstants.layout.urlBarMargin)
         }
 
         rightBarViewLayoutGuide.snp.makeConstraints { (make) in
@@ -1027,7 +1034,8 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
             }
             if !isIPadRegularDimensions {
                 leftBarViewLayoutGuide.snp.makeConstraints { make in
-                    make.leading.equalTo(safeAreaLayoutGuide).offset(UIConstants.layout.urlBarMargin)
+                    make.leading.equalTo(windowControlAdjustedLayoutGuide.snp.leading)
+                        .offset(UIConstants.layout.urlBarMargin)
                 }
             }
 
@@ -1070,7 +1078,10 @@ final class URLBar: UIView { // swiftlint:disable:this type_body_length
 
             compressedBarConstraints.append(make.height.equalTo(UIConstants.layout.urlBarBorderHeight).constraint)
             if inBrowsingMode {
-                compressedBarConstraints.append(make.trailing.equalTo(safeAreaLayoutGuide.snp.trailing).inset(UIConstants.layout.urlBarMargin).constraint)
+                compressedBarConstraints.append(
+                    make.trailing.equalTo(windowControlAdjustedLayoutGuide.snp.trailing)
+                        .inset(UIConstants.layout.urlBarMargin).constraint
+                )
             } else {
                 compressedBarConstraints.append(make.trailing.equalTo(contextMenuButton.snp.leading).offset(-UIConstants.layout.urlBarMargin).constraint)
             }

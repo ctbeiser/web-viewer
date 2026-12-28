@@ -83,10 +83,8 @@ class CreditCardsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306972
+    // Regression
     func testManageCreditCardsOption() throws {
-        if #unavailable(iOS 16) {
-            throw XCTSkip("addCreditCardAndReachAutofillWebsite() does not work on iOS 15")
-        }
         // https://github.com/mozilla-mobile/firefox-ios/issues/31076
         if #available(iOS 26, *) {
             throw XCTSkip("Autofill does not work on iOS 26 simulators")
@@ -128,11 +126,6 @@ class CreditCardsTests: BaseTestCase {
         // The autofill option (Use saved card prompt) is not displayed
         let cardNumber = creditCardScreen.getCardNumberField()
         creditCardScreen.assertNoAutofillPromptWhenEnteringCard()
-        // issue 28625: iOS 15 may not open the menu fully.
-        if #unavailable(iOS 16) {
-            navigator.goto(BrowserTabMenu)
-            app.swipeUp()
-        }
         navigator.goto(CreditCardsSettings)
         creditCardScreen.unlockIfNeeded()
         creditCardScreen.assertAutofillCreditCardExists()
@@ -150,9 +143,6 @@ class CreditCardsTests: BaseTestCase {
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306971
     func testCreditCardsAutofill() throws {
-        if #unavailable(iOS 16) {
-            throw XCTSkip("addCreditCardAndReachAutofillWebsite() does not work on iOS 15")
-        }
         // https://github.com/mozilla-mobile/firefox-ios/issues/31076
         if #available(iOS 26, *) {
             throw XCTSkip("Autofill does not work on iOS 26 simulators")
@@ -171,18 +161,12 @@ class CreditCardsTests: BaseTestCase {
             XCTAssertEqual(app.textFields.element(boundBy: 1).value! as? String, "2720994326581252")
             XCTAssertEqual(app.textFields.element(boundBy: 2).value! as? String, "05")
             XCTAssertEqual(app.textFields.element(boundBy: 3).value! as? String, "2040")
-            // Cannot find identifier for element Name on iOS 16
-            if #available(iOS 17, *) {
-                XCTAssertEqual(app.textFields["Name: Test"].value! as? String, "Test")
-            }
+            XCTAssertEqual(app.textFields["Name: Test"].value! as? String, "Test")
         }
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306976
     func testVerifyThatTheEditedCreditCardIsSaved() throws {
-        if #unavailable(iOS 17) {
-            throw XCTSkip("testVerifyThatTheEditedCreditCardIsSaved() does not work on iOS 15 and iOS 16")
-        }
         // Go to a saved credit card and change the name on card
         let updatedName = "Test2"
         addCardAndReachViewCardPage()
@@ -190,7 +174,7 @@ class CreditCardsTests: BaseTestCase {
         tapCardName()
         nameOnCard.clearText()
         typeCardName(name: updatedName)
-        app.buttons["Save"].waitAndTap()
+        tapSaveAndWaitForCardFormToClose()
         // The name of the card is saved without issues
         mozWaitForElementToExist(app.tables.cells.element(boundBy: 1).buttons[updatedName])
         // Go to an saved credit card and change the credit card number
@@ -203,14 +187,14 @@ class CreditCardsTests: BaseTestCase {
         tapCardNr()
         clearTextUntilEmpty(element: cardNr)
         typeCardNr(cardNo: cards[1])
-        app.buttons["Save"].waitAndTap()
+        tapSaveAndWaitForCardFormToClose()
         // The credit card number is saved without issues
         mozWaitForElementToExist(app.tables.cells.element(boundBy: 1).buttons.elementContainingText("1111"))
         // Reach autofill website
         // https://github.com/mozilla-mobile/firefox-ios/issues/31076
         if #available(iOS 26, *) {
             throw XCTSkip("Autofill does not work on iOS 26 simulators")
-        } else if #available(iOS 16, *) {
+        } else {
             reachAutofillWebsite()
             app.scrollViews.otherElements.tables.cells.firstMatch.tapOnApp()
             app.buttons["Test2"].tapIfExists()
@@ -220,6 +204,7 @@ class CreditCardsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306974
+    // Regression
     func testVerifyThatMultipleCardsCanBeAdded() throws {
         // Add multiple credit cards
         let expectedCards = 3
@@ -252,11 +237,11 @@ class CreditCardsTests: BaseTestCase {
             XCTAssertTrue(cellElement[card[1]].exists, "\(card[1]) info is not displayed")
             XCTAssertTrue(cellElement[card[2]].exists, "\(card[2]) info is not displayed")
         }
-        // reachAutofillWebsite() not working on iOS 15 and iOS 26
+        // reachAutofillWebsite() not working on iOS 26
         // https://github.com/mozilla-mobile/firefox-ios/issues/31076
         if #available(iOS 26, *) {
             throw XCTSkip("Autofill does not work on iOS 26 simulators")
-        } else if #available(iOS 16, *) {
+        } else {
             // Reach used saved cards autofill website
             reachAutofillWebsite()
             // Any saved card can be selected/used from the autofill menu
@@ -356,7 +341,7 @@ class CreditCardsTests: BaseTestCase {
         mozWaitForElementToNotExist(app.otherElements.staticTexts["Enter a valid expiration date"])
         mozWaitForElementToExist(saveButton)
         XCTAssertTrue(saveButton.isEnabled)
-        saveButton.waitAndTap()
+        tapSaveAndWaitForCardFormToClose()
         // The credit card is saved
         let cardsInfo = ["Test", "5/40"]
         mozWaitForElementToExist(app.tables.cells.element(boundBy: 1).buttons.elementContainingText("1252"))
@@ -366,10 +351,8 @@ class CreditCardsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306979
+    // Regression
     func testSaveThisCardPrompt() throws {
-        if #unavailable(iOS 17) {
-            throw XCTSkip("testSaveThisCardPrompt() does not work on iOS 15 and 16")
-        }
         navigator.goto(NewTabScreen)
         navigator.openURL(url_fill_form)
         waitUntilPageLoad()
@@ -430,10 +413,8 @@ class CreditCardsTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2306980
+    // Regression
     func testUpdatePrompt() throws {
-        if #unavailable(iOS 17) {
-            throw XCTSkip("addCreditCardAndReachAutofillWebsite() does not work on iOS 15 and 16")
-        }
         // https://github.com/mozilla-mobile/firefox-ios/issues/31076
         if #available(iOS 26, *) {
             throw XCTSkip("Autofill does not work on iOS 26 simulators")
@@ -556,46 +537,56 @@ class CreditCardsTests: BaseTestCase {
     }
 
     private func pressDelete() {
-        if iPad() {
-            mozWaitForElementToExist(app.keyboards.keys["delete"])
-            app.keyboards.keys["delete"].press(forDuration: 2.2)
-        } else {
-            mozWaitForElementToExist(app.keyboards.keys["Delete"])
-            app.keyboards.keys["Delete"].press(forDuration: 2.2)
-        }
+        let deleteKey = iPad() ? app.keyboards.keys["delete"] : app.keyboards.keys["Delete"]
+        mozWaitForElementToExist(deleteKey)
+        deleteKey.waitUntilHittable()
+        deleteKey.press(forDuration: 2.2)
     }
 
     func tapCardName() {
         initCardFields()
-        nameOnCard.waitAndTap()
-        mozWaitForElementToExist(nameOnCard)
+        tapUntilKeyboardFocusedClosingNumberPad(nameOnCard)
     }
 
     func tapCardNr() {
         initCardFields()
-        cardNr.waitAndTap()
-        mozWaitForElementToExist(cardNr)
+        tapUntilKeyboardFocusedClosingNumberPad(cardNr)
     }
 
     func tapExpiration() {
         initCardFields()
-        expiration.waitAndTap()
-        mozWaitForElementToExist(expiration)
+        tapUntilKeyboardFocusedClosingNumberPad(expiration)
+    }
+
+    /// On iPad the number pad is a popover that can cover the fields (more so because of #36545), and
+    /// only a tap outside it closes it, so the far end of the field is tapped first.
+    private func tapUntilKeyboardFocusedClosingNumberPad(_ field: XCUIElement) {
+        if iPad(), field.mozWaitForElementToExist(failOnTimeout: false), !field.isHittable {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        }
+        field.tapUntilKeyboardFocused()
     }
 
     func typeCardName(name: String) {
-        initCardFields()
+        tapCardName()
         nameOnCard.typeText(name)
     }
 
     func typeCardNr(cardNo: String) {
-        initCardFields()
+        tapCardNr()
         cardNr.typeTextWithDelay(cardNo, delay: 0.1)
     }
 
     func typeExpirationDate(exprDate: String) {
-        initCardFields()
+        tapExpiration()
         expiration.typeText(exprDate)
+    }
+
+    /// Taps "Save" and waits for the card form to be dismissed. The form is presented as a form
+    /// sheet, so on iPad the list behind it stays visible and cannot be used as a barrier.
+    func tapSaveAndWaitForCardFormToClose() {
+        initCardFields()
+        app.buttons[creditCardsStaticTexts.AddCreditCard.save].tapUntilElementDisappears(cardNr)
     }
 
     private func validateAutofillCardInfo(cardNr: String, expYear: String, expMonth: String, name: String) {
@@ -608,10 +599,7 @@ class CreditCardsTests: BaseTestCase {
             XCTAssertEqual(app.textFields.element(boundBy: 1).value! as? String, cardNr)
             XCTAssertEqual(app.textFields.element(boundBy: 2).value! as? String, expMonth)
             XCTAssertEqual(app.textFields.element(boundBy: 3).value! as? String, expYear)
-            // Cannot find identifier for element Name on iOS 16
-            if #available(iOS 17, *) {
-                XCTAssertEqual(app.textFields["Name: \(name)"].value! as? String, name)
-            }
+            XCTAssertEqual(app.textFields["Name: \(name)"].value! as? String, name)
         }
     }
 
@@ -646,10 +634,7 @@ class CreditCardsTests: BaseTestCase {
         navigator.goto(NewTabScreen)
         navigator.openURL(url_fill_form)
         waitUntilPageLoad()
-        var cardNumber = app.webViews["Web content"].textFields["Card Number:"]
-        if #unavailable(iOS 17) {
-            cardNumber = app.webViews["Web content"].staticTexts["Card Number:"]
-        }
+        let cardNumber = app.webViews["Web content"].textFields["Card Number:"]
         mozWaitForElementToExist(cardNumber)
         if iPad() {
             cardNumber.waitAndTap()
@@ -718,11 +703,9 @@ class CreditCardsTests: BaseTestCase {
         for index in cardDetails {
             if #available(iOS 26, *) {
                 mozWaitForElementToExist(app.textFields[index])
-            } else if #available(iOS 16, *) {
+            } else {
                 mozWaitForElementToExist(app.buttons[index])
                 XCTAssertTrue(app.buttons[index].exists, "\(index) does not exists")
-            } else {
-                mozWaitForElementToExist(app.staticTexts[index])
             }
         }
     }
@@ -763,12 +746,11 @@ class CreditCardsTests: BaseTestCase {
         let saveButton = app.buttons[creditCardsStaticTexts.AddCreditCard.save]
         if !saveButton.isEnabled {
             retryOnCardNumber(cardNumber: cardNumber)
-            mozWaitForElementToExist(expiration)
-            expiration.typeText(expirationDate)
+            typeExpirationDate(exprDate: expirationDate)
             retryExpirationNumber(expirationDate: expirationDate)
             mozWaitForElementToExist(saveButton)
         }
-        saveButton.waitAndTap()
+        tapSaveAndWaitForCardFormToClose()
     }
 
     private func addCreditCard_TAE(name: String, cardNumber: String, expirationDate: String) {
@@ -789,12 +771,11 @@ class CreditCardsTests: BaseTestCase {
         let saveButton = app.buttons[creditCardsStaticTexts.AddCreditCard.save]
         if !saveButton.isEnabled {
             retryOnCardNumber(cardNumber: cardNumber)
-            mozWaitForElementToExist(expiration)
-            expiration.typeText(expirationDate)
+            typeExpirationDate(exprDate: expirationDate)
             retryExpirationNumber(expirationDate: expirationDate)
             mozWaitForElementToExist(saveButton)
         }
-        saveButton.waitAndTap()
+        tapSaveAndWaitForCardFormToClose()
     }
 
     private func retryOnCardNumber(cardNumber: String) {
@@ -820,7 +801,7 @@ class CreditCardsTests: BaseTestCase {
 
 extension XCUIElement {
     func clearText() {
-        tap()
+        tapUntilKeyboardFocused()
         if let stringValue = value as? String, !stringValue.isEmpty {
             let deleteString = stringValue.map { _ in "\u{8}" }.joined()
             typeText(deleteString)

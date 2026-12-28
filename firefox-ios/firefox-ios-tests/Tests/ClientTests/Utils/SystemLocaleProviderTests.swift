@@ -71,12 +71,7 @@ final class SystemLocaleProviderTests: XCTestCase {
     }
 
     func test_regionCode_withMultipleLanguages_returnsUnd_andLogsFatal() {
-        let subject: SystemLocaleProvider
-        if #available (iOS 16, *) {
-            subject = createSubject(with: Locale(languageCode: .multiple))
-        } else {
-            subject = createSubject(with: Locale(identifier: "mul"))
-        }
+        let subject = createSubject(with: Locale(languageCode: .multiple))
 
         let result = subject.regionCode()
         XCTAssertEqual(result, "und", "Expected 'und' for cases when there are more than one languages")
@@ -88,12 +83,7 @@ final class SystemLocaleProviderTests: XCTestCase {
     }
 
     func test_regionCode_withUnavailable_returnsUnd_andLogsFatal() {
-        let subject: SystemLocaleProvider
-        if #available (iOS 16, *) {
-            subject = createSubject(with: Locale(languageCode: .unavailable))
-        } else {
-            subject = createSubject(with: Locale(identifier: "zxx"))
-        }
+        let subject = createSubject(with: Locale(languageCode: .unavailable))
 
         let result = subject.regionCode()
         XCTAssertEqual(
@@ -130,6 +120,22 @@ final class SystemLocaleProviderTests: XCTestCase {
         XCTAssertEqual(logger.savedExtra, Optional(["Locale identifier": "fakeidentifier"]))
     }
 
+    // MARK: - languageCode
+
+    func test_languageCode_withEnglishUSLocale_returnsProperLanguageCode() {
+        let subject = createSubject(with: Locale(identifier: "en_US"))
+
+        XCTAssertEqual(subject.languageCode(), "en")
+        XCTAssertNil(logger.savedMessage, "No log expected for valid language extraction")
+    }
+
+    func test_languageCode_withFrenchCanadaLocale_returnsProperLanguageCode() {
+        let subject = createSubject(with: Locale(identifier: "fr_CA"))
+
+        XCTAssertEqual(subject.languageCode(), "fr")
+        XCTAssertNil(logger.savedMessage, "No log expected for valid language extraction")
+    }
+
     // MARK: - localizedLanguageName
 
     func test_localizedLanguageName_knownCode_returnsNameInCurrentLocale() {
@@ -152,6 +158,18 @@ final class SystemLocaleProviderTests: XCTestCase {
     func test_nativeLanguageName_unknownCode_returnsFallbackCode() {
         let subject = createSubject(with: Locale(identifier: "en_US"))
         XCTAssertEqual(subject.nativeLanguageName(for: "zz"), "zz")
+    }
+
+    // MARK: - localizedRegionName
+
+    func test_localizedRegionName_knownCode_returnsNameInCurrentLocale() {
+        let subject = createSubject(with: Locale(identifier: "en_US"))
+        XCTAssertEqual(subject.localizedRegionName(for: "DE"), "Germany")
+    }
+
+    func test_localizedRegionName_unknownCode_returnsFallbackCode() {
+        let subject = createSubject(with: Locale(identifier: "en_US"))
+        XCTAssertEqual(subject.localizedRegionName(for: "AA"), "AA")
     }
 
     private func createSubject(with locale: Locale) -> SystemLocaleProvider {

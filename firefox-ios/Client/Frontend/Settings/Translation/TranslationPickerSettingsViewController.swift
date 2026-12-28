@@ -38,11 +38,26 @@ final class TranslationPickerSettingsViewController: UIViewController,
         action: #selector(didTapEdit)
     )
 
-    private lazy var doneButton = UIBarButtonItem(
-        barButtonSystemItem: .done,
-        target: self,
-        action: #selector(didTapDone)
-    )
+    private lazy var doneButton: UIBarButtonItem = {
+        let theme = currentTheme()
+        guard #available(iOS 26.0, *), theme.isNova else {
+            return UIBarButtonItem(
+                barButtonSystemItem: .done,
+                target: self,
+                action: #selector(didTapDone)
+            )
+        }
+        let button = UIBarButtonItem(
+            image: UIImage(named: StandardImageIdentifiers.Large.checkmark)?
+                .withTintColor(theme.colors.iconInverted, renderingMode: .alwaysOriginal),
+            style: .prominent,
+            target: self,
+            action: #selector(didTapDone)
+        )
+        button.tintColor = theme.colors.actionPrimary
+        button.accessibilityLabel = .AppSettingsDone
+        return button
+    }()
 
     private lazy var cancelButton = UIBarButtonItem(
         barButtonSystemItem: .cancel,
@@ -62,6 +77,15 @@ final class TranslationPickerSettingsViewController: UIViewController,
 
     let windowUUID: WindowUUID
     private var state: TranslationSettingsState
+
+    var shouldUsePrivateOverride: Bool { return true }
+    var shouldBeInPrivateTheme: Bool { return false }
+
+    private func currentTheme() -> Theme {
+        return themeManager.resolveTheme(for: windowUUID,
+                                         shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                         shouldBeInPrivateTheme: shouldBeInPrivateTheme)
+    }
 
     init(windowUUID: WindowUUID,
          themeManager: ThemeManager = AppContainer.shared.resolve(),
@@ -174,9 +198,10 @@ final class TranslationPickerSettingsViewController: UIViewController,
             cell.configure(
                 title: .Settings.Translation.ToggleTitle,
                 isOn: state.isTranslationsEnabled,
+                accessibilityIdentifier: AccessibilityIdentifiers.Settings.Translation.toggleSwitch,
                 target: self,
                 action: #selector(didToggleTranslations(_:)),
-                theme: themeManager.getCurrentTheme(for: windowUUID)
+                theme: currentTheme()
             )
         }
 
@@ -187,9 +212,10 @@ final class TranslationPickerSettingsViewController: UIViewController,
             cell.configure(
                 title: .Settings.Translation.AutoTranslate.Title,
                 isOn: state.isAutoTranslateEnabled,
+                accessibilityIdentifier: AccessibilityIdentifiers.Settings.Translation.autoTranslateSwitch,
                 target: self,
                 action: #selector(didToggleAutoTranslate(_:)),
-                theme: themeManager.getCurrentTheme(for: windowUUID)
+                theme: currentTheme()
             )
         }
 
@@ -199,7 +225,7 @@ final class TranslationPickerSettingsViewController: UIViewController,
             TranslationAddLanguageCell, TranslationSettingsItem
         > { [weak self] cell, _, _ in
             guard let self else { return }
-            cell.configure(theme: themeManager.getCurrentTheme(for: windowUUID))
+            cell.configure(theme: currentTheme())
         }
 
         let dataSource = TranslationSettingsDiffableDataSource(
@@ -271,7 +297,7 @@ final class TranslationPickerSettingsViewController: UIViewController,
     ) -> UICollectionView.CellRegistration<TranslationLanguageCell, TranslationSettingsItem> {
         UICollectionView.CellRegistration { [weak self] cell, _, item in
             guard let self, case let .language(details) = item else { return }
-            cell.configure(with: details, theme: themeManager.getCurrentTheme(for: windowUUID))
+            cell.configure(with: details, theme: currentTheme())
             if details.isDeviceLanguage {
                 cell.accessories = [.reorder(displayed: .always)]
             } else {
@@ -374,10 +400,15 @@ final class TranslationPickerSettingsViewController: UIViewController,
     // MARK: - Theming
 
     func applyTheme() {
-        let theme = themeManager.getCurrentTheme(for: windowUUID)
+        let theme = currentTheme()
         view.backgroundColor = theme.colors.layer1
         collectionView.setCollectionViewLayout(makeLayout(backgroundColor: theme.colors.layer1), animated: false)
         navigationController?.navigationBar.tintColor = theme.colors.actionPrimary
+        if #available(iOS 26.0, *), theme.isNova {
+            doneButton.tintColor = theme.colors.actionPrimary
+            doneButton.image = UIImage(named: StandardImageIdentifiers.Large.checkmark)?
+                .withTintColor(theme.colors.iconInverted, renderingMode: .alwaysOriginal)
+        }
         collectionView.visibleCells.forEach { ($0 as? ThemeApplicable)?.applyTheme(theme: theme) }
     }
 

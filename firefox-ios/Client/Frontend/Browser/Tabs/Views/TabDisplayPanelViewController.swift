@@ -20,6 +20,10 @@ final class TabDisplayPanelViewController: UIViewController,
                                      TabTrayThemeable {
     typealias SubscriberStateType = TabsPanelState
 
+    private enum UX {
+        static let verticalBarTopPadding: CGFloat = 16
+    }
+
     let panelType: TabTrayPanelType
     var notificationCenter: NotificationProtocol
     var themeManager: ThemeManager
@@ -29,6 +33,14 @@ final class TabDisplayPanelViewController: UIViewController,
     var currentWindowUUID: UUID? { windowUUID }
     private var viewHasAppeared = false
     private var tabTrayUtils: TabTrayUtils
+
+    /// Latest subscription generation per window. The `.tabsPanel` component is shared by window, so
+    /// only the current owner should remove it: each `subscribeToRedux()` bumps the generation, and a
+    /// stale panel whose `subscriptionGeneration` no longer matches skips `removeComponent`.
+    /// Fixes FXIOS-15973: https://mozilla-hub.atlassian.net/browse/FXIOS-15973
+    @MainActor
+    private static var latestSubscriptionGeneration = [WindowUUID: Int]()
+    private var subscriptionGeneration = 0
 
     private lazy var layout: TabTrayLayoutType = {
         return shouldUseiPadSetup() ? .regular : .compact
@@ -106,6 +118,10 @@ final class TabDisplayPanelViewController: UIViewController,
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [UITraitHorizontalSizeClass.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         view.accessibilityLabel = .TabsTray.TabTrayViewAccessibilityLabel
         setupView()
         subscribeToRedux()
@@ -123,7 +139,6 @@ final class TabDisplayPanelViewController: UIViewController,
                                               actionType: TabPanelViewActionType.tabPanelWillAppear))
             viewHasAppeared = true
         }
-        updateInsets()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -134,13 +149,20 @@ final class TabDisplayPanelViewController: UIViewController,
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        updateInsets()
         gradientLayer.frame = fadeView.bounds
         adjustStatusBarFrameIfNeeded()
     }
 
     override func viewSafeAreaInsetsDidChange() {
-        super.view.safeAreaInsetsDidChange()
-        updateInsets()
+        super.viewSafeAreaInsetsDidChange()
+        view.setNeedsLayout()
+    }
+
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
+        if isViewLoaded, previousTraitCollection.horizontalSizeClass != traitCollection.horizontalSizeClass {
+            shouldShowFadeView()
+        }
     }
 
     // MARK: - Setup
@@ -215,10 +237,15 @@ final class TabDisplayPanelViewController: UIViewController,
         return tabTrayState?.isPrivateMode ?? false
     }
 
+    /// This override predates the Nova implementation and must remain unchanged.
+    var isSubjectToNovaPrivateOverride: Bool {
+        return false
+    }
+
     // MARK: - Fade view & status bar view
 
     private func setupFadeView() {
-        guard isTabTrayUIExperimentsEnabled, isCompactLayout else { return }
+        guard isTabTrayUIExperimentsEnabled else { return }
         fadeView.layer.addSublayer(gradientLayer)
         view.addSubview(fadeView)
 
@@ -232,7 +259,10 @@ final class TabDisplayPanelViewController: UIViewController,
     }
 
     private func shouldShowFadeView() {
-        guard isTabTrayUIExperimentsEnabled, isCompactLayout else { return }
+        guard isTabTrayUIExperimentsEnabled, traitCollection.horizontalSizeClass == .compact else {
+            fadeView.isHidden = true
+            return
+        }
         let isPrivateModeFadeViewNeeded = !tabsState.tabs.isEmpty && tabsState.isPrivateMode
         let shouldShow = !tabsState.isPrivateMode || isPrivateModeFadeViewNeeded
         fadeView.isHidden = !shouldShow
@@ -248,15 +278,16 @@ final class TabDisplayPanelViewController: UIViewController,
             if statusBarView.superview == nil {
                 view.addSubview(statusBarView)
             }
-            statusBarView.backgroundColor = theme.colors.layer3
+            statusBarView.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
             adjustStatusBarFrameIfNeeded()
         } else {
             gradientLayer.isHidden = false
             statusBarView.removeFromSuperview()
             gradientLayer.locations = [0.0, 0.12]
+            let fadeColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
             gradientLayer.colors = [
-                theme.colors.layer3.cgColor,
-                theme.colors.layer3.withAlphaComponent(0.0).cgColor
+                fadeColor.cgColor,
+                fadeColor.withAlphaComponent(0.0).cgColor
             ]
         }
     }
@@ -264,18 +295,21 @@ final class TabDisplayPanelViewController: UIViewController,
     private func adjustStatusBarFrameIfNeeded() {
         guard isTabTrayUIExperimentsEnabled, UIAccessibility.isReduceTransparencyEnabled else { return }
 
-        let isLandscape = UIDevice.current.orientation.isLandscape
-        statusBarView.isHidden = isLandscape
-        guard !isLandscape else { return }
+        // Compact height means landscape on iPhone, where the system hides the status bar.
+        // iPad and unfolded foldables keep a regular height and the status bar in landscape.
+        let isStatusBarHiddenBySystem = traitCollection.verticalSizeClass == .compact
+        statusBarView.isHidden = isStatusBarHiddenBySystem
+        guard !isStatusBarHiddenBySystem else { return }
 
-        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+        if let windowScene = view.window?.windowScene,
            let statusBarHeight = windowScene.statusBarManager?.statusBarFrame.height {
-            statusBarView.frame = CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: statusBarHeight)
+            statusBarView.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: statusBarHeight)
         }
     }
 
     private func updateInsets() {
         if isCompactLayout {
+            let topInset = traitCollection.hasVerticalSystemBar ? UX.verticalBarTopPadding : 0
             let bottomInset = if emptyPrivateTabsView.needsSafeArea {
                 DefaultTabTrayUtils().segmentedControlHeight + view.safeAreaInsets.bottom
             } else {
@@ -283,7 +317,7 @@ final class TabDisplayPanelViewController: UIViewController,
             }
 
             emptyPrivateTabsView.updateInsets(top: 0, bottom: bottomInset)
-            tabDisplayView.updateInsets(top: 0, bottom: DefaultTabTrayUtils().segmentedControlHeight)
+            tabDisplayView.updateInsets(top: topInset, bottom: DefaultTabTrayUtils().segmentedControlHeight)
         } else {
             emptyPrivateTabsView.updateInsets(top: view.safeAreaInsets.top, bottom: 0)
             tabDisplayView.updateInsets(top: 0, bottom: 0)
@@ -322,6 +356,10 @@ final class TabDisplayPanelViewController: UIViewController,
                                                actionType: TabPanelViewActionType.tabPanelDidLoad)
         store.dispatch(didLoadAction)
 
+        let generation = (Self.latestSubscriptionGeneration[windowUUID] ?? 0) + 1
+        Self.latestSubscriptionGeneration[windowUUID] = generation
+        subscriptionGeneration = generation
+
         let uuid = windowUUID
         store.subscribe(self, transform: {
             return $0.select({ appState in
@@ -331,6 +369,11 @@ final class TabDisplayPanelViewController: UIViewController,
     }
 
     func unsubscribeFromRedux() {
+        // Skip if a newer panel has already re-subscribed for this window: removing the shared
+        // `.tabsPanel` component here would wipe the state the newly-opened tab tray depends on.
+        guard Self.latestSubscriptionGeneration[windowUUID] == subscriptionGeneration else { return }
+        Self.latestSubscriptionGeneration[windowUUID] = nil
+
         let action = ComponentAction(windowUUID: windowUUID,
                                      actionType: ComponentActionType.removeComponent,
                                      component: .tabsPanel)

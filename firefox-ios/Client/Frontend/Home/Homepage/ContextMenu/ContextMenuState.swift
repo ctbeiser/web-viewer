@@ -141,6 +141,7 @@ struct ContextMenuState {
             title: .PinTopsiteActionTitle2,
             iconString: StandardImageIdentifiers.Large.pin,
             allowIconScaling: true,
+            isIconFlippedForRTL: true,
             tapHandler: { _ in
                 ContextMenuState.dispatchContextMenuAction(
                     windowUUID: windowUUID,
@@ -161,6 +162,7 @@ struct ContextMenuState {
             title: .UnpinTopsiteActionTitle2,
             iconString: StandardImageIdentifiers.Large.pinSlash,
             allowIconScaling: true,
+            isIconFlippedForRTL: true,
             tapHandler: { _ in
                 ContextMenuState.dispatchContextMenuAction(
                     windowUUID: windowUUID,
@@ -301,7 +303,11 @@ struct ContextMenuState {
 
     private func getBookmarkAction(site: Site) -> PhotonRowActions {
         let bookmarkAction: SingleActionViewModel
-        let isBookmarked = profile.places.isBookmarked(url: site.url).value.successValue ?? false
+        // The context menu is built synchronously on the main thread, so we cap the bookmark
+        // lookup with a short timeout instead of blocking indefinitely on a contended Places
+        // DB (which could trip the watchdog). On timeout we default to "not bookmarked".
+        let isBookmarked = profile.places.isBookmarked(url: site.url)
+            .value(timeout: .milliseconds(100))?.successValue ?? false
         if isBookmarked {
             bookmarkAction = getRemoveBookmarkAction(site: site)
         } else {
@@ -340,7 +346,7 @@ struct ContextMenuState {
 
         return SingleActionViewModel(
             title: .ShareContextMenuTitle,
-            iconString: StandardImageIdentifiers.Large.share,
+            iconString: StandardImageIdentifiers.Large.shareApple,
             allowIconScaling: true,
             tapHandler: { _ in
                 guard let url = URL(string: siteURL) else {

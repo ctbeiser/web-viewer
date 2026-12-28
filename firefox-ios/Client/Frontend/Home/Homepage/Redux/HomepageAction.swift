@@ -16,9 +16,8 @@ struct HomepageTelemetryExtras {
 struct HomepageAction: Action {
     let windowUUID: WindowUUID
     let actionType: ActionType
-    let isSearchBarEnabled: Bool?
+    let isCenterSearchEnabled: Bool?
     let shouldShowSpacer: Bool?
-    let showiPadSetup: Bool?
     let numberOfTopSitesPerRow: Int?
     let telemetryExtras: HomepageTelemetryExtras?
     let isZeroSearch: Bool?
@@ -26,10 +25,9 @@ struct HomepageAction: Action {
     let availableWallpaperHeight: CGFloat?
 
     init(
-        isSearchBarEnabled: Bool? = nil,
+        isCenterSearchEnabled: Bool? = nil,
         shouldShowSpacer: Bool? = nil,
         numberOfTopSitesPerRow: Int? = nil,
-        showiPadSetup: Bool? = nil,
         telemetryExtras: HomepageTelemetryExtras? = nil,
         isZeroSearch: Bool? = nil,
         availableContentHeight: CGFloat? = nil,
@@ -39,10 +37,9 @@ struct HomepageAction: Action {
     ) {
         self.windowUUID = windowUUID
         self.actionType = actionType
-        self.isSearchBarEnabled = isSearchBarEnabled
+        self.isCenterSearchEnabled = isCenterSearchEnabled
         self.shouldShowSpacer = shouldShowSpacer
         self.numberOfTopSitesPerRow = numberOfTopSitesPerRow
-        self.showiPadSetup = showiPadSetup
         self.telemetryExtras = telemetryExtras
         self.isZeroSearch = isZeroSearch
         self.availableContentHeight = availableContentHeight
@@ -56,12 +53,15 @@ enum HomepageActionType: ActionType {
     case viewWillTransition
     case viewWillAppear
     case viewDidAppear
+    case viewWillDisappear
     case viewDidLayoutSubviews
     case didSelectItem
     case embeddedHomepage
     case sectionSeen
     case availableContentHeightDidChange
     case privacyNoticeCloseButtonTapped
+    case notificationCardCloseButtonTapped
+    case notificationCardEnableButtonTapped
 }
 
 enum HomepageMiddlewareActionType: ActionType {
@@ -69,8 +69,29 @@ enum HomepageMiddlewareActionType: ActionType {
     case jumpBackInLocalTabsUpdated
     case jumpBackInRemoteTabsUpdated
     case bookmarksUpdated
-    case enteredForeground
+    case didBecomeActive
+    case didEnterBackground
     case configuredPrivacyNotice
-    case configuredSearchBar
-    case configuredSpacer
+    case configuredNotificationCard
+}
+
+enum HomepageModernAction: ModernAction, Equatable {
+    /// Fired when the user has toggled the feature on/off (likely via the secret debug settings).
+    case didUpdateCenterSearchPreference(isEnabled: Bool)
+
+    /// Fired when the user taps the proxy center search bar embedded within the normal homepage.
+    case didTapEmbeddedCenterSearchBar
+
+    // TODO: FXIOS-16914 Add Bool param to know if firing animation in forward or reverse (starting vs. ending editing)
+    /// Fired when part one of the animation to swap the proxy and real address bars is complete (translation).
+    case didFinishTranslatingEmbeddedCenterSearchBarToTop
+
+    // TODO: FXIOS-16914 Add Bool param to know if firing animation in forward or reverse (starting vs. ending editing)
+    /// Fired when part two of the animation to swap the proxy and real address bars is complete (cross fade).
+    case didFinishAnimatingEmbeddedToRealAddressBarSwap
+}
+
+enum HomepageMiddlewareModernAction: ModernAction, Equatable {
+    /// Fired when the enable state for the Center Search feature is first set (or changed).
+    case didInitializeCenterSearch(isEnabled: Bool)
 }

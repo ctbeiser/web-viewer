@@ -1,6 +1,7 @@
 # The configuration for the quickAnswersFeature feature
 features:
   quick-answers-feature:
+    no-lint: [MISSING_CONTACTS]
     description: >
       The feature flag to manage the roll out of the quick answers feature.
     variables:
@@ -9,10 +10,47 @@ features:
           Enables the feature.
         type: Boolean
         default: false
+      model:
+        description: >
+          Which provider model backs Quick Answers.
+        type: QuickAnswersModel
+        default: exa
+      optInRedesign:
+        description: >
+          Shows the redesigned opt-in as a sheet over the browser.
+        type: Boolean
+        default: true
+      follow-up-enabled:
+        description: >
+          Enables asking follow up questions after an answer is shown.
+        type: Boolean
+        default: true
+      return-to-answer-enabled:
+        description: >
+          Keeps the Quick Answers session alive when a citation is tapped and shows a pill to return to it.
+        type: Boolean
+        default: true
     defaults:
       - channel: beta
         value:
           enabled: false
+          model: exa
+          optInRedesign: true
+          follow-up-enabled: true
+          return-to-answer-enabled: true
       - channel: developer
         value:
           enabled: false
+          model: exa
+          optInRedesign: true
+          follow-up-enabled: true
+          return-to-answer-enabled: true
+
+enums:
+  QuickAnswersModel:
+    description: The provider model that backs the Quick Answers feature.
+    variants:
+      exa:
+        description: The Exa model provider.
+      liner:
+        description: The Liner model provider.

@@ -16,6 +16,9 @@ class DependencyHelper {
         let profile: Profile = appDelegate.profile
         AppContainer.shared.register(service: profile as Profile)
 
+        let featureFlagsProvider = FeatureFlagsProvider(prefs: profile.prefs)
+        AppContainer.shared.register(service: featureFlagsProvider as FeatureFlagProviding)
+
         AppContainer.shared.register(service: appDelegate.searchEnginesManager)
 
         let diskImageStore: DiskImageStore =
@@ -51,13 +54,15 @@ class DependencyHelper {
         appDelegate.gleanUsageReportingMetricsService
         AppContainer.shared.register(service: gleanUsageReportingMetricsService)
 
-        AppContainer.shared.register(service: appDelegate.shareTelemetry)
+        AppContainer.shared.register(service: appDelegate.installationTelemetryService)
 
-        let featureFlagsProvider = FeatureFlagsProvider(prefs: profile.prefs)
-        AppContainer.shared.register(service: featureFlagsProvider as FeatureFlagProviding)
+        AppContainer.shared.register(service: appDelegate.shareTelemetry)
 
         let userFeaturePreferenceManager = UserFeaturePreferenceManager(prefs: profile.prefs)
         AppContainer.shared.register(service: userFeaturePreferenceManager as UserFeaturePreferring)
+
+        let vpnManager = VPNManager(profile: profile, windowManager: windowManager)
+        AppContainer.shared.register(service: vpnManager as VPNRunnable)
 
         // Tell the container we are done registering
         AppContainer.shared.bootstrap()

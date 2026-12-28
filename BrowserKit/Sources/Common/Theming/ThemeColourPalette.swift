@@ -36,7 +36,9 @@ public protocol ThemeColourPalette {
     var layerSurfaceMedium: UIColor { get }
     var layerSurfaceMediumAlpha: UIColor { get }
     var layerSurfaceMediumAlt: UIColor { get }
+    var layerSurfaceMediumAltGlass: UIColor { get }
     var layerGradientSummary: Gradient { get }
+    var layerToolbarGlass: UIColor { get }
 
     // MARK: - Actions
     var actionPrimary: UIColor { get }
@@ -106,4 +108,53 @@ public protocol ThemeColourPalette {
     var gradientAIStrongStop1: UIColor { get }
     var gradientAIStrongStop2: UIColor { get }
     var gradientAIStrongStop3: UIColor { get }
+
+    var faviconLetterColorSet: FaviconLetterColorSet { get }
+
+    // MARK: - Nova tokens
+    var layerAccentSubtle: UIColor { get }
+    var layerInverse: UIColor { get }
+    var layerGlassTintNova: UIColor { get }
+    var layerTabGroupGlassTint: UIColor { get }
+    var layerGlassSelectedFill: UIColor { get }
+    var textToast: UIColor { get }
+    var iconInverted: UIColor { get }
+    var iconOnColorDisabled: UIColor { get }
+    var iconPrivate: UIColor { get }
+    var borderStrong: UIColor { get }
+    var borderAccentToast: UIColor { get }
+    var borderRadioButtonDefault: UIColor { get }
+    var gradient: Gradient { get }
+    var gradientAccent: Gradient { get }
+    var gradientAccentSubtle: Gradient { get }
+    var gradientAIStrong: Gradient { get }
+    @available(*, deprecated, message: "Use gradientAccent for the default tab border.")
+    var gradientBorder: Gradient { get }
+    var gradientTabBorderYellow: Gradient { get }
+    var gradientTabBorderOrange: Gradient { get }
+    var gradientTabBorderRed: Gradient { get }
+    var gradientTabBorderPink: Gradient { get }
+    var gradientTabBorderPurple: Gradient { get }
+    var gradientTabBorderBlue: Gradient { get }
+    var gradientTabBorderCyan: Gradient { get }
+    var gradientTabBorderGreen: Gradient { get }
+    var gradientTabBorderGrey: Gradient { get }
+    var gradientTabBorderNoColor: Gradient { get }
+    var gradientPrivacy: Gradient { get }
+    var gradientPrivacyMask: Gradient { get }
+    var gradientWidgetSurface: Gradient { get }
+    var gradientWidgetSurfaceStandard: Gradient { get }
+    var gradientWidgetSurfacePrivate: Gradient { get }
+
+    // MARK: - Tab Group
+    var tabGroupYellow: UIColor { get }
+    var tabGroupOrange: UIColor { get }
+    var tabGroupRed: UIColor { get }
+    var tabGroupPink: UIColor { get }
+    var tabGroupPurple: UIColor { get }
+    var tabGroupBlue: UIColor { get }
+    var tabGroupCyan: UIColor { get }
+    var tabGroupGreen: UIColor { get }
+    var tabGroupGrey: UIColor { get }
+    var tabGroupNoColor: UIColor { get }
 }

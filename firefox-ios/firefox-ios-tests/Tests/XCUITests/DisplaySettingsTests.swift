@@ -9,32 +9,25 @@ class DisplaySettingTests: BaseTestCase {
 
     override func setUp() async throws {
         // Fresh install the app
-        // removeApp() does not work on iOS 15 and 16 intermittently
         if name.contains("testCheckDisplaySettingsDefault") {
-            if #available(iOS 17, *) {
-                removeApp()
-            }
+            removeApp()
         }
         // The app is correctly installed
         try await super.setUp()
         settingScreen = SettingScreen(app: app)
     }
 
+    /// Both tests start in Settings and launch the app themselves through a Settings deeplink.
+    override func setUpApp() {
+        setUpAppWithoutLaunching()
+    }
+
     // https://mozilla.testrail.io/index.php?/cases/view/2337485
     func testCheckDisplaySettingsDefault() {
-        navigator.goto(SettingsScreen)
+        launchIntoSettings()
         settingScreen.navigateToDisplaySettings()
-        waitForElementsToExist(
-            [
-                app.navigationBars["Appearance"],
-                app.buttons[AccessibilityIdentifiers.Settings.Appearance.automaticThemeView]
-            ]
-        )
-        if #available(iOS 17, *) {
-            waitForElementsToExist([app.switches[AccessibilityIdentifiers.Settings.Appearance.darkModeToggle]])
-        } else {
-            waitForElementsToExist([app.buttons[AccessibilityIdentifiers.Settings.Appearance.darkModeToggle]])
-        }
+        settingScreen.assertAppearanceScreenIsShown()
+        settingScreen.assertDarkModeToggleExists()
 
         settingScreen.assertAutomaticThemeSelected()
         settingScreen.assertLightThemeSelected(false)
@@ -43,7 +36,7 @@ class DisplaySettingTests: BaseTestCase {
 
     // https://mozilla.testrail.io/index.php?/cases/view/3298823
     func testCheckSystemThemeChanges() {
-        navigator.goto(SettingsScreen)
+        launchIntoSettings()
         settingScreen.navigateToDisplaySettings()
 
         // Select Light mode

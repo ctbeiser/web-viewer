@@ -18,6 +18,9 @@ protocol ImageHandler: Sendable {
     /// - Returns: The favicon image
     func fetchFavicon(imageModel: SiteImageModel) async -> UIImage
 
+    /// Same precedence as `fetchFavicon`, limited to what resolves without suspending.
+    func fetchFaviconFromMemory(imageModel: SiteImageModel) -> UIImage?
+
     /// The ImageHandler will fetch the hero image with the following precedence
     ///     1. Tries to fetch from the cache.
     ///     2. Tries to fetch from the hero image fetcher (from the web).
@@ -68,15 +71,27 @@ final class DefaultImageHandler: ImageHandler {
         }
     }
 
+    func fetchFaviconFromMemory(imageModel: SiteImageModel) -> UIImage? {
+        if case let .bundleAsset(assetName, _) = imageModel.siteResource {
+            return try? loadDefaultFaviconFromBundle(assetName: assetName)
+        }
+
+        // Bundled default images never enter the image cache, so the lookup below can't find them.
+        if let image = try? getBundleImage(assetName: imageModel.cacheKey) {
+            return image
+        }
+
+        return imageCache.getImageFromMemory(cacheKey: imageModel.cacheKey, type: imageModel.imageType)
+    }
+
     private func loadDefaultFaviconFromBundle(assetName: String) throws -> UIImage {
         do {
             return try getBundleImage(assetName: assetName)
         } catch {
             logger.log(
-                "Could not get image from bundle",
+                "Could not get image from bundle with asset name \(assetName)",
                 level: .warning,
-                category: .images,
-                extra: ["assetName": assetName]
+                category: .images
             )
             throw error
         }
@@ -84,8 +99,12 @@ final class DefaultImageHandler: ImageHandler {
 
     func fetchHeroImage(imageModel: SiteImageModel) async throws -> UIImage {
         do {
-            return try await imageCache.getImage(cacheKey: imageModel.cacheKey, type: imageModel.imageType)
+            let image = try await imageCache.getImage(cacheKey: imageModel.cacheKey, type: imageModel.imageType)
+            // TODO: Remove [HeroDebug] logging
+            logger.log("[HeroDebug] Cache hit (\(image.size)) for \(imageModel.cacheKey)", level: .warning, category: .images)
+            return image
         } catch {
+            logger.log("[HeroDebug] Cache miss for \(imageModel.cacheKey)", level: .warning, category: .images)
             return try await fetchHeroImageFromFetcher(imageModel: imageModel)
         }
     }
@@ -146,7 +165,7 @@ final class DefaultImageHandler: ImageHandler {
 
             return image
         } catch {
-            return UIImage(named: "globeLarge")?.withRenderingMode(.alwaysTemplate) ?? UIImage()
+            return UIImage(named: StandardImageIdentifiers.Large.globe)?.withRenderingMode(.alwaysTemplate) ?? UIImage()
         }
     }
 

@@ -32,7 +32,7 @@ final class RemoteTabPanelStateTests: XCTestCase {
 
         let action = RemoteTabsPanelAction(windowUUID: WindowUUID.XCTestDefaultUUID,
                                            actionType: RemoteTabsPanelActionType.refreshTabs)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         // Refresh should fail since Profile.hasSyncableAccount
         // is false for unit test, expected state is .idle
@@ -61,12 +61,42 @@ final class RemoteTabPanelStateTests: XCTestCase {
                                            devices: [device],
                                            windowUUID: WindowUUID.XCTestDefaultUUID,
                                            actionType: RemoteTabsPanelActionType.refreshDidSucceed)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.clientAndTabs.count, 1)
         XCTAssertEqual(newState.clientAndTabs.first!.tabs.count, 2)
         XCTAssertEqual(newState.devices.count, 1)
         XCTAssertEqual(newState.devices[0].id, deviceId)
+        XCTAssertEqual(newState.contentState, RemoteTabsPanelContentState.tabs)
+    }
+
+    @MainActor
+    func testTabsRefreshSuccessWithNoClientsShowsNoClientsEmptyState() {
+        let initialState = createSubject()
+        let reducer = remoteTabsPanelReducer()
+
+        let action = RemoteTabsPanelAction(clientAndTabs: [],
+                                           windowUUID: WindowUUID.XCTestDefaultUUID,
+                                           actionType: RemoteTabsPanelActionType.refreshDidSucceed)
+        let newState = reducer.legacyReducer(initialState, action)
+
+        XCTAssertEqual(newState.contentState, RemoteTabsPanelContentState.empty(.noClients))
+        XCTAssertEqual(newState.refreshState, RemoteTabsPanelRefreshState.idle)
+        XCTAssertTrue(newState.allowsRefresh)
+    }
+
+    @MainActor
+    func testTabsRefreshSuccessWithClientsButNoTabsShowsNoTabsEmptyState() {
+        let initialState = createSubject()
+        let reducer = remoteTabsPanelReducer()
+        let clientAndTabs = generateOneClientNoTabs()
+
+        let action = RemoteTabsPanelAction(clientAndTabs: clientAndTabs,
+                                           windowUUID: WindowUUID.XCTestDefaultUUID,
+                                           actionType: RemoteTabsPanelActionType.refreshDidSucceed)
+        let newState = reducer.legacyReducer(initialState, action)
+
+        XCTAssertEqual(newState.contentState, RemoteTabsPanelContentState.empty(.noTabs))
     }
 
     @MainActor
@@ -76,7 +106,7 @@ final class RemoteTabPanelStateTests: XCTestCase {
 
         let action = RemoteTabsPanelAction(windowUUID: WindowUUID.XCTestDefaultUUID,
                                            actionType: RemoteTabsPanelActionType.refreshDidBegin)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.refreshState, RemoteTabsPanelRefreshState.refreshing)
     }
@@ -89,10 +119,10 @@ final class RemoteTabPanelStateTests: XCTestCase {
         let action = RemoteTabsPanelAction(reason: .failedToSync,
                                            windowUUID: WindowUUID.XCTestDefaultUUID,
                                            actionType: RemoteTabsPanelActionType.refreshDidFail)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.refreshState, RemoteTabsPanelRefreshState.idle)
-        XCTAssertNotNil(newState.showingEmptyState)
+        XCTAssertEqual(newState.contentState, RemoteTabsPanelContentState.empty(.failedToSync))
     }
 
     @MainActor
@@ -113,7 +143,7 @@ final class RemoteTabPanelStateTests: XCTestCase {
                                            devices: [device],
                                            windowUUID: WindowUUID.XCTestDefaultUUID,
                                            actionType: RemoteTabsPanelActionType.remoteDevicesChanged)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.devices.count, 1)
         XCTAssertEqual(newState.devices[0].id, deviceId)
@@ -151,12 +181,22 @@ final class RemoteTabPanelStateTests: XCTestCase {
                                   os: "macOS",
                                   version: "v1.0",
                                   fxaDeviceId: "12345")
-        let fakeData = [ClientAndTabs(client: client, tabs: fakeTabs)]
-        return fakeData
+        return [ClientAndTabs(client: client, tabs: fakeTabs)]
+    }
+
+    private func generateOneClientNoTabs() -> [ClientAndTabs] {
+        let client = RemoteClient(guid: "123",
+                                  name: "Client",
+                                  modified: 0,
+                                  type: "Type (Test)",
+                                  formfactor: "Test",
+                                  os: "macOS",
+                                  version: "v1.0",
+                                  fxaDeviceId: "12345")
+        return [ClientAndTabs(client: client, tabs: [])]
     }
 
     private func createSubject() -> RemoteTabsPanelState {
-        let subject = RemoteTabsPanelState(windowUUID: .XCTestDefaultUUID)
-        return subject
+        return RemoteTabsPanelState(windowUUID: .XCTestDefaultUUID)
     }
 }

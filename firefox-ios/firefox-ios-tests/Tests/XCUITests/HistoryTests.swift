@@ -14,15 +14,15 @@ let webpage = [
 let oldHistoryEntries: [String] = [
     "Internet for people, not profit — Mozilla (US)",
     "Explore / Twitter",
-    "Example Domain"
+    TestLabels.exampleDomain
 ]
 let emptyRecentlyClosedMesg = "Websites you’ve visited recently will show up here."
 // This is part of the info the user will see in recent closed tabs once the default
 // visited website (https://www.mozilla.org/en-US/book/) is closed
 let bookOfMozilla = [
-    "file": "test-mozilla-book.html",
+    "file": TestPages.mozillaBook,
     "title": "The Book of Mozilla",
-    "label": "localhost:\(serverPort)/test-fixture/test-mozilla-book.html"
+    "label": "localhost:\(serverPort)/test-fixture/\(TestPages.mozillaBook)"
 ]
 
 class HistoryTests: BaseTestCase {
@@ -41,6 +41,7 @@ class HistoryTests: BaseTestCase {
     var settingScreen: SettingScreen!
     var browserScreen: BrowserScreen!
     var historyScreen: HistoryScreen!
+    var mainMenuScreen: MainMenuScreen!
 
     override func setUp() async throws {
         // Test name looks like: "[Class testFunc]", parse out the function name
@@ -61,14 +62,19 @@ class HistoryTests: BaseTestCase {
         settingScreen = SettingScreen(app: app)
         browserScreen = BrowserScreen(app: app)
         historyScreen = HistoryScreen(app: app)
+        mainMenuScreen = MainMenuScreen(app: app)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307300
+    // Regression
     func testEmptyHistoryListFirstTime() {
         navigator.nowAt(NewTabScreen)
 
-        // Go to History List from Top Sites and check it is empty
-        navigator.goto(LibraryPanel_History)
+        // Go to History List from the main menu and check it is empty
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.assertMenuOptionsExist()
+        mainMenuScreen.tapHistory()
+        navigator.nowAt(LibraryPanel_History)
         waitForElementsToExist(
             [
                 app.tables.cells[HistoryPanelA11y.recentlyClosedCell],
@@ -79,6 +85,7 @@ class HistoryTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307301
+    // Regression
     func testOpenSyncDevices() {
         // Firefox sync page should be available
         navigator.nowAt(NewTabScreen)
@@ -94,6 +101,7 @@ class HistoryTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307487
+    // Regression
     func testClearHistoryFromSettings() throws {
         navigator.nowAt(NewTabScreen)
         // Browse to have an item in history list
@@ -146,6 +154,7 @@ class HistoryTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307357
+    // Regression
     func testRecentlyClosedWebsiteOpen() {
         // Open "Book of Mozilla"
         openBookOfMozilla()
@@ -211,6 +220,7 @@ class HistoryTests: BaseTestCase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307479
+    // Regression
     func testRemoveAllTabsButtonRecentlyClosedHistory() {
         // Open "Book of Mozilla"
         openBookOfMozilla()
@@ -283,16 +293,11 @@ class HistoryTests: BaseTestCase {
             ]
         )
         app.tables.cells.staticTexts[bookOfMozilla["label"]!].press(forDuration: 1)
-        waitForElementsToExist(
-            [
-                app.tables["Context Menu"],
-                app.tables.buttons[StandardImageIdentifiers.Large.plus],
-                app.tables.buttons[StandardImageIdentifiers.Large.privateMode]
-            ]
-        )
+        historyScreen.assertRecentlyClosedContextMenuOptionsExist()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307484
+    // Regression
     func testOpenInNewTabRecentlyClosedItem() {
         // Open "Book of Mozilla" and close the tab
         openBookOfMozilla()
@@ -307,13 +312,9 @@ class HistoryTests: BaseTestCase {
                 app.tables.cells.staticTexts[bookOfMozilla["label"]!]
             ]
         )
-        // userState.numTabs does not work on iOS 15
-        if #available(iOS 16, *) {
-            XCTAssertEqual(userState.numTabs, 1)
-        }
+        XCTAssertEqual(userState.numTabs, 1)
         app.tables.cells.staticTexts[bookOfMozilla["label"]!].press(forDuration: 1)
-        mozWaitForElementToExist(app.tables["Context Menu"])
-        app.tables.buttons[StandardImageIdentifiers.Large.plus].waitAndTap()
+        historyScreen.tapRecentlyClosedOpenInNewTabOption()
 
         // The page is opened on the new tab
         navigator.nowAt(NewTabScreen)
@@ -325,10 +326,7 @@ class HistoryTests: BaseTestCase {
             mozWaitForElementToExist(app.otherElements["navBarTabTray"])
         }
         mozWaitForElementToExist(app.staticTexts[bookOfMozilla["title"]!])
-        // userState.numTabs does not work on iOS 15
-        if #available(iOS 16, *) {
-            XCTAssertEqual(userState.numTabs, 2)
-        }
+        XCTAssertEqual(userState.numTabs, 2)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2307485
@@ -347,8 +345,7 @@ class HistoryTests: BaseTestCase {
             ]
         )
         app.tables.cells.staticTexts[bookOfMozilla["label"]!].press(forDuration: 1)
-        mozWaitForElementToExist(app.tables["Context Menu"])
-        app.tables.buttons[StandardImageIdentifiers.Large.privateMode].waitAndTap()
+        historyScreen.tapRecentlyClosedOpenInPrivateTabOption()
 
         // The page is opened only on the new private tab
         navigator.nowAt(NewTabScreen)
@@ -381,7 +378,7 @@ class HistoryTests: BaseTestCase {
         navigator.nowAt(BrowserTab)
         navigator.openURL(path(forTestPage: bookOfMozilla["file"]!))
         waitUntilPageLoad()
-        navigator.openNewURL(urlString: path(forTestPage: "test-mozilla-org.html"))
+        navigator.openNewURL(urlString: path(forTestPage: TestPages.mozillaOrg))
         waitUntilPageLoad()
 
         // Close the private tab "Book of Mozilla" by tapping 'x' button
@@ -460,7 +457,7 @@ class HistoryTests: BaseTestCase {
         waitForElementsToExist(
             [
                 app.tables[HistoryPanelA11y.tableView],
-                app.tables.cells.staticTexts["Example Domain"]
+                app.tables.cells.staticTexts[TestLabels.exampleDomain]
             ]
         )
     }

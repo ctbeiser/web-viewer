@@ -6,7 +6,7 @@ import Foundation
 import Common
 
 final class TrackingProtectionBlockedTrackersView: UIView, ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let trackersLabelConstraintConstant = 16.0
     }
 
@@ -179,7 +179,7 @@ final class TrackingProtectionBlockedTrackersView: UIView, ThemeApplicable {
     }
 
     func applyTheme(theme: Theme) {
-        self.backgroundColor = theme.colors.layer2
+        self.backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer2
         trackersDetailArrow.tintColor = theme.colors.iconSecondary
         shieldImage.tintColor = theme.colors.iconSecondary
         trackersHorizontalLine.backgroundColor = theme.colors.borderPrimary

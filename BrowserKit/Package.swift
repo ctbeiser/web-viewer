@@ -5,7 +5,7 @@ import PackageDescription
 let package = Package(
     name: "BrowserKit",
     platforms: [
-        .iOS(.v15),
+        .iOS(.v17),
         .macOS(.v12)
     ],
     products: [
@@ -38,8 +38,14 @@ let package = Package(
             name: "MenuKit",
             targets: ["MenuKit"]),
         .library(
+            name: "AppAttestKit",
+            targets: ["AppAttestKit"]),
+        .library(
             name: "MLPAKit",
             targets: ["MLPAKit"]),
+        .library(
+            name: "VPNKit",
+            targets: ["VPNKit"]),
         .library(name: "SummarizeKit",
                  targets: ["SummarizeKit"]),
         .library(name: "JWTKit",
@@ -62,6 +68,12 @@ let package = Package(
         .library(
             name: "QuickAnswersKit",
             targets: ["QuickAnswersKit"]),
+        .library(
+            name: "WebCompatReporterKit",
+            targets: ["WebCompatReporterKit"]),
+        .library(
+            name: "WebDataTransfer",
+            targets: ["WebDataTransfer"]),
         .executable(
             name: "ExecutableContentBlockingGenerator",
             targets: ["ExecutableContentBlockingGenerator"]),
@@ -72,7 +84,7 @@ let package = Package(
             branch: "master"),
         .package(
             url: "https://github.com/onevcat/Kingfisher.git",
-            exact: "8.9.0"),
+            exact: "8.17.2"),
         .package(
             url: "https://github.com/AliSoftware/Dip.git",
             exact: "7.1.1"),
@@ -81,13 +93,13 @@ let package = Package(
             exact: "2.1.1"),
         .package(
             url: "https://github.com/getsentry/sentry-cocoa.git",
-            exact: "9.10.0"),
+            exact: "9.32.0"),
         .package(
             url: "https://github.com/nbhasin2/GCDWebServer.git",
             branch: "master"),
         .package(
             url: "https://github.com/swhitty/SwiftDraw",
-            exact: "0.18.3"),
+            exact: "0.29.0"),
         .package(
             url: "https://github.com/johnxnguyen/Down.git",
             exact: "0.11.0"),
@@ -146,7 +158,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CommonTests",
-            dependencies: ["Common"],
+            dependencies: ["Common", "TestKit"],
             swiftSettings: [
             ]),
         .target(
@@ -186,7 +198,10 @@ let package = Package(
             swiftSettings: [
             ]
         ),
-        .target(name: "TestKit", dependencies: ["Shared"]),
+        .target(
+            name: "TestKit",
+            dependencies: ["Shared", "Redux", "AppAttestKit"]
+        ),
         .target(
             name: "ToolbarKit",
             dependencies: ["Common"],
@@ -211,19 +226,63 @@ let package = Package(
             ]
         ),
         .target(
+            name: "WebCompatReporterKit",
+            dependencies: ["Common", "ComponentLibrary"],
+            swiftSettings: [
+                .unsafeFlags(["-enable-testing"]),
+            ]),
+        .testTarget(
+            name: "WebCompatReporterKitTests",
+            dependencies: ["WebCompatReporterKit", "TestKit"],
+            swiftSettings: [
+            ]
+        ),
+        .target(
+            name: "WebDataTransfer",
+            swiftSettings: [
+                .unsafeFlags(["-enable-testing"]),
+            ]),
+        .testTarget(
+            name: "WebDataTransferTests",
+            dependencies: ["WebDataTransfer"]
+        ),
+        .target(
+            name: "AppAttestKit",
+            dependencies: [],
+            swiftSettings: [
+                .unsafeFlags(["-enable-testing"]),
+            ]),
+        .testTarget(
+            name: "AppAttestKitTests",
+            dependencies: ["AppAttestKit", "TestKit"],
+            swiftSettings: []
+        ),
+        .target(
             name: "MLPAKit",
-            dependencies: ["Common", "JWTKit", "Shared"],
+            dependencies: ["AppAttestKit", "Common", "JWTKit", "Shared"],
             swiftSettings: [
                 .unsafeFlags(["-enable-testing"]),
             ]),
         .testTarget(
             name: "MLPAKitTests",
-            dependencies: ["MLPAKit", "TestKit"],
+            dependencies: ["MLPAKit", "AppAttestKit", "TestKit"],
+            swiftSettings: []
+        ),
+        .target(
+            name: "VPNKit",
+            dependencies: ["AppAttestKit", "Common", "Shared"],
+            swiftSettings: [
+                .unsafeFlags(["-enable-testing"]),
+            ]),
+        .testTarget(
+            name: "VPNKitTests",
+            dependencies: ["VPNKit", "AppAttestKit", "TestKit"],
             swiftSettings: []
         ),
         .target(
             name: "SummarizeKit",
             dependencies: [
+                "AppAttestKit",
                 "Common",
                 "ComponentLibrary",
                 "Down",
@@ -253,14 +312,14 @@ let package = Package(
         ),
         .target(
             name: "LLMKit",
-            dependencies: ["MLPAKit"],
+            dependencies: ["MLPAKit", "AppAttestKit"],
             swiftSettings: [
                 .unsafeFlags(["-enable-testing"]),
             ]
         ),
         .testTarget(
             name: "LLMKitTests",
-            dependencies: ["LLMKit", "MLPAKit", "TestKit"],
+            dependencies: ["LLMKit", "MLPAKit", "AppAttestKit", "TestKit"],
             swiftSettings: []
         ),
         .target(
@@ -271,7 +330,7 @@ let package = Package(
             ]),
         .target(
             name: "QuickAnswersKit",
-            dependencies: ["Common", "Shared", "MLPAKit", "LLMKit", "SiteImageView"],
+            dependencies: ["Common", "ComponentLibrary", "Shared", "MLPAKit", "LLMKit", "SiteImageView"],
             swiftSettings: [
                 .unsafeFlags(["-enable-testing"])
             ]

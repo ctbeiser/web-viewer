@@ -15,7 +15,7 @@ final class AppLaunchUtilTests: XCTestCase {
         try await super.setUp()
         DependencyHelperMock().bootstrapDependencies()
         TelemetryContextualIdentifier.clearUserDefaults()
-        profile = MockProfile()
+        profile = makeProfile()
     }
 
     override func tearDown() async throws {
@@ -56,12 +56,11 @@ final class AppLaunchUtilTests: XCTestCase {
     // MARK: Helper methods
 
     func createSubject() -> AppLaunchUtil {
-        let subject = AppLaunchUtil(profile: profile)
-        return subject
+        return AppLaunchUtil(profile: profile)
     }
 
     private func setupNimbusToSForTesting(isEnabled: Bool) {
-        FxNimbus.shared.features.tosFeature.with { _, _ in
+        FxNimbus.shared.features.tosFeature.with { _ in
             return TosFeature(
                 status: isEnabled
             )

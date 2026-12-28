@@ -131,7 +131,7 @@
 "Onboarding.Modern.BrandRefresh.Notification.TurnOn.Action.v148" = "Włącz powiadomienia";
 
 /* Description for the sync card in the v148 brand refresh onboarding flow. */
-"Onboarding.Modern.BrandRefresh.Sync.Description.v148" = "Przenieś zakładki, hasła i nie tylko na każde urządzenie w mgnieniu okna. Twoje dane osobiste są bezpieczne dzięki szyfrowaniu.";
+"Onboarding.Modern.BrandRefresh.Sync.Description.v148" = "Przenieś zakładki, hasła i nie tylko na każde urządzenie w mgnieniu oka. Twoje dane osobiste są bezpieczne dzięki szyfrowaniu.";
 
 /* Button to start the sync setup process in the v148 brand refresh onboarding flow. */
 "Onboarding.Modern.BrandRefresh.Sync.SignIn.Action.v148" = "Zacznij synchronizować";
@@ -152,7 +152,7 @@
 "Onboarding.Modern.BrandRefresh.TermsOfUse.Description.v148" = "Szybki, bezpieczny i Cię nie sprzeda. Przeglądanie właśnie stało się lepsze.";
 
 /* The text for the manage settings link button in the v148 brand refresh onboarding flow. */
-"Onboarding.Modern.BrandRefresh.TermsOfUse.ManageLink.v148" = "Zarządzaj ustawieniami";
+"Onboarding.Modern.BrandRefresh.TermsOfUse.ManageLink.v148" = "Ustawienia";
 
 /* Agreement text for sending diagnostic and interaction data in the v148 brand refresh onboarding flow. %1$@ is the app name (e.g. Firefox), %2$@ is the company name (e.g. Mozilla), %3$@ is the manage settings link button that redirects the user to manage data collection preferences. */
 "Onboarding.Modern.BrandRefresh.TermsOfUse.ManagePreferenceAgreement.v148" = "Aby pomóc w ulepszaniu przeglądarki, %1$@ wysyła dane diagnostyczne i o interakcjach do organizacji %2$@. %3$@";
@@ -182,7 +182,7 @@
 "Onboarding.Modern.BrandRefresh.Welcome.Skip.v148" = "Nie teraz";
 
 /* Title for the welcome card in the v148 brand refresh onboarding flow. */
-"Onboarding.Modern.BrandRefresh.Welcome.Title.v148" = "Pożegnaj się z koszmarnymi elementami śledzącymi";
+"Onboarding.Modern.BrandRefresh.Welcome.Title.v148" = "Pożegnaj się z niepokojącymi elementami śledzącymi";
 
 /* Title for the welcome card in the v148 brand refresh onboarding flow. */
 "Onboarding.Modern.BrandRefresh.Welcome.Title.v148.v2" = "Otwieraj odnośniki z wbudowaną ochroną prywatności";
@@ -272,7 +272,7 @@
 "Onboarding.Modern.TermsOfService.ManageLink.v140" = "Zarządzaj";
 
 /* The text for the Manage settings link button. */
-"Onboarding.Modern.TermsOfService.ManageLink.v145" = "Zarządzaj ustawieniami";
+"Onboarding.Modern.TermsOfService.ManageLink.v145" = "Ustawienia";
 
 /* Agreement text for sending diagnostic and interaction data to Mozilla in the Terms of Service screen. %1$@ is the app name (e.g. Firefox), %2$@ is company name (e.g. Mozilla), %3$@ is a Manage link button which redirect the user to another screen in order to manage the data collection preferences. */
 "Onboarding.Modern.TermsOfService.ManagePreferenceAgreement.v140" = "Aby pomóc w ulepszaniu przeglądarki, %1$@ wysyła dane diagnostyczne i o interakcjach do organizacji %2$@. %3$@";
@@ -302,7 +302,7 @@
 "Onboarding.Modern.TermsOfService.PrivacyPreferences.SendCrashReportsTitle.v140" = "Automatycznie wysyłaj zgłoszenia awarii";
 
 /* Description for the technical and interaction data switch option in Manage Privacy Preferences screen, where user can choose from the option to send data to Firefox or not. %1$@ is the app name (e.g. Firefox), %2$@ is for the Learn more button link, to open a link where user can find more information about this send technical and interaction data option. */
-"Onboarding.Modern.TermsOfService.PrivacyPreferences.SendTechnicalDataDescription.v140" = "Informacje o Twoim urządzeniu, konfiguracji sprzętowej i sposobu korzystania z przeglądarki %1$@ pomagają ulepszać jej funkcje oraz zwiększać wydajność i stabilność dla wszystkich. %2$@";
+"Onboarding.Modern.TermsOfService.PrivacyPreferences.SendTechnicalDataDescription.v140" = "Informacje o Twoim urządzeniu, konfiguracji sprzętowej i sposobie korzystania z przeglądarki %1$@ pomagają ulepszać jej funkcje oraz zwiększać wydajność i stabilność dla wszystkich. %2$@";
 
 /* Title for the send technical and interaction data switch option in Manage Privacy Preferences screen, where user can choose from the option to send data to Firefox or not. %@ is the company name (e.g. Mozilla). */
 "Onboarding.Modern.TermsOfService.PrivacyPreferences.SendTechnicalDataTitle.v140" = "Wysyłaj dane techniczne i o interakcjach do organizacji %@";
@@ -350,10 +350,44 @@
 "Onboarding.Modern.Welcome.Skip.v145" = "Nie teraz";
 
 /* String used to describes the title of what Firefox is on the welcome onboarding page for current version in our Onboarding screens. */
-"Onboarding.Modern.Welcome.Title.v140" = "Pożegnaj się z koszmarnymi reklamami";
+"Onboarding.Modern.Welcome.Title.v140" = "Pożegnaj się z podejrzanymi reklamami";
 
 /* Title for the welcome card in the v2 onboarding flow. */
-"Onboarding.Modern.Welcome.Title.v145" = "Pożegnaj się z koszmarnymi elementami śledzącymi";
+"Onboarding.Modern.Welcome.Title.v145" = "Pożegnaj się z niepokojącymi elementami śledzącymi";
+
+/* Body of the home screen popup requesting permission to send notifications. It emphasizes how notifications keep you updated on news. %@ is a placeholder for the app name (e.g., Firefox). */
+"Onboarding.MultiDay.HomeScreenNotificationsPopup.BodyText.v159" = "Bądź na bieżąco z aktualnościami od przeglądarki %@.";
+
+/* Button on the home screen popup requesting notification permissions. Tapping this button accepts the permission request. */
+"Onboarding.MultiDay.HomeScreenNotificationsPopup.EnableButtonText.v158" = "Włącz powiadomienia";
+
+/* Voiceover text for the close button on the home screen popup requesting notification permissions. Tapping this button dismisses the popup. */
+"Onboarding.MultiDay.HomeScreenNotificationsPopup.EnableCloseButtonText.v159" = "Zamknij";
+
+/* Title of the home screen popup requesting permission to send notifications. It emphasizes how notifications keep you updated on privacy features. */
+"Onboarding.MultiDay.HomeScreenNotificationsPopup.Title.v159" = "Bądź na bieżąco z nowymi funkcjami ochrony prywatności";
+
+/* Primary button on the onboarding card requesting permission to send notifications. Tapping this button accepts the permission request. */
+"Onboarding.MultiDay.NotificationCard.AcceptButtonText.v159" = "Włącz powiadomienia";
+
+/* Body of the onboarding card requesting permissions to send notifications, with examples of notifications the user will receive. %@ is the name of the app (e.g., Firefox). */
+"Onboarding.MultiDay.NotificationCard.BodyText.v159" = "Otrzymuj od przeglądarki %@ informacje o prywatności, ochronie i wskazówki.";
+
+/* Secondary button on the onboarding card requesting permission to send notifications. Tapping this button declines the permission request.
+Secondary button on the onboarding card that prompts users to enable syncing for their account data. Tapping this button dismisses the prompt and closes the card. */
+"Onboarding.MultiDay.NotificationCard.DeclineButtonText.v159" = "Nie teraz";
+
+/* Title for the onboarding card requesting permissions to send notifications.  “Stay in the loop” means “Remain informed”. */
+"Onboarding.MultiDay.NotificationCard.Title.v159" = "Nie przegap nowości";
+
+/* Primary button on the onboarding card that prompts users to enable syncing for their account data. Tapping it directs the user sign into to their Mozilla account to access the feature. */
+"Onboarding.MultiDay.SyncCard.AcceptButtonText.v159" = "Zaloguj się do synchronizacji";
+
+/* Body of the onboarding card that prompts users to enable syncing for their account data so they can access it across devices (e.g., history, passwords, payment information). */
+"Onboarding.MultiDay.SyncCard.BodyText.v159" = "Miej błyskawiczny dostęp do haseł, historii i nie tylko na każdym urządzeniu.";
+
+/* Title of the onboarding card that prompts users to enable syncing for their account data so they can access it across devices (e.g., history, passwords, payment information). */
+"Onboarding.MultiDay.SyncCard.Title.v159" = "Synchronizuj swoje rzeczy";
 
 /* String used to describe the option to continue to ask for the notification permission in Firefox Onboarding screens. */
 "Onboarding.Notification.Continue.Action.v114" = "Kontynuuj";
@@ -407,7 +441,7 @@
 "Onboarding.TermsOfService.PrivacyPreferences.SendCrashReportsTitle.v135" = "Automatycznie wysyłaj zgłoszenia awarii";
 
 /* Description for the technical and interaction data switch option in Manage Privacy Preferences screen, where user can choose from the option to send data to Firefox or not. %1$@ is the app name (e.g. Firefox), %2$@ is for the Learn more button link, to open a link where user can find more information about this send technical and interaction data option. */
-"Onboarding.TermsOfService.PrivacyPreferences.SendTechnicalDataDescription.v135" = "Informacje o Twoim urządzeniu, konfiguracji sprzętowej i sposobu korzystania z przeglądarki %1$@ pomagają ulepszać jej funkcje oraz zwiększać wydajność i stabilność dla wszystkich. %2$@";
+"Onboarding.TermsOfService.PrivacyPreferences.SendTechnicalDataDescription.v135" = "Informacje o Twoim urządzeniu, konfiguracji sprzętowej i sposobie korzystania z przeglądarki %1$@ pomagają ulepszać jej funkcje oraz zwiększać wydajność i stabilność dla wszystkich. %2$@";
 
 /* Title for the send technical and interaction data switch option in Manage Privacy Preferences screen, where user can choose from the option to send data to Firefox or not. %@ is the company name (e.g. Mozilla). */
 "Onboarding.TermsOfService.PrivacyPreferences.SendTechnicalDataTitle.v135" = "Wysyłaj dane techniczne i o interakcjach do organizacji %@";
@@ -440,7 +474,7 @@
 "Onboarding.Wallpaper.Description.v114" = "Wybierz tapetę, która do Ciebie pasuje.";
 
 /* Title for the wallpaper onboarding modal displayed on top of the homepage. This describes to the user that they can choose different wallpapers. */
-"Onboarding.Wallpaper.SelectorTitle.v114" = "Wypróbuj odrobiny koloru";
+"Onboarding.Wallpaper.SelectorTitle.v114" = "Wypróbuj odrobinę koloru";
 
 /* Title for the wallpaper onboarding page in our Onboarding screens. This describes to the user that they can choose different wallpapers. %@ is the app name (e.g. Firefox). */
 "Onboarding.Wallpaper.Title.v114" = "Wybierz tapetę przeglądarki %@";
@@ -471,4 +505,31 @@
 
 /* String used to describes the title of what Firefox is on the welcome onboarding page for current version in our Onboarding screens. */
 "Onboarding.Welcome.Title.v114" = "Witamy w niezależnym Internecie";
+
+/* Body text below the “5 GB, Free Every Month” (VPN.Onboarding.LimitSubheading.v160) subheading on the VPN onboarding card. Explains that the user can start using the VPN without signing in to an account. “it” refers to the VPN. */
+"VPN.Onboarding.LimitBody.v160" = "Zacznij korzystać bez logowania";
+
+/* Subheading on the VPN onboarding card. Explains how much VPN data the user gets every month at no cost. %1$@ is the monthly data limit in gigabytes (for example, 5). “GB” stands for gigabytes. */
+"VPN.Onboarding.LimitSubheading.v160" = "%1$@ GB bezpłatnie co miesiąc";
+
+/* Body text below the “Browse From Multiple Locations” (VPN.Onboarding.LocationsSubheading.v160) subheading on the VPN onboarding card. Explains that choosing a VPN location makes it harder to tell where the user really is. “yours” refers to the user’s location. */
+"VPN.Onboarding.LocationsBody.v160" = "Wybierz położenie VPN, aby utrudnić innym znalezienie Twojego.";
+
+/* Subheading on the VPN onboarding card. Explains that the user can choose which country their browsing appears to come from. */
+"VPN.Onboarding.LocationsSubheading.v160" = "Przeglądaj Internet z różnych krajów";
+
+/* Subtitle text on the VPN onboarding card. Explains that the VPN helps hide where the user is from the websites they visit. */
+"VPN.Onboarding.Subheading.v162" = "Ukryj swoje położenie przed odwiedzanymi witrynami.";
+
+/* Title of an onboarding card that introduces the built-in VPN. %1$@ is the app name (for example, Firefox). */
+"VPN.Onboarding.Title.v160" = "Wypróbuj wbudowaną sieć VPN przeglądarki %1$@";
+
+/* Text on a button on the VPN onboarding card. Tapping it turns on the VPN. */
+"VPN.Onboarding.TurnOnVPNButton.v162" = "Włącz VPN";
+
+/* Body text below the “More Privacy On Public Wi-Fi” (VPN.Onboarding.WifiSubheading.v160) subheading on the VPN onboarding card. %1$@ is the app name (for example, Firefox). */
+"VPN.Onboarding.WifiBody.v160" = "Korzystaj z dodatkowej ochrony w przeglądarce %1$@ podczas przeglądania Internetu poza domem.";
+
+/* Subheading on the VPN onboarding card. Explains that the VPN gives the user more privacy when they use public Wi-Fi networks. */
+"VPN.Onboarding.WifiSubheading.v160" = "Większa prywatność w publicznych sieciach Wi-Fi";
 

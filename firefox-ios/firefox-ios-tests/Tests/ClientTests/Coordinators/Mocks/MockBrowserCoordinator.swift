@@ -3,9 +3,11 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Foundation
+import Glean
 import Storage
 import WebKit
 import SummarizeKit
+import QuickAnswersKit
 
 @testable import Client
 
@@ -22,6 +24,7 @@ class MockBrowserCoordinator: BrowserNavigationHandler,
     var showLibraryCalled = 0
     var showHomepanelSectionCalled = 0
     var showEnhancedTrackingProtectionCalled = 0
+    var showTrackerBlockerSheetCalled = 0
     var showShareSheetCalled = 0
     var showTabTrayCalled = 0
     var showQrCodeCalled = 0
@@ -45,7 +48,6 @@ class MockBrowserCoordinator: BrowserNavigationHandler,
     var setHomepageVisibilityCalled = 0
     var showSummarizePanelCalled = 0
     var showShortcutsLibraryCalled = 0
-    var showWorldCupCountryPickerCalled = 0
     var showPrivacyNoticeLink = 0
     var showTermsOfUseCalled = 0
     var showCertificatesFromErrorPageCalled = 0
@@ -54,6 +56,18 @@ class MockBrowserCoordinator: BrowserNavigationHandler,
     var popToBVCCalled = 0
     var openLearnMoreFromNativeErrorPageCalled = 0
     var showQuickAnswersCalled = 0
+    var showFoxDashCalled = 0
+    var showGoogleLensPhotoPickerCalled = 0
+    var showGoogleLensCameraCalled = 0
+    var showVPNFailureAlertCalled = 0
+    var showVPNDataLimitAlertCalled = 0
+    var showVPNLocationUnavailableAlertCalled = 0
+    var showVPNConnectionFailedAlertCalled = 0
+    var showVPNLaunchReconnectFailedAlertCalled = 0
+    var presentVPNSettingsCalled = 0
+    var searchGoogleLensCalled = 0
+    var searchGoogleLensSource: GoogleLensTelemetry.Source?
+    var searchGoogleLensTimerId: GleanTimerId?
 
     func show(settings: Client.Route.SettingsSection, onDismiss: (() -> Void)?) {
         showSettingsCalled += 1
@@ -99,6 +113,10 @@ class MockBrowserCoordinator: BrowserNavigationHandler,
 
     func showEnhancedTrackingProtection(sourceView: UIView) {
         showEnhancedTrackingProtectionCalled += 1
+    }
+
+    func showTrackerBlockerSheet() {
+        showTrackerBlockerSheetCalled += 1
     }
 
     func showTabTray(selectedPanel: TabTrayPanelType) {
@@ -169,7 +187,7 @@ class MockBrowserCoordinator: BrowserNavigationHandler,
         showTermsOfUseCalled += 1
     }
 
-    func showCertificatesFromErrorPage(errorPageURL: URL, originalURL: URL, title: String) {
+    func showCertificatesFromErrorPage(errorPageURL: URL, originalURL: URL) {
         showCertificatesFromErrorPageCalled += 1
     }
 
@@ -177,8 +195,52 @@ class MockBrowserCoordinator: BrowserNavigationHandler,
         openLearnMoreFromNativeErrorPageCalled += 1
     }
 
-    func showQuickAnswers() {
+    func showQuickAnswers(transitionType: QuickAnswersTransitionType) {
         showQuickAnswersCalled += 1
+    }
+
+    func showFoxDash() {
+        showFoxDashCalled += 1
+    }
+
+    func showGoogleLensPhotoPicker() {
+        showGoogleLensPhotoPickerCalled += 1
+    }
+
+    func showGoogleLensCamera() {
+        showGoogleLensCameraCalled += 1
+    }
+
+    func showVPNFailureAlert() {
+        showVPNFailureAlertCalled += 1
+    }
+
+    func showVPNDataLimitAlert(dataLimitBytes: Int64) {
+        showVPNDataLimitAlertCalled += 1
+    }
+
+    func showVPNLocationUnavailableAlert() {
+        showVPNLocationUnavailableAlertCalled += 1
+    }
+
+    func showVPNConnectionFailedAlert() {
+        showVPNConnectionFailedAlertCalled += 1
+    }
+
+    func showVPNLaunchReconnectFailedAlert() {
+        showVPNLaunchReconnectFailedAlertCalled += 1
+    }
+
+    func presentVPNSettings() {
+        presentVPNSettingsCalled += 1
+    }
+
+    func searchGoogleLens(with image: UIImage,
+                          source: GoogleLensTelemetry.Source,
+                          searchTimerId: GleanTimerId?) {
+        searchGoogleLensCalled += 1
+        searchGoogleLensSource = source
+        searchGoogleLensTimerId = searchTimerId
     }
 
     // MARK: - BrowserDelegate
@@ -208,16 +270,12 @@ class MockBrowserCoordinator: BrowserNavigationHandler,
         browserHasLoadedCalled += 1
     }
 
-    func showNativeErrorPage(overlayManager: any Client.OverlayModeManager) {
+    func showNativeErrorPage(_ errorPage: NativeErrorPageURL) {
         showNativeErrorPageCalled += 1
     }
 
     func showShortcutsLibrary() {
         showShortcutsLibraryCalled += 1
-    }
-
-    func showWorldCupCountryPicker() {
-        showWorldCupCountryPickerCalled += 1
     }
 
     func showPrivacyNoticeLink(url: URL) {

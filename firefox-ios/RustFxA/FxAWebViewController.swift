@@ -22,7 +22,14 @@ class FxAWebViewController: UIViewController {
     /// Used to show a second WKWebView to browse help links.
     fileprivate var helpBrowser: WKWebView?
     fileprivate let viewModel: FxAWebViewModel
-    private let logger: Logger
+    private var urlObservation: NSKeyValueObservation?
+
+    #if compiler(>=6.4)
+    @available(iOS 27.1, *)
+    override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+        return .disabled
+    }
+    #endif
 
     /**
      init() FxAWebView.
@@ -37,8 +44,7 @@ class FxAWebViewController: UIViewController {
          profile: Profile,
          dismissalStyle: DismissType,
          deepLinkParams: FxALaunchParams,
-         shouldAskForNotificationPermission: Bool = true,
-         logger: Logger = DefaultLogger.shared) {
+         shouldAskForNotificationPermission: Bool = true) {
         self.viewModel = FxAWebViewModel(pageType: pageType,
                                          profile: profile,
                                          deepLinkParams: deepLinkParams,
@@ -57,8 +63,6 @@ class FxAWebViewController: UIViewController {
         webView.scrollView.bounces = false  // Don't allow overscrolling.
         webView.customUserAgent = FxAWebViewModel.mobileUserAgent
 
-        self.logger = logger
-
         super.init(nibName: nil, bundle: nil)
         let scriptMessageHandler = WKScriptMessageHandleDelegate(self)
         contentController.add(scriptMessageHandler, name: "accountsCommandHandler")
@@ -75,10 +79,29 @@ class FxAWebViewController: UIViewController {
         setup()
     }
 
+    private func setupNavigationButton() {
+        navigationItem.hidesBackButton = true
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: .CloseButtonTitle,
+            style: .plain,
+            target: self,
+            action: #selector(closeSheet)
+        )
+    }
+
+    @objc
+    private func closeSheet() {
+        endPairingConnectionBackgroundTask()
+        navigationController?.dismiss(animated: true)
+    }
+
     private func setup() {
+        setupNavigationButton()
         webView.navigationDelegate = self
         view = webView
-        webView.addObserver(self, forKeyPath: KVOConstants.URL.rawValue, options: .new, context: nil)
+        urlObservation = webView.observe(\.url, options: .new) { [weak self] _, _ in
+            ensureMainThread { self?.recordStartedFlowTelemetry() }
+        }
         viewModel.setupFirstPage { [weak self] (request, telemetryEventMethod) in
             ensureMainThread { [self] in
                 self?.loadRequest(request, isPairing: telemetryEventMethod == .qrPairing)
@@ -105,7 +128,6 @@ class FxAWebViewController: UIViewController {
     }
 
     deinit {
-        webView.removeObserver(self, forKeyPath: KVOConstants.URL.rawValue)
         Task { @MainActor [backgroundTaskID] in
             UIApplication.shared.endBackgroundTask(backgroundTaskID)
         }
@@ -234,8 +256,7 @@ extension FxAWebViewController: WKUIDelegate {
             })
 
         navigationItem.title = nil
-        self.navigationItem.leftBarButtonItem = nil
-        self.navigationItem.hidesBackButton = false
+        setupNavigationButton()
     }
 }
 
@@ -260,35 +281,9 @@ private class WKScriptMessageHandleDelegate: NSObject, WKScriptMessageHandler {
 
 // MARK: - Observe value
 extension FxAWebViewController {
-    override func observeValue(
-        forKeyPath keyPath: String?,
-        of object: Any?,
-        change: [NSKeyValueChangeKey: Any]?,
-        context: UnsafeMutableRawPointer?
-    ) {
-        ensureMainThread {
-            guard let kp = keyPath,
-                  let path = KVOConstants(rawValue: kp)
-            else {
-                self.sendObserveValueError(forKeyPath: keyPath)
-                return
-            }
-
-            switch path {
-            case .URL:
-                if let flow = self.viewModel.fxAWebViewTelemetry.getFlowFromUrl(fxaUrl: self.webView.url) {
-                    self.viewModel.fxAWebViewTelemetry.recordTelemetry(for: FxAFlow.startedFlow(type: flow))
-                }
-            default:
-                self.sendObserveValueError(forKeyPath: keyPath)
-            }
+    private func recordStartedFlowTelemetry() {
+        if let flow = viewModel.fxAWebViewTelemetry.getFlowFromUrl(fxaUrl: webView.url) {
+            viewModel.fxAWebViewTelemetry.recordTelemetry(for: FxAFlow.startedFlow(type: flow))
         }
-    }
-
-    private func sendObserveValueError(forKeyPath keyPath: String?) {
-        logger.log("FxA webpage unhandled KVO",
-                   level: .info,
-                   category: .sync,
-                   description: "Unhandled KVO key: \(keyPath ?? "nil")")
     }
 }

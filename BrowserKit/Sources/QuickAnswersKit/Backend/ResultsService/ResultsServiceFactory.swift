@@ -10,7 +10,11 @@ import Shared
 // MARK: - Protocol
 /// Creates a ResultsService with using MLPA (App Attest) authentication and LiteLLM.
 protocol ResultsServiceFactory {
-    func make(prefs: Prefs, config: QuickAnswersConfig) throws -> ResultsService
+    func make(
+        prefs: Prefs,
+        configFetcher: QuickAnswersConfigFetcher,
+        conversation: QuickAnswersConversation
+    ) throws -> ResultsService
 }
 
 // MARK: - Default Implementation
@@ -23,19 +27,18 @@ public struct DefaultResultsServiceFactory: ResultsServiceFactory {
 
     func make(
         prefs: Prefs,
-        config: QuickAnswersConfig
+        configFetcher: QuickAnswersConfigFetcher,
+        conversation: QuickAnswersConversation
     ) throws -> ResultsService {
-        guard let model = config.options["model"] as? String, !model.isEmpty,
-              let client = makeLiteLLMClient(prefs: prefs)
-        else {
+        guard let client = makeLiteLLMClient(prefs: prefs, model: configFetcher.feature.model) else {
             throw ResultsServiceError.unableToCreateService
         }
 
-        return DefaultResultsService(client: client, config: config)
+        return DefaultResultsService(client: client, configFetcher: configFetcher, conversation: conversation)
     }
 
     // MARK: - Private Helpers
-    private func makeLiteLLMClient(prefs: Prefs) -> LiteLLMClientProtocol? {
-        return liteLLMCreator.createAppAttestLiteLLM(using: prefs, serviceType: .quickAnswers)
+    private func makeLiteLLMClient(prefs: Prefs, model: QuickAnswersModel) -> LiteLLMClientProtocol? {
+        return liteLLMCreator.createAppAttestLiteLLM(using: prefs, serviceType: model.serviceType)
     }
 }

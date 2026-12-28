@@ -24,7 +24,7 @@ fxios test
 
 ### Device Runs
 
-`scripts/run-device.sh` builds, installs, and launches Focus on a paired iPhone over Wi-Fi. Runs are quiet by default while retaining native warnings and errors. Set `RUN_VERBOSE=1` to restore full `xcodebuild` and `devicectl` output.
+`scripts/run-device.sh` builds, installs, and launches Focus on a paired iPhone over USB or Wi-Fi. Set `DEVICE_ID` to choose among multiple iPhones. Runs are quiet by default while retaining native warnings and errors. Set `RUN_VERBOSE=1` to restore full `xcodebuild` and `devicectl` output.
 
 ### Continuous Integration
 

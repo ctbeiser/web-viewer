@@ -5,11 +5,81 @@
 import Foundation
 import WebKit
 import Common
+import TabDataStore
 import XCTest
 
 @testable import Client
 
 class MockTabManager: TabManager {
+    var tabGroupManager: (any TabGroupManaging)?
+    var deletedTabGroupIDs: [TabGroupID] = []
+    var ungroupedTabGroupIDs: [TabGroupID] = []
+    var selectedTabGroupID: TabGroupID?
+
+    var tabGroups: [TabGroup] {
+        let localIDs = Set(normalTabs.compactMap(tabGroupID(of:)))
+        return tabGroupManager?.groups.filter { localIDs.contains($0.id) || $0.id == selectedTabGroupID } ?? []
+    }
+
+    var tabsInSelectedTabGroup: [Tab] {
+        normalTabs.filter { tabGroupID(of: $0) == selectedTabGroupID }
+    }
+
+    var tabsInCurrentGroup: [Tab] {
+        guard let selectedTab else { return [] }
+        guard !selectedTab.isPrivate else { return privateTabs }
+        guard TabGroupsFeatureFlag.isEnabled, tabGroupManager != nil else { return normalTabs }
+        let groupID = tabGroupID(of: selectedTab)
+        return normalTabs.filter { tabGroupID(of: $0) == groupID }
+    }
+
+    var ungroupedTabCount: Int {
+        normalTabs.filter { tabGroupID(of: $0) == nil }.count
+    }
+
+    func tabGroupID(of tab: Tab) -> TabGroupID? {
+        guard !tab.isPrivate, let groupID = tab.groupID, tabGroupManager?.containsGroup(groupID) == true else {
+            return nil
+        }
+        return groupID
+    }
+
+    func tabGroupID(for tabID: TabUUID) -> TabGroupID? {
+        normalTabs.first { $0.tabUUID == tabID }.flatMap(tabGroupID(of:))
+    }
+
+    func canMoveTabs(toGroup groupID: TabGroupID?) -> Bool {
+        guard let groupID else { return true }
+        return tabGroupManager?.containsGroup(groupID) == true
+    }
+
+    func groupIDForNewTab(after parent: Tab?) -> TabGroupID? {
+        guard TabGroupsFeatureFlag.isEnabled, tabGroupManager != nil else { return nil }
+        if let parent, !parent.isPrivate { return tabGroupID(of: parent) }
+        if let selectedTab, !selectedTab.isPrivate { return tabGroupID(of: selectedTab) }
+        return selectedTabGroupID
+    }
+
+    func deleteTabGroup(_ groupID: TabGroupID) throws {
+        deletedTabGroupIDs.append(groupID)
+    }
+
+    func ungroupTabGroup(_ groupID: TabGroupID) throws {
+        ungroupedTabGroupIDs.append(groupID)
+    }
+
+    func selectTabGroup(_ groupID: TabGroupID?, selectingTab: Bool) {
+        selectedTabGroupID = groupID
+    }
+
+    func createTabGroup(name: String, icon: TabGroupIcon, color: CodableColor, tabIDs: [TabUUID]) -> TabGroupID? {
+        nil
+    }
+
+    func updateTabGroup(_ groupID: TabGroupID, name: String, icon: TabGroupIcon, color: CodableColor) {}
+
+    func moveTabs(_ tabIDs: [TabUUID], toGroup groupID: TabGroupID?) {}
+
     let windowUUID: WindowUUID
     var isRestoringTabs = false
     var tabRestoreHasFinished = false
@@ -18,6 +88,8 @@ class MockTabManager: TabManager {
     var selectedTabUUID: UUID?
     // Use to return in getTabForUUID()
     var tabForUUID: Tab?
+    // Maps tabUUID → Tab; takes precedence over `tabForUUID` for callers that need per-UUID lookups.
+    var tabsByUUID: [TabUUID: Tab] = [:]
 
     var recentlyAccessedNormalTabs = [Tab]()
 
@@ -31,10 +103,14 @@ class MockTabManager: TabManager {
     var privateTabs = [Tab]()
 
     var addTabsForURLsCalled = 0
+    var skipTabRestoreCalled = 0
     var addTabsURLs: [URL] = []
 
     var removeTabsByURLCalled = 0
+    var removeTabCalledWith: [TabUUID] = []
+    var removeAllTabsCalledWith: [Bool] = []
 
+    var addedTabs: [Tab] = []
     var addTabWasCalled = false
     var notifyCurrentTabDidFinishLoadingCalled = 0
     var commitChangesCalled = 0
@@ -56,7 +132,7 @@ class MockTabManager: TabManager {
         }
     }
 
-    func selectTab(_ tab: Tab?, previous: Tab?, immediatePreservation: Bool) {
+    func selectTab(_ tab: Tab?, previous: Tab?, immediatePreservation: Bool, updateLastExecutedTime: Bool) {
         if let tab = tab {
             lastSelectedTabs.append(tab)
             selectedTab = tab
@@ -84,9 +160,13 @@ class MockTabManager: TabManager {
 
     func removeTabs(_ tabs: [Tab]) {}
 
-    func removeTab(_ tabUUID: TabUUID) {}
+    func removeTab(_ tabUUID: TabUUID) {
+        removeTabCalledWith.append(tabUUID)
+    }
 
-    func removeAllTabs(isPrivateMode: Bool) {}
+    func removeAllTabs(isPrivateMode: Bool) {
+        removeAllTabsCalledWith.append(isPrivateMode)
+    }
 
     func removeTabs(by urls: [URL]) {
         removeTabsByURLCalled += 1
@@ -108,7 +188,12 @@ class MockTabManager: TabManager {
 
     func restoreTabs() {}
 
+    func skipTabRestore() {
+        skipTabRestoreCalled += 1
+    }
+
     func getTabForUUID(uuid: String) -> Tab? {
+        if let match = tabsByUUID[uuid] { return match }
         return tabForUUID
     }
 
@@ -118,12 +203,8 @@ class MockTabManager: TabManager {
 
     func expireLoginAlerts() {}
 
-    func switchPrivacyMode() -> SwitchPrivacyModeResult {
-        return .createdNewTab
-    }
-
     func addPopupForParentTab(profile: Profile, parentTab: Tab, configuration: WKWebViewConfiguration) -> Tab {
-        return Tab(profile: MockProfile(), windowUUID: windowUUID)
+        return Tab(profile: profile, windowUUID: windowUUID)
     }
 
     func makeToastFromRecentlyClosedUrls(_ recentlyClosedTabs: [Tab],
@@ -134,11 +215,20 @@ class MockTabManager: TabManager {
     func addTab(_ request: URLRequest?,
                 afterTab: Tab?,
                 zombie: Bool,
-                isPrivate: Bool
+                isPrivate: Bool,
+                groupID: TabGroupID?
     ) -> Tab {
         addTabWasCalled = true
         let isHomePage = request?.url?.absoluteString == "internal://local/about/home"
-        return MockTab(profile: MockProfile(), isPrivate: isPrivate, windowUUID: windowUUID, isHomePage: isHomePage)
+        let tab = MockTab(
+            profile: MockProfile.unmanaged(),
+            isPrivate: isPrivate,
+            groupID: groupID,
+            windowUUID: windowUUID,
+            isHomePage: isHomePage
+        )
+        addedTabs.append(tab)
+        return tab
     }
 
     func backgroundRemoveAllTabs(isPrivate: Bool,
@@ -154,6 +244,60 @@ class MockTabManager: TabManager {
         notifyCurrentTabDidFinishLoadingCalled += 1
     }
 
-    func tabDidSetScreenshot(_ tab: Client.Tab) {}
+    var tabDidSetScreenshotCalls = 0
+    func tabDidSetScreenshot(_ tab: Client.Tab) {
+        tabDidSetScreenshotCalls += 1
+    }
     func offloadBackgroundWebViews() async {}
+
+    var tearDownWebViewsForProxyChangeCalled = 0
+    func tearDownWebViewsForProxyChange() async {
+        tearDownWebViewsForProxyChangeCalled += 1
+    }
+
+    var restoreSelectedTabForProxyChangeCalled = 0
+    func restoreSelectedTabForProxyChange() {
+        restoreSelectedTabForProxyChangeCalled += 1
+    }
+
+    var reloadSelectedTabIfShowingErrorCodes: [Int] = []
+    func reloadSelectedTabIfShowingError(code: Int) {
+        reloadSelectedTabIfShowingErrorCodes.append(code)
+    }
+
+    var restoreScreenshotCalls: [Tab] = []
+    func restoreScreenshot(for tab: Tab) {
+        restoreScreenshotCalls.append(tab)
+    }
+
+    var tabDataForWindowMergeResult: [TabData] = []
+    var tabDataForWindowMergeCalled = 0
+    func tabDataForWindowMerge() -> [TabData] {
+        tabDataForWindowMergeCalled += 1
+        return tabDataForWindowMergeResult
+    }
+
+    var addedWindowMergeTabData: [TabData] = []
+    var addTabsFromWindowMergeCalled = 0
+    func addTabs(fromWindowMergeData tabDataList: [TabData]) {
+        addTabsFromWindowMergeCalled += 1
+        addedWindowMergeTabData = tabDataList
+    }
+
+    var tabGroupDataForWindowMergeResult: [TabGroupData] = []
+    func tabGroupDataForWindowMerge() -> [TabGroupData] {
+        return tabGroupDataForWindowMergeResult
+    }
+
+    var addedWindowMergeTabGroupData: [TabGroupData] = []
+    var addTabGroupsFromWindowMergeCalledBeforeTabs: Bool?
+    func addTabGroups(fromWindowMergeData tabGroupData: [TabGroupData]) {
+        addTabGroupsFromWindowMergeCalledBeforeTabs = addTabsFromWindowMergeCalled == 0
+        addedWindowMergeTabGroupData.append(contentsOf: tabGroupData)
+    }
+
+    var discardTabsMovedToAnotherWindowCalled = 0
+    func discardTabsMovedToAnotherWindow() {
+        discardTabsMovedToAnotherWindowCalled += 1
+    }
 }

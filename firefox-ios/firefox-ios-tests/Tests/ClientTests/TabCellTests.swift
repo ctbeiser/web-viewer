@@ -14,7 +14,7 @@ class TabCellTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         cellDelegate = MockTabCellDelegate()
-        profile = MockProfile()
+        profile = makeProfile()
     }
 
     override func tearDown() async throws {
@@ -61,7 +61,8 @@ class TabCellTests: XCTestCase {
                         tabTitle: "Firefox Browser",
                         url: URL(string: "https://www.mozilla.org/en-US/firefox/")!,
                         screenshot: nil,
-                        hasHomeScreenshot: false)
+                        hasHomeScreenshot: false,
+                        hasScreenshotOnDisk: false)
     }
 }
 

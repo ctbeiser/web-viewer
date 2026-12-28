@@ -19,8 +19,12 @@ class L10nBaseSnapshotTests: XCTestCase {
                 LaunchArguments.SkipWhatsNew,
                 LaunchArguments.SkipETPCoverSheet,
                 LaunchArguments.SkipIntro,
+                LaunchArguments.SkipTermsOfUse,
                 LaunchArguments.SkipContextualHints,
-                LaunchArguments.DisableAnimations]
+                LaunchArguments.DisableAnimations,
+                // Turn off the microsurvey so its "Help us make Firefox better" prompt isn't in the screenshots
+                "\(LaunchArguments.LoadExperiment)defaultEnabledOff",
+                "\(LaunchArguments.ExperimentFeatureName)microsurvey-feature"]
 
     @MainActor
     override func setUp() async throws {
@@ -37,6 +41,14 @@ class L10nBaseSnapshotTests: XCTestCase {
         userState = navigator.userState
 
         navigator.synchronizeWithUserState()
+    }
+
+    @MainActor
+    override func tearDown() async throws {
+        navigator = nil
+        userState = nil
+        app = nil
+        try await super.tearDown()
     }
 
     func springboardStart(_ app: XCUIApplication, args: [String] = []) {
@@ -129,59 +141,5 @@ class L10nBaseSnapshotTests: XCTestCase {
         let app = XCUIApplication()
         let progressIndicator = app.progressIndicators.element(boundBy: 0)
         mozWaitForElementToNotExist(progressIndicator, timeout: 30.0)
-    }
-}
-
-extension XCUIElement {
-    func tapOnApp() {
-        coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    }
-
-    func mozWaitElementHittable(timeout: Double) {
-        let predicate = NSPredicate(format: "exists == true && hittable == true")
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: self)
-        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
-        XCTAssertEqual(result, .completed, "Element did not become hittable in time.")
-    }
-
-    func mozWaitForElementToExist(timeout: TimeInterval? = TIMEOUT) {
-        let startTime = Date()
-        guard exists else {
-            while !exists {
-                if let timeout = timeout, Date().timeIntervalSince(startTime) > timeout {
-                    XCTFail("Timed out waiting for element \(self) to exist in \(timeout) seconds")
-                    break
-                }
-                usleep(10000)
-            }
-            return
-        }
-    }
-
-    /// Waits for the UI element and then taps if it exists.
-    func waitAndTap(timeout: TimeInterval? = TIMEOUT) {
-        self.mozWaitForElementToExist(timeout: timeout)
-        self.tap()
-    }
-
-    /// Waits for the UI element and then taps and types the provided text if it exists.
-    func tapAndTypeText(_ text: String, timeout: TimeInterval? = TIMEOUT) {
-        self.mozWaitForElementToExist(timeout: timeout)
-        self.tap()
-        self.typeText(text)
-    }
-
-    func pressWithRetry(duration: TimeInterval, timeout: TimeInterval = TIMEOUT, element: XCUIElement) {
-        self.mozWaitForElementToExist(timeout: timeout)
-        self.press(forDuration: duration)
-        var attempts = 5
-        while !element.exists && attempts > 0 {
-            self.press(forDuration: duration)
-            attempts -= 1
-        }
-
-        if !element.exists {
-            XCTFail("\(element) is not visible after \(attempts) attempts")
-        }
     }
 }

@@ -13,6 +13,21 @@
       "targets" : [
         {
           "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "AppAttestKit",
+          "name" : "AppAttestKit"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "VPNKit",
+          "name" : "VPNKit"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "MLPAKit",
+          "name" : "MLPAKit"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
           "identifier" : "ComponentLibrary",
           "name" : "ComponentLibrary"
         },
@@ -45,6 +60,11 @@
           "containerPath" : "container:..\/BrowserKit",
           "identifier" : "ToolbarKit",
           "name" : "ToolbarKit"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "WebCompatReporterKit",
+          "name" : "WebCompatReporterKit"
         },
         {
           "containerPath" : "container:..\/BrowserKit",
@@ -125,6 +145,21 @@
           "containerPath" : "container:..\/BrowserKit",
           "identifier" : "QuickAnswersKit",
           "name" : "QuickAnswersKit"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "WebDataTransfer",
+          "name" : "WebDataTransfer"
+        },
+        {
+          "containerPath" : "container:..\/BrowserKit",
+          "identifier" : "WebDataTransferTests",
+          "name" : "WebDataTransferTests"
+        },
+        {
+          "containerPath" : "container:..\/MozillaRustComponents",
+          "identifier" : "MozillaRustComponentsTests",
+          "name" : "MozillaRustComponentsTests"
         }
       ]
     },
@@ -176,6 +211,13 @@
     },
     {
       "target" : {
+        "containerPath" : "container:..\/BrowserKit",
+        "identifier" : "WebDataTransferTests",
+        "name" : "WebDataTransferTests"
+      }
+    },
+    {
+      "target" : {
         "containerPath" : "container:Client.xcodeproj",
         "identifier" : "E69DB07C1E97DEA9008A67E6",
         "name" : "SyncTelemetryTests"
@@ -204,6 +246,13 @@
         "containerPath" : "container:..\/BrowserKit",
         "identifier" : "ToolbarKitTests",
         "name" : "ToolbarKitTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/BrowserKit",
+        "identifier" : "WebCompatReporterKitTests",
+        "name" : "WebCompatReporterKitTests"
       }
     },
     {
@@ -260,6 +309,7 @@
         "HistoryHighlightsDataAdaptorTests\/testReloadDataOnNotification()",
         "HistoryHighlightsTests",
         "IntroViewControllerTests\/testBasicSetupReturnsExpectedItems()",
+        "NotificationManagerTests\/testGetNotificationSettings()",
         "OnboardingTelemetryUtilityTests\/testSendOnboardingCardView_WelcomeCard_Success()",
         "RustSyncManagerTests\/testGetEnginesAndKeys()",
         "RustSyncManagerTests\/testGetEnginesAndKeysWithNoKey()",
@@ -301,6 +351,20 @@
     {
       "target" : {
         "containerPath" : "container:..\/BrowserKit",
+        "identifier" : "AppAttestKitTests",
+        "name" : "AppAttestKitTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/BrowserKit",
+        "identifier" : "VPNKitTests",
+        "name" : "VPNKitTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:..\/BrowserKit",
         "identifier" : "MLPAKitTests",
         "name" : "MLPAKitTests"
       }
@@ -313,11 +377,6 @@
       }
     },
     {
-      "skippedTests" : [
-        "EventStoreTests\/testAdvancingTimeIntoTheFuture()",
-        "NimbusTests",
-        "SyncManagerTelemetryTests\/testSendsAddressesAndGlobalPings()"
-      ],
       "target" : {
         "containerPath" : "container:..\/MozillaRustComponents",
         "identifier" : "MozillaRustComponentsTests",

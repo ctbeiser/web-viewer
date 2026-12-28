@@ -21,6 +21,7 @@ final class DefaultQuickAnswersService: QuickAnswersService {
 
     private let engine: TranscriptionEngine
     private let resultsService: ResultsService
+    let conversation: QuickAnswersConversation
     private var state: RecordingState = .idle
     private var recordingTask: Task<Void, Error>?
     private var continuation: AsyncThrowingStream<SpeechResult, any Error>.Continuation?
@@ -28,14 +29,20 @@ final class DefaultQuickAnswersService: QuickAnswersService {
     /// Creates a new service with a platform-appropriate transcription engine and results service.
     init(
         engine: TranscriptionEngine? = nil,
-        config: QuickAnswersConfig = QuickAnswersConfig(),
+        configFetcher: QuickAnswersConfigFetcher,
         resultsServiceFactory: ResultsServiceFactory = DefaultResultsServiceFactory(
             liteLLMCreator: LiteLLMCreator()
         ),
-        prefs: Prefs
+        prefs: Prefs,
+        conversation: QuickAnswersConversation
     ) throws {
         self.engine = engine ?? Self.makeDefaultEngine()
-        self.resultsService = try resultsServiceFactory.make(prefs: prefs, config: config)
+        self.conversation = conversation
+        self.resultsService = try resultsServiceFactory.make(
+            prefs: prefs,
+            configFetcher: configFetcher,
+            conversation: conversation
+        )
     }
 
     // MARK: Speech Service
@@ -66,7 +73,7 @@ final class DefaultQuickAnswersService: QuickAnswersService {
             let result = try await resultsService.fetchResults(for: text)
             return .success(result)
         } catch {
-            let error = (error as? ResultsServiceError) ?? ResultsServiceError.unknown(error.localizedDescription)
+            let error = (error as? ResultsServiceError) ?? ResultsServiceError.unknown(error.telemetryDescription)
             // TODO: FXIOS-15579 Possibly add telemetry
             return .failure(error)
         }
@@ -105,7 +112,7 @@ final class DefaultQuickAnswersService: QuickAnswersService {
         let audioManager = AudioManager()
         let authorizer = AuthorizationHandler()
 
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), SpeechAnalyzerEngine.isTranscriberModuleAvailable() {
             return SpeechAnalyzerEngine(
                 audioManager: audioManager,
                 authorizer: authorizer

@@ -6,6 +6,7 @@
 
 import Common
 import Glean
+import Shared
 import XCTest
 
 class TelemetryWrapperTests: XCTestCase {
@@ -17,9 +18,9 @@ class TelemetryWrapperTests: XCTestCase {
     @MainActor
     override func setUp() async throws {
         try await super.setUp()
-        profile = MockProfile()
-        Experiments.events.clearEvents()
+        profile = makeProfile()
         Self.setupTelemetry(with: profile)
+        Experiments.events.clearEvents()
     }
 
     override func tearDown() {
@@ -55,7 +56,7 @@ class TelemetryWrapperTests: XCTestCase {
 
     func test_mobileBookmarksQuantity_GleanIsCalled() {
         let quantityKey = TelemetryWrapper.EventExtraKey.mobileBookmarksQuantity.rawValue
-        let expectedQuantity: Int64 = 13
+        let expectedQuantity: UInt64 = 13
         let extras = [quantityKey: expectedQuantity]
 
         TelemetryWrapper.recordEvent(category: .information,
@@ -158,162 +159,6 @@ class TelemetryWrapperTests: XCTestCase {
         XCTAssertEqual(GleanMetrics.WallpaperAnalytics.themedWallpaper[wallpaperName].testGetValue(), 1)
     }
 
-    // MARK: - Awesomebar result tap
-    func test_AwesomebarImpressions_GleanIsCalled() throws {
-        let groupsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.groups.rawValue
-        let groups = SearchTelemetryValues.Groups.adaptiveHistory.rawValue
-
-        let interactionKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.interaction.rawValue
-        let interaction = SearchTelemetryValues.Interaction.persistedSearchTerms.rawValue
-
-        let nCharsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nChars.rawValue
-        let nChars: Int32 = 5
-
-        let nResultsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nResults.rawValue
-        let nResults: Int32 = 12
-
-        let nWordsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nWords.rawValue
-        let nWords: Int32 = 1
-
-        let reasonKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.reason.rawValue
-        let reason = SearchTelemetryValues.Reason.pause.rawValue
-
-        let resultsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.results.rawValue
-        let results = SearchTelemetryValues.Results.searchEngine.rawValue + ","
-                      + SearchTelemetryValues.Results.tabToSearch.rawValue
-
-        let sapKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.sap.rawValue
-        let sap = SearchTelemetryValues.Sap.urlbar.rawValue
-
-        let searchModeKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.searchMode.rawValue
-        let searchMode = SearchTelemetryValues.SearchMode.bookmarks.rawValue
-
-        let extraDetails = [
-            groupsKey: groups,
-            interactionKey: interaction,
-            nCharsKey: nChars,
-            nResultsKey: nResults,
-            nWordsKey: nWords,
-            reasonKey: reason,
-            resultsKey: results,
-            sapKey: sap,
-            searchModeKey: searchMode
-        ] as [String: Any]
-
-        TelemetryWrapper.recordEvent(category: .information,
-                                     method: .view,
-                                     object: .urlbarImpression,
-                                     extras: extraDetails)
-
-        try testEventMetricRecordingSuccess(metric: GleanMetrics.Urlbar.impression)
-    }
-
-    func test_AwesomebarEngagement_GleanIsCalled() throws {
-        let sapKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.sap.rawValue
-        let sap = SearchTelemetryValues.Sap.urlbar.rawValue
-
-        let interactionKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.interaction.rawValue
-        let interaction = SearchTelemetryValues.Interaction.persistedSearchTerms.rawValue
-
-        let searchModeKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.searchMode.rawValue
-        let searchMode = SearchTelemetryValues.SearchMode.tabs.rawValue
-
-        let nCharsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nChars.rawValue
-        let nChars: Int32 = 5
-
-        let nResultsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nResults.rawValue
-        let nResults: Int32 = 12
-
-        let nWordsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nWords.rawValue
-        let nWords: Int32 = 1
-
-        let selectedResultKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.selectedResult.rawValue
-        let selectedResult = SearchTelemetryValues.SelectedResult.topSite.rawValue
-
-        let selectedResultSubtypeKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.selectedResultSubtype.rawValue
-        let selectedResultSubtype = "unknown"
-
-        let providerKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.provider.rawValue
-        let provider = SearchEngine.none.rawValue
-
-        let engagementTypeKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.engagementType.rawValue
-        let engagementType = SearchTelemetryValues.EngagementType.help.rawValue
-
-        let groupsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.groups.rawValue
-        let groups = SearchTelemetryValues.Groups.adaptiveHistory.rawValue
-
-        let resultsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.results.rawValue
-        let results = SearchTelemetryValues.Results.searchEngine.rawValue + ","
-        + SearchTelemetryValues.Results.tabToSearch.rawValue
-
-        let extraDetails = [
-            sapKey: sap,
-            interactionKey: interaction,
-            searchModeKey: searchMode,
-            nCharsKey: nChars,
-            nWordsKey: nWords,
-            nResultsKey: nResults,
-            selectedResultKey: selectedResult,
-            selectedResultSubtypeKey: selectedResultSubtype,
-            providerKey: provider,
-            engagementTypeKey: engagementType,
-            groupsKey: groups,
-            resultsKey: results]
-        as [String: Any]
-
-        TelemetryWrapper.recordEvent(category: .action,
-                                     method: .tap,
-                                     object: .urlbarEngagement,
-                                     extras: extraDetails)
-
-        try testEventMetricRecordingSuccess(metric: GleanMetrics.Urlbar.engagement)
-    }
-
-  func test_AwesomebarAbandonment_GleanIsCalled() throws {
-        let groupsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.groups.rawValue
-        let groups = SearchTelemetryValues.Groups.adaptiveHistory.rawValue
-
-        let interactionKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.interaction.rawValue
-        let interaction = SearchTelemetryValues.Interaction.persistedSearchTerms.rawValue
-
-        let nCharsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nChars.rawValue
-        let nChars: Int32 = 5
-
-        let nResultsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nResults.rawValue
-        let nResults: Int32 = 12
-
-        let nWordsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.nWords.rawValue
-        let nWords: Int32 = 1
-
-        let resultsKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.results.rawValue
-        let results = SearchTelemetryValues.Results.searchEngine.rawValue + ","
-        + SearchTelemetryValues.Results.tabToSearch.rawValue
-
-        let sapKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.sap.rawValue
-        let sap = SearchTelemetryValues.Sap.urlbar.rawValue
-
-        let searchModeKey = TelemetryWrapper.EventExtraKey.UrlbarTelemetry.searchMode.rawValue
-        let searchMode = SearchTelemetryValues.SearchMode.bookmarks.rawValue
-
-        let extraDetails = [
-            groupsKey: groups,
-            interactionKey: interaction,
-            nCharsKey: nChars,
-            nResultsKey: nResults,
-            nWordsKey: nWords,
-            resultsKey: results,
-            sapKey: sap,
-            searchModeKey: searchMode
-        ] as [String: Any]
-
-        TelemetryWrapper.recordEvent(category: .action,
-                                     method: .close,
-                                     object: .urlbarAbandonment,
-                                     extras: extraDetails)
-
-        try testEventMetricRecordingSuccess(metric: GleanMetrics.Urlbar.abandonment)
-    }
-
     // MARK: - History
 
     func test_HistoryPanelOpened_GleanIsCalled() throws {
@@ -411,7 +256,7 @@ class TelemetryWrapperTests: XCTestCase {
         let isAccessibilitySizeEnabledKey = TelemetryWrapper.EventExtraKey.isAccessibilitySizeEnabled.rawValue
         let preferredContentSizeCategoryKey = TelemetryWrapper.EventExtraKey.preferredContentSizeCategory.rawValue
         let extras = [isAccessibilitySizeEnabledKey: "\(1)",
-                    preferredContentSizeCategoryKey: "UICTContentSizeCategoryAccessibilityL"]
+                      preferredContentSizeCategoryKey: "UICTContentSizeCategoryAccessibilityL"]
         TelemetryWrapper.recordEvent(
             category: .action,
             method: .dynamicTextSize,
@@ -507,7 +352,7 @@ class TelemetryWrapperTests: XCTestCase {
     }
 
     func test_loginsSavedAll_GleanIsCalled() {
-        let expectedLoginsCount: Int64 = 5
+        let expectedLoginsCount: UInt64 = 5
         let extra = [TelemetryWrapper.EventExtraKey.loginsQuantity.rawValue: expectedLoginsCount]
         TelemetryWrapper.recordEvent(
             category: .information,
@@ -546,8 +391,8 @@ class TelemetryWrapperTests: XCTestCase {
     // MARK: - Address autofill
 
     func test_addressSavedAll_GleanIsCalledWithQuantity() {
-        let expectedAddressesCount: Int64 = 5
-        let extras: [String: Any] = [TelemetryWrapper.EventExtraKey.AddressTelemetry.count.rawValue: Int64(5)]
+        let expectedAddressesCount: UInt64 = 5
+        let extras: [String: Any] = [TelemetryWrapper.EventExtraKey.AddressTelemetry.count.rawValue: UInt64(5)]
         TelemetryWrapper.recordEvent(
             category: .information,
             method: .foreground,
@@ -710,7 +555,7 @@ class TelemetryWrapperTests: XCTestCase {
     }
 
     func test_creditCardSavedAll_GleanIsCalled() {
-        let expectedCreditCardsCount: Int64 = 5
+        let expectedCreditCardsCount: UInt64 = 5
         let extra = [TelemetryWrapper.EventExtraKey.creditCardsQuantity.rawValue: expectedCreditCardsCount]
         TelemetryWrapper.recordEvent(
             category: .information,
@@ -811,34 +656,6 @@ class TelemetryWrapperTests: XCTestCase {
         try testEventMetricRecordingSuccess(metric: GleanMetrics.AppErrors.hangException)
     }
 
-    func test_error_tabLossDetectedIsCalled() throws {
-        TelemetryWrapper.recordEvent(category: .information,
-                                     method: .error,
-                                     object: .app,
-                                     value: .tabLossDetected)
-
-        try testEventMetricRecordingSuccess(metric: GleanMetrics.AppErrors.tabLossDetected)
-    }
-
-    // MARK: - RecordSearch
-    func test_RecordSearch_GleanIsCalledSearchSuggestion() {
-        let extras = [TelemetryWrapper.EventExtraKey.recordSearchLocation.rawValue: "suggestion",
-                      TelemetryWrapper.EventExtraKey.recordSearchEngineID.rawValue: "default"] as [String: Any]
-        TelemetryWrapper.gleanRecordEvent(category: .action,
-                                          method: .tap,
-                                          object: .recordSearch,
-                                          extras: extras)
-    }
-
-    func test_RecordSearch_GleanIsCalledSearchQuickSearch() {
-        let extras = [TelemetryWrapper.EventExtraKey.recordSearchLocation.rawValue: "quickSearch",
-                      TelemetryWrapper.EventExtraKey.recordSearchEngineID.rawValue: "default"] as [String: Any]
-        TelemetryWrapper.gleanRecordEvent(category: .action,
-                                          method: .tap,
-                                          object: .recordSearch,
-                                          extras: extras)
-    }
-
     // MARK: - Webview
 
     func testRecordWebviewWhenDidFailThenGleanIsCalled() throws {
@@ -866,6 +683,97 @@ class TelemetryWrapperTests: XCTestCase {
                                           extras: extra)
         try testEventMetricRecordingSuccess(metric: GleanMetrics.Webview.showErrorPage)
     }
+
+    // MARK: - Daily usage ping
+
+    func testShouldSendDailyUsagePing_whenTechnicalDataIsOptedOut_staysEnabled() {
+        let prefs = MockProfilePrefs()
+        prefs.setBool(false, forKey: AppConstants.prefSendUsageData)
+
+        let result = TelemetryWrapper().shouldSendDailyUsagePing(prefs: prefs)
+
+        XCTAssertTrue(result, "Opting out of technical data must not disable the daily usage ping")
+    }
+
+    func testShouldSendDailyUsagePing_whenUnset_defaultsToEnabled() {
+        let prefs = MockProfilePrefs()
+
+        let result = TelemetryWrapper().shouldSendDailyUsagePing(prefs: prefs)
+
+        XCTAssertEqual(result, AppConstants.defaultSendDailyUsagePing)
+        XCTAssertNil(prefs.boolForKey(AppConstants.prefSendDailyUsagePing), "Reading must not write a default")
+    }
+
+    func testShouldSendDailyUsagePing_whenExplicitlyDisabled_staysDisabled() {
+        let prefs = MockProfilePrefs()
+        prefs.setBool(false, forKey: AppConstants.prefSendDailyUsagePing)
+
+        let result = TelemetryWrapper().shouldSendDailyUsagePing(prefs: prefs)
+
+        XCTAssertFalse(result)
+    }
+
+    // MARK: - Glean server endpoint
+
+    func testGleanTestServerEndpoint_whenNotRunningUITest_keepsGleanDefault() {
+        let endpoint = TelemetryWrapper.gleanTestServerEndpoint(
+            arguments: ["\(LaunchArguments.GleanTestServerEndpoint)http://localhost:8080"],
+            isRunningUITest: false
+        )
+
+        XCTAssertNil(endpoint, "Outside of UI tests Glean must keep its default endpoint")
+    }
+
+    func testGleanTestServerEndpoint_whenRunningUITestWithoutArgument_isUnroutable() {
+        let endpoint = TelemetryWrapper.gleanTestServerEndpoint(arguments: [LaunchArguments.Test], isRunningUITest: true)
+
+        XCTAssertEqual(endpoint, TelemetryWrapper.unroutableGleanTestServerEndpoint)
+    }
+
+    func testGleanTestServerEndpoint_whenRunningUITestWithArgument_usesArgumentValue() {
+        let endpoint = TelemetryWrapper.gleanTestServerEndpoint(
+            arguments: [LaunchArguments.Test, "\(LaunchArguments.GleanTestServerEndpoint)http://localhost:8080"],
+            isRunningUITest: true
+        )
+
+        XCTAssertEqual(endpoint, "http://localhost:8080")
+    }
+
+    func testGleanTestServerEndpoint_whenArgumentHasNoValue_isUnroutable() {
+        let endpoint = TelemetryWrapper.gleanTestServerEndpoint(
+            arguments: [LaunchArguments.GleanTestServerEndpoint],
+            isRunningUITest: true
+        )
+
+        XCTAssertEqual(endpoint, TelemetryWrapper.unroutableGleanTestServerEndpoint)
+    }
+
+    // MARK: - Glean data path
+
+    func testGleanTestDataPath_whenNotRunningUITest_keepsGleanDefault() {
+        let dataPath = TelemetryWrapper.gleanTestDataPath(
+            arguments: ["\(LaunchArguments.GleanTestServerEndpoint)http://localhost:8080"],
+            isRunningUITest: false
+        )
+
+        XCTAssertNil(dataPath)
+    }
+
+    func testGleanTestDataPath_whenRunningUITestWithoutTestServer_keepsGleanDefault() {
+        let dataPath = TelemetryWrapper.gleanTestDataPath(arguments: [LaunchArguments.Test], isRunningUITest: true)
+
+        XCTAssertNil(dataPath, "Only telemetry UI tests need empty Glean storage")
+    }
+
+    func testGleanTestDataPath_whenRunningUITestWithTestServer_isNewOnEveryLaunch() {
+        let arguments = [LaunchArguments.Test, "\(LaunchArguments.GleanTestServerEndpoint)http://localhost:8080"]
+
+        let firstLaunch = TelemetryWrapper.gleanTestDataPath(arguments: arguments, isRunningUITest: true)
+        let secondLaunch = TelemetryWrapper.gleanTestDataPath(arguments: arguments, isRunningUITest: true)
+
+        XCTAssertNotNil(firstLaunch)
+        XCTAssertNotEqual(firstLaunch, secondLaunch)
+    }
 }
 
 // MARK: - Helper functions to test telemetry
@@ -887,7 +795,7 @@ extension XCTestCase {
     }
 
     func testCounterMetricRecordingSuccess(metric: CounterMetricType,
-                                           value: Int32 = 1,
+                                           value: UInt32 = 1,
                                            file: StaticString = #filePath,
                                            line: UInt = #line) {
         XCTAssertNotNil(metric.testGetValue(), "Should have value on counter metric \(metric)", file: file, line: line)
@@ -909,7 +817,7 @@ extension XCTestCase {
     }
 
     func testQuantityMetricSuccess(metric: QuantityMetricType,
-                                   expectedValue: Int64,
+                                   expectedValue: UInt64,
                                    failureMessage: String,
                                    file: StaticString = #filePath,
                                    line: UInt = #line) {

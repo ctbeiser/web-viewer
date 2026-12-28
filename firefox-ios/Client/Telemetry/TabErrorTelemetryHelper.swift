@@ -13,10 +13,14 @@ import Common
 final class TabErrorTelemetryHelper {
     static let shared = TabErrorTelemetryHelper()
 
-    private let telemetryWrapper: TelemetryWrapperProtocol
+    private let tabLossTelemetry: TabLossTelemetryRecording
     private let defaults: UserDefaultsInterface
     private let windowManager: WindowManager
     private let logger: Logger
+
+    /// Threshold (≥) for which we fire a tab loss event.
+    private static let tabLossCountThreshold = 3
+    private static let significantLossPercentThreshold = 0.20
 
     private enum EntryPoint {
         case backgroundForeground
@@ -44,11 +48,11 @@ final class TabErrorTelemetryHelper {
         }
     }
 
-    private init(logger: Logger = DefaultLogger.shared,
-                 telemetryWrapper: TelemetryWrapperProtocol = TelemetryWrapper.shared,
-                 windowManager: WindowManager = AppContainer.shared.resolve(),
-                 defaults: UserDefaultsInterface = UserDefaults.standard) {
-        self.telemetryWrapper = telemetryWrapper
+    init(logger: Logger = DefaultLogger.shared,
+         tabLossTelemetry: TabLossTelemetryRecording = TabLossTelemetry(),
+         windowManager: WindowManager = AppContainer.shared.resolve(),
+         defaults: UserDefaultsInterface = UserDefaults.standard) {
+        self.tabLossTelemetry = tabLossTelemetry
         self.defaults = defaults
         self.windowManager = windowManager
         self.logger = logger
@@ -100,22 +104,53 @@ final class TabErrorTelemetryHelper {
         guard let tabCounts = defaults.object(forKey: entryPoint.defaultsKey) as? [String: Int],
               let expectedTabCount = tabCounts[window.uuidString] else { return }
         guard let currentTabCount = getTotalTabCount(window: window) else {
-            logger.log("Can't validate tab count. Tab manager unavailable.",
+            if !AppConstants.isRunningUnitTest && !AppConstants.isRunningUITests {
+                assertionFailure("You couldn't get the tab manager for a window! This should never happen. Please debug.")
+            }
+            logger.log("Can't validate tab count. Tab manager unavailable for window \(window.uuidString).",
                        level: .info,
-                       category: .tabs,
-                       extra: ["uuid": window.uuidString]
-            )
+                       category: .tabs)
             return
         }
 
-        if expectedTabCount > 1 && (expectedTabCount - currentTabCount) > 1 {
-            // Potential tab loss bug detected. Log a MetricKit error.
+        if Self.tabDiscrepancyDetected(expectedTabCount: expectedTabCount,
+                                       currentTabCount: currentTabCount) {
+            if !AppConstants.isRunningUnitTest && !AppConstants.isRunningUITests {
+                assertionFailure(
+                    "You have encountered real tab loss! This is a rare bug. Review your stack trace and determine how."
+                )
+            }
+
+            let significantEvent = Self.isSignificantTabLossEvent(expectedTabCount: expectedTabCount,
+                                                                  currentTabCount: currentTabCount)
             sendTelemetryTabLossDetectedEvent(
                 expected: expectedTabCount,
                 actual: currentTabCount,
-                entryPoint: entryPoint
+                entryPoint: entryPoint,
+                significantLossDetected: significantEvent
             )
         }
+    }
+
+    static func tabDiscrepancyDetected(expectedTabCount: Int, currentTabCount: Int) -> Bool {
+        if expectedTabCount > 1 && (expectedTabCount - currentTabCount) > 1 {
+            // Potential tab loss bug detected. Log a MetricKit error.
+            return true
+        }
+        return false
+    }
+
+    static func isSignificantTabLossEvent(expectedTabCount: Int, currentTabCount: Int) -> Bool {
+        // Here we determine whether the discrepancy is a minor deviation from the expected tab count
+        // or a major loss of the user's tabs. The criteria for "major loss" is currently considered
+        // a scenario where: the missing tab count is ≥ our threshold (3) _and_ comprises a significant
+        // percentage of the user's total tabs.
+        let missingCount = (expectedTabCount - currentTabCount)
+        let percentLost: Double
+        percentLost = Double(missingCount) / Double(expectedTabCount)
+
+        return missingCount >= tabLossCountThreshold &&
+        percentLost >= significantLossPercentThreshold
     }
 
     private func invalidateTabCount(for window: WindowUUID, entryPoint: EntryPoint) {
@@ -125,33 +160,41 @@ final class TabErrorTelemetryHelper {
     }
 
     private func getTotalTabCount(window: WindowUUID) -> Int? {
-        guard let tabManager = windowManager.tabManager(for: window) else {
-            assertionFailure("getTabCount() should not be called prior to TabManager config.")
+        guard windowManager.windows.keys.contains(window),
+              let tabManager = windowManager.tabManager(for: window) else {
             return nil
         }
         return tabManager.normalTabs.count
     }
 
-    private func sendTelemetryTabLossDetectedEvent(expected: Int, actual: Int, entryPoint: EntryPoint) {
-        logger.log("Tab loss detected \(entryPoint.logInfo).",
-                   level: .fatal,
-                   category: .tabs,
-                   extra: [
-                    "expected": String(expected),
-                    "actual": String(actual),
-                    "windows": String(windowManager.windows.count)
-                   ]
+    private func sendTelemetryTabLossDetectedEvent(expected: Int,
+                                                   actual: Int,
+                                                   entryPoint: EntryPoint,
+                                                   significantLossDetected: Bool) {
+        let diagnosticDetails = TabLossTelemetry.TabLossDiagnostic(
+            actual: actual,
+            expected: expected,
+            missing: expected - actual,
+            windows: windowManager.windows.count
         )
+
+        if significantLossDetected {
+            var sentryExtras = diagnosticDetails.sentryExtras
+            sentryExtras["entryPoint"] = entryPoint.logInfo
+            logger.log("Tab loss detected.",
+                       level: .fatal,
+                       category: .tabs,
+                       extra: sentryExtras)
+        }
 
         // Only send the telemetry event for the foregrounding log so we don't mess with our existing metrics
         // around tab loss
         if case .backgroundForeground = entryPoint {
-            telemetryWrapper.recordEvent(
-                category: .information,
-                method: .error,
-                object: .app,
-                value: .tabLossDetected
-            )
+            if significantLossDetected {
+                tabLossTelemetry.recordTabLossDetected(withDetails: diagnosticDetails)
+            } else {
+                tabLossTelemetry.recordTabCountDiscrepancy(withDetails: diagnosticDetails)
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Shared
 import XCTest
 
 protocol BrowserSelectorsSet {
@@ -16,8 +17,11 @@ protocol BrowserSelectorsSet {
     var CANCEL_BUTTON_URL_BAR: Selector { get }
     var PRIVATE_BROWSING: Selector { get }
     var CANCEL_BUTTON: Selector { get }
-    var LINK_RFC_2606: Selector { get }
+    var LINK_RESERVED_TLD_NAMES: Selector { get }
     var BOOK_OF_MOZILLA_TEXT: Selector { get }
+    var BOOK_OF_MOZILLA_VERSE_TEXT: Selector { get }
+    var COOKIE_STATUS_LOGGED_IN: Selector { get }
+    var COOKIE_STATUS_LOGGED_OUT: Selector { get }
     var ADDRESSTOOLBAR_LOCKICON: Selector { get }
     var ADDRESSTOOLBAR_LOCKICON_OFF: Selector { get }
     var TOPTABS_COLLECTIONVIEW: Selector { get }
@@ -25,10 +29,40 @@ protocol BrowserSelectorsSet {
     var BOOK_OF_MOZILLA_TEXT_IN_TABLE: Selector { get }
     var SAVE_BUTTON: Selector { get }
     var CLIPBOARD_TOAST: Selector { get }
+    var BOOKMARK_SAVED_TOAST: Selector { get }
     var PRIVATE_MODE_HOMEPAGE_TITLE: Selector { get }
+    var PRIVATE_MODE_HOMEPAGE_BODY: Selector { get }
+    var PRIVATE_MODE_HOMEPAGE_LINK: Selector { get }
+    /// Copy the private homepage card is expected to show, pinned in English because the test plans
+    /// fix the language to en-US. Sourcing it from the app's own strings would compare it to itself.
+    var PRIVATE_MODE_HOMEPAGE_TITLE_TEXT_EN: String { get }
+    var PRIVATE_MODE_HOMEPAGE_BODY_TEXT_EN: String { get }
+    var SEARCH_SETTINGS_BUTTON: Selector { get }
+    var SPONSORED_LABEL: Selector { get }
+    var FIREFOX_SUGGEST_HEADER: Selector { get }
+    var KEYBOARD_GO_BUTTON: Selector { get }
+    var PASTE_BUTTON: Selector { get }
+    var OPEN_DESIGNATED_URL_BUTTON: Selector { get }
+    var ADDRESS_BAR_CONTEXT_MENU: Selector { get }
+    var CONTEXT_MENU_PASTE_AND_GO: Selector { get }
+    var CONTEXT_MENU_PASTE: Selector { get }
+    var CONTEXT_MENU_COPY_ADDRESS: Selector { get }
+    var TEXT_SELECTION_MENU_COPY: Selector { get }
+    var TEXT_SELECTION_MENU_SHARE: Selector { get }
+    var TEXT_SELECTION_MENU_MORE: Selector { get }
+    var ADDRESS_BAR_LEADING_SKELETON: Selector { get }
+    var ADDRESS_BAR_TRAILING_SKELETON: Selector { get }
+    var WEB_VIEW: Selector { get }
+    var WEB_VIEW_IMAGE: Selector { get }
+    var PROGRESS_INDICATOR: Selector { get }
     func linkElement(named name: String) -> Selector
     func linkPreview(named preview: String) -> Selector
     func webPageElement(with text: String) -> Selector
+    func suggestionRow(titled title: String) -> Selector
+    func suggestResultTitle(beginningWith prefix: String) -> Selector
+    func suggestResultRow(titleBeginningWith prefix: String) -> Selector
+    func webViewText(_ text: String) -> Selector
+    func webViewElement(_ type: XCUIElement.ElementType, labeled label: String) -> Selector
     var all: [Selector] { get }
 }
 
@@ -43,14 +77,34 @@ struct BrowserSelectors: BrowserSelectorsSet {
         static let cancelButtonUrlBar = AccessibilityIdentifiers.Browser.UrlBar.cancelButton
         static let privateBrowsingLabel = "Private Browsing"
         static let cancelButton = "Cancel"
-        static let rfc = "RFC 2606"
+        static let reservedTLDNames = "Reserved Top Level DNS Names"
         static let AddressToolbar_LockIcon = AccessibilityIdentifiers.Browser.AddressToolbar.lockIcon
         static let AddressToolbar_LockIcon_Off = AccessibilityIdentifiers.Browser.AddressToolbar.lockIconOff
         static let topTabsCollectionView = AccessibilityIdentifiers.Browser.TopTabs.collectionView
         static let microsurveyCloseButton = AccessibilityIdentifiers.Microsurvey.Prompt.closeButton
         static let saveButton = "Save"
         static let clipboardToast = "Fennec pasted from CoreSimulatorBridge"
-        static let privateModeHomepageTitle = "PrivateMode.Homepage.Title"
+        static let bookmarkSavedToast = "Saved in"
+        static let privateModeHomepageTitle = AccessibilityIdentifiers.PrivateMode.Homepage.title
+        static let privateModeHomepageBody = AccessibilityIdentifiers.PrivateMode.Homepage.body
+        static let privateModeHomepageLink = AccessibilityIdentifiers.PrivateMode.Homepage.link
+        static let privateModeHomepageTitleTextEN = "Leave no traces on this device"
+        // The app name stays interpolated, as it is the build channel rather than the copy that sets it
+        static let privateModeHomepageBodyTextEN = "\(AppName.shortName.rawValue) deletes your cookies, "
+            + "history, and site data when you close all your private tabs."
+        static let bookOfMozilla = "The Book of Mozilla"
+        static let bookOfMozillaVerseText = "And the beast shall come forth"
+        static let cookieStatusLoggedIn = "LOGGED_IN"
+        static let cookieStatusLoggedOut = "LOGGED_OUT"
+        static let searchSettingsButton = "Search Settings"
+        static let sponsoredLabel = "Sponsored"
+        static let firefoxSuggestHeader = "Firefox Suggest"
+        static let keyboardGoButton = "Go"
+        // In-page button of the test-window-open-on-tap fixture
+        static let openDesignatedURLButton = "Open designated URL"
+        static let contextMenuPasteAndGo = AccessibilityIdentifiers.Photon.pasteAndGoAction
+        static let contextMenuPaste = AccessibilityIdentifiers.Photon.pasteAction
+        static let contextMenuCopyAddress = AccessibilityIdentifiers.Photon.copyAddressAction
     }
 
     let ADDRESS_BAR = Selector.textFieldId(
@@ -90,7 +144,7 @@ struct BrowserSelectors: BrowserSelectorsSet {
     )
 
     let STATIC_TEXT_EXAMPLE_DOMAIN = Selector.staticTextByExactLabel(
-        "Example Domain",
+        TestLabels.exampleDomain,
         description: "Static text 'Example Domain'",
         groups: ["browser"]
     )
@@ -119,16 +173,36 @@ struct BrowserSelectors: BrowserSelectorsSet {
         groups: ["browser"]
     )
 
-    let LINK_RFC_2606 = Selector.linkById(
-        IDs.rfc,
-        description: "Link to RFC 2606 in example page",
+    let LINK_RESERVED_TLD_NAMES = Selector.linkById(
+        IDs.reservedTLDNames,
+        description: "Link to RFC 2606 (Reserved Top Level DNS Names) on the example domains test page",
         groups: ["browser", "webview"]
     )
 
     let BOOK_OF_MOZILLA_TEXT = Selector.staticTextByExactLabel(
-        "The Book of Mozilla",
+        IDs.bookOfMozilla,
         description: "StaticText 'The Book of Mozilla' within table",
         groups: ["browser", "visualCheck"]
+    )
+
+    // The "The Book of Mozilla" heading sits below the fold, and the accessibility tree only exposes
+    // the visible part of a web page, so the opening verse is what identifies this page on screen.
+    let BOOK_OF_MOZILLA_VERSE_TEXT = Selector.staticTextLabelContains(
+        IDs.bookOfMozillaVerseText,
+        description: "Opening verse of the Mozilla book test page",
+        groups: ["browser", "webview"]
+    )
+
+    let COOKIE_STATUS_LOGGED_IN = Selector.staticTextLabelContains(
+        IDs.cookieStatusLoggedIn,
+        description: "Logged in status on the cookie test page",
+        groups: ["browser", "webview"]
+    )
+
+    let COOKIE_STATUS_LOGGED_OUT = Selector.staticTextLabelContains(
+        IDs.cookieStatusLoggedOut,
+        description: "Logged out status on the cookie test page",
+        groups: ["browser", "webview"]
     )
 
     let ADDRESSTOOLBAR_LOCKICON = Selector.buttonId(
@@ -173,10 +247,153 @@ struct BrowserSelectors: BrowserSelectorsSet {
         groups: ["browser", "system"]
     )
 
+    let BOOKMARK_SAVED_TOAST = Selector.staticTextLabelContains(
+        IDs.bookmarkSavedToast,
+        description: "Toast notification shown after a page is saved as a bookmark",
+        groups: ["browser", "bookmarks"]
+    )
+
+    let PRIVATE_MODE_HOMEPAGE_LINK = Selector.anyElementById(
+        IDs.privateModeHomepageLink,
+        description: "\"Who might be able to see my activity?\" link on the private homepage",
+        groups: ["browser", "private_browsing"]
+    )
+
     let PRIVATE_MODE_HOMEPAGE_TITLE = Selector.staticTextId(
         IDs.privateModeHomepageTitle,
         description: "Private mode homepage title message",
         groups: ["browser", "private-mode"]
+    )
+
+    let PRIVATE_MODE_HOMEPAGE_BODY = Selector.staticTextId(
+        IDs.privateModeHomepageBody,
+        description: "Private mode homepage body message",
+        groups: ["browser", "private-mode"]
+    )
+
+    let PRIVATE_MODE_HOMEPAGE_TITLE_TEXT_EN = IDs.privateModeHomepageTitleTextEN
+
+    let PRIVATE_MODE_HOMEPAGE_BODY_TEXT_EN = IDs.privateModeHomepageBodyTextEN
+
+    let SEARCH_SETTINGS_BUTTON = Selector.buttonByLabel(
+        IDs.searchSettingsButton,
+        description: "'Search Settings' button in the search suggestions scroll view",
+        groups: ["browser", "search"]
+    )
+
+    let SPONSORED_LABEL = Selector.staticTextId(
+        IDs.sponsoredLabel,
+        description: "'Sponsored' label on a sponsored search suggestion",
+        groups: ["browser", "search"]
+    )
+
+    let FIREFOX_SUGGEST_HEADER = Selector.tableOtherById(
+        IDs.firefoxSuggestHeader,
+        description: "'Firefox Suggest' section header in the address bar suggestions",
+        groups: ["browser", "search"]
+    )
+
+    let KEYBOARD_GO_BUTTON = Selector.buttonByLabel(
+        IDs.keyboardGoButton,
+        description: "'Go' return key on the keyboard while editing the address bar",
+        groups: ["browser", "keyboard"]
+    )
+
+    let OPEN_DESIGNATED_URL_BUTTON = Selector.buttonByLabel(
+        IDs.openDesignatedURLButton,
+        description: "In-page button that opens the designated URL in a new tab",
+        groups: ["browser", "webview"]
+    )
+
+    let PASTE_BUTTON = Selector.otherElementsButtonByLabel(
+        "Paste",
+        description: "Paste button in the address bar edit callout",
+        groups: ["browser"]
+    )
+
+    // MARK: - Address bar long press menu
+
+    // The UIMenu has no identifier of its own, so it counts as open once any of its options is shown.
+    let ADDRESS_BAR_CONTEXT_MENU = Selector(
+        strategy: .predicate(NSPredicate(
+            format: "elementType == %d AND identifier IN %@",
+            XCUIElement.ElementType.button.rawValue,
+            [IDs.contextMenuPasteAndGo, IDs.contextMenuPaste, IDs.contextMenuCopyAddress]
+        )),
+        value: IDs.contextMenuPaste,
+        description: "Context menu presented by long pressing the address bar",
+        groups: ["browser", "addressBarContextMenu"]
+    )
+
+    let CONTEXT_MENU_PASTE_AND_GO = Selector.cellButtonById(
+        IDs.contextMenuPasteAndGo,
+        description: "'Paste & Go' option in the address bar long press menu",
+        groups: ["browser", "addressBarContextMenu"]
+    )
+
+    let CONTEXT_MENU_PASTE = Selector.cellButtonById(
+        IDs.contextMenuPaste,
+        description: "'Paste' option in the address bar long press menu",
+        groups: ["browser", "addressBarContextMenu"]
+    )
+
+    let CONTEXT_MENU_COPY_ADDRESS = Selector.cellButtonById(
+        IDs.contextMenuCopyAddress,
+        description: "'Copy Address' option in the address bar long press menu",
+        groups: ["browser", "addressBarContextMenu"]
+    )
+
+    let TEXT_SELECTION_MENU_COPY = Selector.menuItemOrButtonByLabel(
+        "Copy",
+        description: "'Copy' option in the web page text selection menu",
+        groups: ["browser", "textSelectionMenu"]
+    )
+
+    let TEXT_SELECTION_MENU_SHARE = Selector.menuItemOrButtonByLabel(
+        "Share…",
+        description: "'Share…' option in the web page text selection menu",
+        groups: ["browser", "textSelectionMenu"]
+    )
+
+    // The toolbar's Forward button shares the "Forward" label, so it is excluded by identifier.
+    let TEXT_SELECTION_MENU_MORE = Selector.buttonByLabel(
+        "Forward",
+        excludingButtonId: AccessibilityIdentifiers.Toolbar.forwardButton,
+        description: "Arrow showing the next page of the web page text selection menu",
+        groups: ["browser", "textSelectionMenu"]
+    )
+
+    let ADDRESS_BAR_LEADING_SKELETON = Selector.anyElementById(
+        AccessibilityIdentifiers.Browser.AddressToolbar.leadingSkeleton,
+        description: "Previous tab's address bar peeking beside the bottom address bar",
+        groups: ["browser", "swipingTabs"]
+    )
+
+    let ADDRESS_BAR_TRAILING_SKELETON = Selector.anyElementById(
+        AccessibilityIdentifiers.Browser.AddressToolbar.trailingSkeleton,
+        description: "Next tab's address bar peeking beside the bottom address bar",
+        groups: ["browser", "swipingTabs"]
+    )
+
+    let WEB_VIEW = Selector.webView(
+        description: "Web view showing the current page",
+        groups: ["browser"]
+    )
+
+    var WEB_VIEW_IMAGE: Selector {
+        Selector.element(
+            .image,
+            in: WEB_VIEW,
+            value: "image",
+            description: "Image in the web view",
+            groups: ["browser", "webview"]
+        )
+    }
+
+    let PROGRESS_INDICATOR = Selector.elementType(
+        .progressIndicator,
+        description: "Page load progress indicator",
+        groups: ["browser"]
     )
 
     func linkElement(named name: String) -> Selector {
@@ -203,11 +420,68 @@ struct BrowserSelectors: BrowserSelectorsSet {
         )
     }
 
+    /// Unlike `webPageElement(with:)`, only matches inside the web view, as iPad tab titles can repeat page text.
+    func webViewText(_ text: String) -> Selector {
+        Selector.staticTextByExactLabel(
+            text,
+            in: WEB_VIEW,
+            description: "Text '\(text)' in the web view",
+            groups: ["browser", "webview"]
+        )
+    }
+
+    /// Matches an element of `type` inside the web view by its label, identifier or placeholder,
+    /// as web form fields often have no label and are only named by their placeholder.
+    func webViewElement(_ type: XCUIElement.ElementType, labeled label: String) -> Selector {
+        Selector.element(
+            type,
+            in: WEB_VIEW,
+            matching: NSPredicate(format: "label == %@ OR identifier == %@ OR placeholderValue == %@", label, label, label),
+            value: label,
+            description: "\(type) '\(label)' in the web view",
+            groups: ["browser", "webview"]
+        )
+    }
+
+    func suggestResultTitle(beginningWith prefix: String) -> Selector {
+        Selector.staticTextLabelBeginsWith(
+            prefix,
+            description: "Firefox Suggest result title starting with '\(prefix)'",
+            groups: ["browser", "search"]
+        )
+    }
+
+    func suggestResultRow(titleBeginningWith prefix: String) -> Selector {
+        Selector.cellContainingStaticText(
+            beginningWith: prefix,
+            in: Selector.elementType(.table, description: "Any table"),
+            description: "Firefox Suggest row whose title starts with '\(prefix)'",
+            groups: ["browser", "search"]
+        )
+    }
+
+    func suggestionRow(titled title: String) -> Selector {
+        Selector.staticTextInTablesByLabel(
+            title,
+            description: "Address bar suggestion row titled '\(title)'",
+            groups: ["browser", "search"]
+        )
+    }
+
     var all: [Selector] { [ADDRESS_BAR, SEARCH_ENGINE_LOGO, DOWNLOADS_TOAST_BUTTON, BACK_BUTTON,
                            MENU_BUTTON, STATIC_TEXT_MOZILLA, STATIC_TEXT_EXAMPLE_DOMAIN,
                            CLEAR_TEXT_BUTTON, CANCEL_BUTTON_URL_BAR, PRIVATE_BROWSING, CANCEL_BUTTON,
-                           LINK_RFC_2606, BOOK_OF_MOZILLA_TEXT, ADDRESSTOOLBAR_LOCKICON, ADDRESSTOOLBAR_LOCKICON_OFF,
+                           LINK_RESERVED_TLD_NAMES, BOOK_OF_MOZILLA_TEXT, BOOK_OF_MOZILLA_VERSE_TEXT,
+                           ADDRESSTOOLBAR_LOCKICON, ADDRESSTOOLBAR_LOCKICON_OFF,
                            TOPTABS_COLLECTIONVIEW, MICROSURVEY_CLOSE_BUTTON, BOOK_OF_MOZILLA_TEXT_IN_TABLE,
-                           SAVE_BUTTON, CLIPBOARD_TOAST, PRIVATE_MODE_HOMEPAGE_TITLE]
+                           SAVE_BUTTON, CLIPBOARD_TOAST, PRIVATE_MODE_HOMEPAGE_TITLE,
+                           PRIVATE_MODE_HOMEPAGE_BODY, PRIVATE_MODE_HOMEPAGE_LINK,
+                           PASTE_BUTTON, SEARCH_SETTINGS_BUTTON, SPONSORED_LABEL, FIREFOX_SUGGEST_HEADER,
+                           KEYBOARD_GO_BUTTON, OPEN_DESIGNATED_URL_BUTTON, ADDRESS_BAR_CONTEXT_MENU,
+                           CONTEXT_MENU_PASTE_AND_GO, CONTEXT_MENU_PASTE,
+                           CONTEXT_MENU_COPY_ADDRESS, TEXT_SELECTION_MENU_COPY, TEXT_SELECTION_MENU_SHARE,
+                           TEXT_SELECTION_MENU_MORE, ADDRESS_BAR_LEADING_SKELETON,
+                           ADDRESS_BAR_TRAILING_SKELETON, WEB_VIEW, WEB_VIEW_IMAGE, PROGRESS_INDICATOR,
+                           COOKIE_STATUS_LOGGED_IN, COOKIE_STATUS_LOGGED_OUT]
     }
 }

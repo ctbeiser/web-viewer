@@ -1,3 +1,6 @@
+/* iOS Home screen shortcut menu: Option to launch the app to the app icon customization screen */
+"App Icon" = "Ikona aplikacije";
+
 /* (No Comment) */
 "New Private Tab" = "Nov zasebni zavihek";
 
@@ -5,7 +8,7 @@
 "New Tab" = "Nov zavihek";
 
 /* Privacy - Camera Usage Description */
-"NSCameraUsageDescription" = "Firefox uporablja vašo kamero za skeniranje QR-kod, fotografiranje in snemanje.";
+"NSCameraUsageDescription" = "Firefox lahko z vašo kamero skenira kode QR, fotografira in snema.";
 
 /* Privacy - Face ID Usage Description */
 "NSFaceIDUsageDescription" = "Firefox za dostop do shranjenih gesel in plačilnih sredstev zahteva Face ID.";
@@ -20,7 +23,7 @@
 "NSPhotoLibraryAddUsageDescription" = "To vam omogoča shranjevati fotografije.";
 
 /* Privacy - Speech Recognition Usage Description */
-"NSSpeechRecognitionUsageDescription" = "Pri glasovnem iskanju Firefox uporablja prepoznavo govora za pretvarjanje vašega glasu v besedilo.";
+"NSSpeechRecognitionUsageDescription" = "To Firefoxu omogoča pretvorbo posnetega govora v besedilo.";
 
 /* (No Comment) */
 "Scan QR Code" = "Skeniraj QR-kodo";

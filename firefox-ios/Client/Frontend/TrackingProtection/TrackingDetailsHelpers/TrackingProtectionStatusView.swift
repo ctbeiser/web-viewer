@@ -7,7 +7,7 @@ import UIKit
 import Common
 
 class TrackingProtectionStatusView: UIView {
-    private struct UX {
+    private enum UX {
         static let imageMargins: CGFloat = 10
         static let labelsVerticalMargins: CGFloat = 11
         static let connectionStatusLabelConstraintConstant = 16.0
@@ -93,7 +93,7 @@ class TrackingProtectionStatusView: UIView {
 
     // MARK: ThemeApplicable
     public func applyTheme(theme: Theme) {
-        backgroundColor = theme.colors.layer2
+        backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer2
         connectionStatusLabel.textColor = theme.colors.textPrimary
         dividerView.backgroundColor = theme.colors.borderPrimary
         connectionImage.tintColor = theme.colors.iconSecondary

@@ -2,488 +2,369 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import Foundation
 import Common
 import ComponentLibrary
-import Redux
 import Shared
 
-final class NativeErrorPageViewController: UIViewController,
-                                           Themeable,
-                                           ContentContainable,
-                                           StoreSubscriber,
-                                           NativeErrorRegularContentViewDelegate,
-                                           NativeErrorBadCertContentViewDelegate {
-    typealias SubscriberStateType = NativeErrorPageState
-    private let windowUUID: WindowUUID
+final class NativeErrorPageViewController: UIViewController, ContentContainable, Themeable {
+    private enum UX {
+        static let illustrationContentOverlap: CGFloat = 5
+        static let contentHorizontalPadding: CGFloat = 40
+        static let contentBottomPadding: CGFloat = 15
+        static let contentMaxWidth: CGFloat = 500
+        static let contentStackSpacing: CGFloat = 32
+        static let textStackSpacing: CGFloat = 6
+        static let descriptionStackSpacing: CGFloat = 20
+        static let actionsStackSpacing: CGFloat = 20
+        static let backgroundGradientLocations: [NSNumber] = [0, 0.55, 1]
+        static let backgroundGradientCenter = CGPoint(x: 0.2, y: 0)
+        static let backgroundGradientEdge = CGPoint(x: 1.4, y: 0.7)
+        static let backgroundGradientVioletOpacity: CGFloat = 0.6
+        static let backgroundGradientMiddleOpacity: CGFloat = 0.15
+        static let backgroundGradientOrangeOpacity: CGFloat = 0.2
+    }
 
-    // MARK: Themeable Variables
     var themeManager: ThemeManager
     var themeListenerCancellable: Any?
     var notificationCenter: NotificationProtocol
-    var currentWindowUUID: UUID? {
-        windowUUID
-    }
+    var currentWindowUUID: UUID? { windowUUID }
 
-    private var overlayManager: OverlayModeManager
+    let contentType: ContentType = .nativeErrorPage
+    let errorPage: NativeErrorPageURL
+
+    private let windowUUID: WindowUUID
     private let tabManager: TabManager
-    private let logger: Logger
-    var contentType: ContentType = .nativeErrorPage
-    private var nativeErrorPageState: NativeErrorPageState
+    private var model: NativeErrorPageModel
 
-    // MARK: UI Elements
-    private struct UX {
-        static let logoSizeWidth: CGFloat = 221
-        static let logoSizeWidthiPad: CGFloat = 240
-        static let mainStackSpacing: CGFloat = 24
-        static let textStackSpacing: CGFloat = 16
-        static let portraitPadding = NSDirectionalEdgeInsets(
-            top: 120,
-            leading: 32,
-            bottom: -16,
-            trailing: -32
-        )
-        static let landscapePadding = NSDirectionalEdgeInsets(
-            top: 60,
-            leading: 64,
-            bottom: -16,
-            trailing: -64
-        )
-        static let badCertContentWidth: CGFloat = 311
-        static let badCertContentGap: CGFloat = 16
-        static let badCertImageSize: CGFloat = 160
-        static let badCertGapBetweenImageAndContent: CGFloat = 40
+    // MARK: - Views
+
+    private let backgroundView: GradientView = .build { view in
+        (view.layer as? CAGradientLayer)?.type = .radial
     }
 
-    private lazy var scrollView: UIScrollView = .build()
+    private let scrollView: UIScrollView = .build()
 
-    private lazy var scrollContainer: UIStackView = .build { stackView in
-        stackView.spacing = UX.mainStackSpacing
-    }
-
-    private lazy var contentStack: UIStackView = .build { stackView in
-        stackView.axis = .vertical
-        stackView.alignment = .fill
-        stackView.distribution = .equalSpacing
-        stackView.spacing = UX.textStackSpacing
-    }
-
-    private lazy var foxImage: UIImageView = .build { imageView in
-        imageView.image = UIImage(
-            named: ImageIdentifiers.NativeErrorPage.noInternetConnection
-        )
+    private let illustrationView: UIImageView = .build { imageView in
         imageView.contentMode = .scaleAspectFit
-        imageView.isAccessibilityElement = false
         imageView.accessibilityIdentifier = AccessibilityIdentifiers.NativeErrorPage.foxImage
     }
 
-    private lazy var titleLabel: UILabel = .build { label in
-        label.adjustsFontForContentSizeCategory = true
-        label.font = FXFontStyles.Bold.title2.scaledFont()
-        label.numberOfLines = 0
-        label.textAlignment = .left
-        label.text = .NativeErrorPage.NoInternetConnection.TitleLabel
-        label.accessibilityIdentifier = AccessibilityIdentifiers.NativeErrorPage.titleLabel
-        label.accessibilityTraits = .header
+    private let contentStackView: UIStackView = .build { stackView in
+        stackView.axis = .vertical
+        stackView.spacing = UX.contentStackSpacing
     }
 
-    private lazy var errorDescriptionLabel: UILabel = .build { label in
+    private let textStackView: UIStackView = .build { stackView in
+        stackView.axis = .vertical
+        stackView.spacing = UX.textStackSpacing
+    }
+
+    private let titleLabel: UILabel = .build { label in
+        label.font = FXFontStyles.Bold.title1.scaledFont()
         label.adjustsFontForContentSizeCategory = true
-        label.font = FXFontStyles.Regular.subheadline.scaledFont()
         label.numberOfLines = 0
-        label.textAlignment = .left
-        label.text = .NativeErrorPage.NoInternetConnection.Description
+        label.accessibilityTraits = .header
+        label.accessibilityIdentifier = AccessibilityIdentifiers.NativeErrorPage.titleLabel
+    }
+
+    private let descriptionStackView: UIStackView = .build { stackView in
+        stackView.axis = .vertical
+        stackView.spacing = UX.descriptionStackSpacing
+    }
+
+    private let descriptionLabel: UILabel = .build { label in
+        label.font = FXFontStyles.Regular.title3.scaledFont()
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
         label.accessibilityIdentifier = AccessibilityIdentifiers.NativeErrorPage.errorDescriptionLabel
     }
 
-    // MARK: Content Views
-
-    private var currentActionView: UIView?
-
-    private lazy var regularContentView: NativeErrorRegularContentView = .build { view in
-        view.delegate = self
-        view.configure()
+    private let errorCodeLabel: UILabel = .build { label in
+        label.font = FXFontStyles.Regular.caption1.scaledFont()
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.accessibilityIdentifier = AccessibilityIdentifiers.NativeErrorPage.errorCodeLabel
     }
 
-    private lazy var badCertContentView: NativeErrorBadCertContentView = .build { view in
-        view.delegate = self
+    private let actionsStackView: UIStackView = .build { stackView in
+        stackView.axis = .vertical
+        stackView.spacing = UX.actionsStackSpacing
     }
 
-    // MARK: Constraints
+    private let primaryButton: PrimaryRoundedButton = .build()
 
-    private var commonConstraintsList = [NSLayoutConstraint]()
-    private var portraitConstraintsList = [NSLayoutConstraint]()
-    private var landscapeConstraintsList = [NSLayoutConstraint]()
-    private var contentStackWidthConstraint: NSLayoutConstraint?
-    private var foxImageWidthConstraint: NSLayoutConstraint?
-    private var foxImageHeightConstraint: NSLayoutConstraint?
-
-    private var isLandscape: Bool {
-        return UIDevice.current.isIphoneLandscape
+    private let advancedView: NativeErrorPageAdvancedView = .build { view in
+        view.accessibilityIdentifier = AccessibilityIdentifiers.NativeErrorPage.advancedSection
     }
 
-    private var isLargeContentSizeCategory: Bool {
-        switch traitCollection.preferredContentSizeCategory {
-        case .accessibilityExtraLarge, .accessibilityExtraExtraLarge, .accessibilityExtraExtraExtraLarge:
-            return true
-        default:
-            return false
-        }
-    }
+    // MARK: - Constraints
 
-    /// Determines whether the layout should use a horizontal axis based on
-    /// the current device type, orientation, and Dynamic Type settings.
-    /// - If the **content size category** is large, the layout always uses a **vertical** axis
-    /// - Otherwise, if the device is an **iPad**, the layout uses a **horizontal** axis,
-    ///   as there is sufficient screen space for side-by-side elements.
-    /// - On **iPhone**, the layout is horizontal only when in **landscape** orientation.
-    ///
-    /// - Returns: `true` if a horizontal layout should be used; `false` if vertical.
-    private var shouldUseHorizontalLayout: Bool {
-        guard !isLargeContentSizeCategory else { return false }
+    private lazy var iPadVerticalPosition: NSLayoutConstraint = {
+        let constraint = contentStackView.centerYAnchor.constraint(equalTo: scrollView.contentLayoutGuide.centerYAnchor)
+        constraint.priority = .defaultLow - 1
+        return constraint
+    }()
 
-        if shouldUseiPadSetup() {
-            return true
-        } else {
-            return isLandscape
-        }
-    }
+    private lazy var iPhoneVerticalPosition = contentStackView.bottomAnchor.constraint(
+        equalTo: scrollView.contentLayoutGuide.bottomAnchor,
+        constant: -UX.contentBottomPadding
+    )
+
+    // MARK: - Init
 
     init(
+        errorPage: NativeErrorPageURL,
         windowUUID: WindowUUID,
         tabManager: TabManager,
         themeManager: ThemeManager = AppContainer.shared.resolve(),
-        overlayManager: OverlayModeManager,
-        notificationCenter: NotificationProtocol = NotificationCenter.default,
-        logger: Logger = DefaultLogger.shared
+        notificationCenter: NotificationProtocol = NotificationCenter.default
     ) {
+        self.errorPage = errorPage
+        self.model = NativeErrorPageModel(errorPage: errorPage)
         self.windowUUID = windowUUID
         self.tabManager = tabManager
         self.themeManager = themeManager
-        self.overlayManager = overlayManager
         self.notificationCenter = notificationCenter
-        self.logger = logger
-        nativeErrorPageState = NativeErrorPageState(windowUUID: windowUUID)
-
-        super.init(
-            nibName: nil,
-            bundle: nil
-        )
-
-        subscribeToRedux()
-        setupLayout()
-        adjustConstraints()
-        showViewForCurrentOrientation()
+        super.init(nibName: nil, bundle: nil)
     }
 
-    // MARK: Redux
-
-    func newState(state: NativeErrorPageState) {
-        nativeErrorPageState = state
-        guard !state.title.isEmpty else { return }
-
-        let isBadCert = state.advancedSection != nil && state.showGoBackButton
-        if isBadCert {
-            showBadCertUI()
-        } else {
-            showRegularUI()
-        }
-    }
-
-    private func showRegularUI() {
-        setActionView(regularContentView)
-        scrollContainer.spacing = UX.mainStackSpacing
-        contentStack.spacing = UX.textStackSpacing
-        contentStackWidthConstraint?.isActive = false
-        foxImageWidthConstraint?.constant = UX.logoSizeWidth
-        foxImageHeightConstraint?.isActive = false
-
-        titleLabel.text = nativeErrorPageState.title
-        foxImage.image = UIImage(named: nativeErrorPageState.foxImage)
-        if let validURL = nativeErrorPageState.url {
-            errorDescriptionLabel.attributedText = getDescriptionWithHostName(
-                errorURL: validURL,
-                description: nativeErrorPageState.description
-            )
-        } else {
-            errorDescriptionLabel.text = nativeErrorPageState.description
-        }
-        applyTheme()
-    }
-
-    private func showBadCertUI() {
-        setActionView(badCertContentView)
-        scrollContainer.spacing = UX.badCertGapBetweenImageAndContent
-        contentStack.spacing = UX.badCertContentGap
-        contentStack.setCustomSpacing(UX.badCertContentGap, after: errorDescriptionLabel)
-        contentStackWidthConstraint?.constant = UX.badCertContentWidth
-        contentStackWidthConstraint?.isActive = true
-        foxImageWidthConstraint?.constant = UX.badCertImageSize
-        foxImageHeightConstraint?.isActive = true
-
-        foxImage.image = !nativeErrorPageState.foxImage.isEmpty
-            ? UIImage(named: nativeErrorPageState.foxImage)
-            : UIImage(named: ImageIdentifiers.NativeErrorPage.securityError)
-
-        titleLabel.text = nativeErrorPageState.title
-        titleLabel.font = FXFontStyles.Bold.title2.scaledFont()
-        errorDescriptionLabel.text = nativeErrorPageState.description
-        errorDescriptionLabel.font = FXFontStyles.Regular.body.scaledFont()
-
-        applyTheme()
-
-        if let advancedSection = nativeErrorPageState.advancedSection {
-            badCertContentView.configure(
-                advancedSection: advancedSection,
-                url: nativeErrorPageState.url,
-                goBackTitle: String.NativeErrorPage.GoBackButton
-            )
-        }
-    }
-
-    private func setActionView(_ view: UIView) {
-        currentActionView?.removeFromSuperview()
-        currentActionView = view
-        contentStack.addArrangedSubview(view)
-    }
-
-    func subscribeToRedux() {
-        let action = ComponentAction(windowUUID: windowUUID,
-                                     actionType: ComponentActionType.addComponent,
-                                     component: .nativeErrorPage)
-        store.dispatch(action)
-        let uuid = windowUUID
-        store.subscribe(self, transform: {
-            return $0.select({ appState in
-                return NativeErrorPageState(appState: appState, uuid: uuid)
-            })
-        })
-    }
-
-    func unsubscribeFromRedux() {
-        let action = ComponentAction(windowUUID: self.windowUUID,
-                                     actionType: ComponentActionType.removeComponent,
-                                     component: .nativeErrorPage)
-        store.dispatch(action)
-    }
-
-    required init?(coder aDecoder: NSCoder) {
+    required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    deinit {
-        // TODO: FXIOS-13097 This is a work around until we can leverage isolated deinits
-        guard Thread.isMainThread else {
-            assertionFailure("AddressBarPanGestureHandler was not deallocated on the main thread. Observer was not removed")
-            return
-        }
-
-        MainActor.assumeIsolated {
-            unsubscribeFromRedux()
-        }
-    }
+    // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
-
+        let traits: [UITrait] = [UITraitHorizontalSizeClass.self]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
+        setupLayout()
+        setupButtons()
         listenForThemeChanges(withNotificationCenter: notificationCenter)
-        applyTheme()
-
-        // TODO: Refactor to dispatch errorPageLoaded from middleware (or equivalent) per Redux best practices
-        store.dispatch(NativeErrorPageAction(windowUUID: windowUUID,
-                                             actionType: NativeErrorPageActionType.errorPageLoaded))
+        updateContent()
     }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        view.accessibilityViewIsModal = true
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
+        guard shouldUseiPadSetup() != shouldUseiPadSetup(traitCollection: previousTraitCollection) else { return }
+
+        updateVerticalPosition()
     }
 
-    override func viewWillTransition(
-        to size: CGSize,
-        with coordinator: UIViewControllerTransitionCoordinator
-    ) {
-        super.viewWillTransition(
-            to: size,
-            with: coordinator
-        )
-        adjustConstraints()
-        showViewForCurrentOrientation()
-    }
+    // MARK: - Layout
 
     private func setupLayout() {
-        contentStack.addArrangedSubview(titleLabel)
-        contentStack.addArrangedSubview(errorDescriptionLabel)
-        contentStack.setCustomSpacing(UX.mainStackSpacing, after: errorDescriptionLabel)
-        scrollContainer.addArrangedSubview(foxImage)
-        scrollContainer.addArrangedSubview(contentStack)
-        scrollView.addSubview(scrollContainer)
+        setupStackViews()
+
+        scrollView.addSubview(illustrationView)
+        scrollView.addSubview(contentStackView)
+        view.addSubview(backgroundView)
         view.addSubview(scrollView)
 
-        contentStackWidthConstraint = contentStack.widthAnchor.constraint(
-            equalToConstant: UX.badCertContentWidth
-        )
-        contentStackWidthConstraint?.isActive = false
-
-        foxImageWidthConstraint = foxImage.widthAnchor.constraint(
-            equalToConstant: UX.logoSizeWidth
-        )
-        foxImageWidthConstraint?.isActive = true
-
-        foxImageHeightConstraint = foxImage.heightAnchor.constraint(
-            equalToConstant: UX.badCertImageSize
-        )
-        foxImageHeightConstraint?.isActive = false
+        setupConstraints()
     }
 
-    func adjustConstraints() {
-        NSLayoutConstraint.deactivate(portraitConstraintsList + landscapeConstraintsList + commonConstraintsList)
-        commonConstraintsList = [
-            scrollView.topAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.topAnchor
-            ),
-            scrollView.leadingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.leadingAnchor
-            ),
-            scrollView.trailingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.trailingAnchor
-            ),
-            scrollView.bottomAnchor.constraint(
-                equalTo: view.bottomAnchor
-            ),
+    // MARK: - Content
 
-            scrollContainer.topAnchor.constraint(
-                equalTo: scrollView.topAnchor,
-                constant: isLandscape ? UX.landscapePadding.top : UX.portraitPadding.top
-            ),
-            scrollContainer.leadingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.leadingAnchor,
-                constant: isLandscape ? UX.landscapePadding.leading : UX.portraitPadding.leading
-            ),
-            scrollContainer.trailingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.trailingAnchor,
-                constant: isLandscape ? UX.landscapePadding.trailing : UX.portraitPadding.trailing
-            ),
-            scrollContainer.bottomAnchor.constraint(
-                equalTo: scrollView.bottomAnchor,
-                constant: isLandscape ? UX.landscapePadding.bottom : UX.portraitPadding.bottom
-            ),
-        ]
+    private func updateContent() {
+        updateLabels()
+        updateAdvancedView()
+        updatePrimaryButton()
+        applyTheme()
+    }
 
-        landscapeConstraintsList = [
-            foxImage.widthAnchor.constraint(equalToConstant: UX.logoSizeWidthiPad),
-        ]
+    func refreshContent() {
+        model = NativeErrorPageModel(errorPage: errorPage)
+        updateContent()
+    }
 
-        NSLayoutConstraint.activate(commonConstraintsList)
-        foxImageWidthConstraint?.isActive = !shouldUseHorizontalLayout
+    // MARK: - Actions
 
-        if shouldUseHorizontalLayout {
-            NSLayoutConstraint.activate(landscapeConstraintsList)
+    private func didTapPrimaryButton() {
+        switch model.primaryButton {
+        case .tryAgain: reload()
+        case .goBack: goBack()
         }
     }
 
-    private func showViewForCurrentOrientation() {
-        scrollContainer.axis = shouldUseHorizontalLayout ? .horizontal : .vertical
-    }
-
-    // MARK: ThemeApplicable
+    // MARK: - Theme
 
     func applyTheme() {
         let theme = themeManager.getCurrentTheme(for: windowUUID)
-        view.backgroundColor = theme.colors.layer1
+
+        applyBackground(theme: theme)
         titleLabel.textColor = theme.colors.textPrimary
-        errorDescriptionLabel.textColor = theme.colors.textPrimary
-        (currentActionView as? ThemeApplicable)?.applyTheme(theme: theme)
+        descriptionLabel.textColor = theme.colors.textSecondary
+        errorCodeLabel.textColor = theme.colors.textPrimary
+        primaryButton.applyTheme(theme: theme)
+        advancedView.applyTheme(theme: theme)
     }
 
-    private func dispatchBrowserAction(
-        actionType: GeneralBrowserActionType,
-        isNativeErrorPage: Bool = false
-    ) {
-        ensureMainThread {
-            store.dispatch(
-                GeneralBrowserAction(
-                    isNativeErrorPage: isNativeErrorPage,
-                    windowUUID: self.windowUUID,
-                    actionType: actionType
-                )
-            )
+    // MARK: - Helpers
+
+    private func setupStackViews() {
+        [descriptionLabel, errorCodeLabel].forEach(descriptionStackView.addArrangedSubview)
+        [titleLabel, descriptionStackView].forEach(textStackView.addArrangedSubview)
+        [primaryButton, advancedView].forEach(actionsStackView.addArrangedSubview)
+        [textStackView, actionsStackView].forEach(contentStackView.addArrangedSubview)
+    }
+
+    private func setupConstraints() {
+        let content = scrollView.contentLayoutGuide
+        let frame = scrollView.frameLayoutGuide
+
+        // Scroll content
+        let contentMatchesScreenWidth = content.widthAnchor.constraint(equalTo: frame.widthAnchor)
+        let contentFillsScreen = content.heightAnchor.constraint(equalTo: frame.heightAnchor)
+        contentFillsScreen.priority = .defaultLow
+
+        // Stack
+        let stackFillsWidth = contentStackView.widthAnchor.constraint(equalTo: content.widthAnchor,
+                                                                      constant: -UX.contentHorizontalPadding * 2)
+        stackFillsWidth.priority = .required - 1
+        let stackMaxWidth = contentStackView.widthAnchor.constraint(lessThanOrEqualToConstant: UX.contentMaxWidth)
+        let stackCenteredHorizontally = contentStackView.centerXAnchor.constraint(equalTo: content.centerXAnchor)
+        let stackStaysAboveBottom = contentStackView.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor,
+                                                                             constant: -UX.contentBottomPadding)
+
+        // Illustration
+        let illustrationAtLeadingEdge = illustrationView.leadingAnchor.constraint(equalTo: content.leadingAnchor)
+        let illustrationOnStack = illustrationView.bottomAnchor.constraint(equalTo: contentStackView.topAnchor,
+                                                                           constant: UX.illustrationContentOverlap)
+        let illustrationBelowTop = illustrationView.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor)
+
+        NSLayoutConstraint.activate([
+            backgroundView.topAnchor.constraint(equalTo: view.topAnchor),
+            backgroundView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            backgroundView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            backgroundView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            contentMatchesScreenWidth,
+            contentFillsScreen,
+
+            stackFillsWidth,
+            stackMaxWidth,
+            stackCenteredHorizontally,
+            stackStaysAboveBottom,
+
+            illustrationAtLeadingEdge,
+            illustrationOnStack,
+            illustrationBelowTop,
+        ])
+
+        updateVerticalPosition()
+    }
+
+    private func updateVerticalPosition() {
+        let usesiPadSetup = shouldUseiPadSetup()
+        iPhoneVerticalPosition.isActive = !usesiPadSetup
+        iPadVerticalPosition.isActive = usesiPadSetup
+    }
+
+    private func setupButtons() {
+        primaryButton.addAction(UIAction { [weak self] _ in self?.didTapPrimaryButton() }, for: .touchUpInside)
+        advancedView.onProceed = { [weak self] in self?.proceedToSite() }
+        advancedView.onViewCertificate = { [weak self] in self?.showCertificate() }
+        advancedView.onLearnMore = { [weak self] in self?.showLearnMore() }
+    }
+
+    private func updateLabels() {
+        illustrationView.image = UIImage(named: model.imageName)?.imageFlippedForRightToLeftLayoutDirection()
+        titleLabel.text = model.title
+        descriptionLabel.text = model.description
+
+        errorCodeLabel.text = model.errorCode
+        errorCodeLabel.isHidden = model.advanced != nil
+    }
+
+    private func updateAdvancedView() {
+        if let advanced = model.advanced {
+            advancedView.configure(with: advanced, errorCode: model.errorCode)
         }
+        advancedView.isHidden = model.advanced == nil
     }
 
-    // MARK: - NativeErrorRegularContentViewDelegate
-
-    func regularContentViewDidTapReload() {
-        dispatchBrowserAction(actionType: .reloadWebsite, isNativeErrorPage: true)
+    private func updatePrimaryButton() {
+        let isGoBack = model.primaryButton == .goBack
+        primaryButton.configure(viewModel: PrimaryRoundedButtonViewModel(
+            title: isGoBack ? .NativeErrorPage.GoBackButton : .NativeErrorPage.TryAgainButton,
+            a11yIdentifier: isGoBack
+                ? AccessibilityIdentifiers.NativeErrorPage.goBackButton
+                : AccessibilityIdentifiers.NativeErrorPage.reloadButton
+        ))
     }
 
-    // MARK: - NativeErrorBadCertContentViewDelegate
-
-    func badCertContentViewDidTapGoBack() {
-        dispatchBrowserAction(actionType: .navigateBack, isNativeErrorPage: true)
+    private func reload() {
+        store.dispatch(GeneralBrowserAction(windowUUID: windowUUID, actionType: GeneralBrowserActionType.reloadWebsite))
     }
 
-    func badCertContentViewDidTapProceed() {
-        store.dispatch(
-            NativeErrorPageAction(
-                windowUUID: windowUUID,
-                actionType: NativeErrorPageActionType.bypassCertificateWarning
-            )
-        )
+    private func goBack() {
+        store.dispatch(GeneralBrowserAction(windowUUID: windowUUID, actionType: GeneralBrowserActionType.navigateBack))
     }
 
-    func badCertContentViewDidTapViewCertificate() {
-        guard let selectedTab = tabManager.selectedTab,
-              let errorURL = selectedTab.webView?.url,
-              let internalURL = InternalURL(errorURL),
-              internalURL.isErrorPage else { return }
-        let originalURL = nativeErrorPageState.url ?? internalURL.originalURLFromErrorPage ?? errorURL
-        guard !CertificateHelper.certificatesFromErrorURL(errorURL, logger: logger).isEmpty else { return }
+    private func proceedToSite() {
+        guard let tab = tabManager.selectedTab,
+              let certificateData = errorPage.certificateData,
+              let certificate = SecCertificateCreateWithData(nil, certificateData as CFData),
+              let host = errorPage.originalURL.host
+        else { return }
 
-        let destination = NavigationDestination(
-            .certificatesFromErrorPage,
-            url: originalURL,
-            errorPageURL: errorURL,
-            certificateTitle: nativeErrorPageState.title
-        )
-        store.dispatch(
-            NavigationBrowserAction(
-                navigationDestination: destination,
-                windowUUID: windowUUID,
-                actionType: NavigationBrowserActionType.tapOnShowCertificatesFromErrorPage
-            )
-        )
+        tab.profile.certStore.addCertificate(certificate, forOrigin: "\(host):\(errorPage.originalURL.port ?? 443)")
+
+        store.dispatch(GeneralBrowserAction(windowUUID: windowUUID, actionType: GeneralBrowserActionType.reloadWebsite))
     }
 
-    func badCertContentViewDidTapLearnMore() {
-        guard let url = SupportUtils.URLForConnectionNotSecureLearnMore else {
-            logger.log(
-                "NativeErrorPage: Unable to create Learn More support URL",
-                level: .warning,
-                category: .lifecycle
-            )
+    private func showCertificate() {
+        store.dispatch(NavigationBrowserAction(
+            navigationDestination: NavigationDestination(
+                .certificatesFromErrorPage,
+                url: errorPage.originalURL,
+                errorPageURL: errorPage.url,
+            ),
+            windowUUID: windowUUID,
+            actionType: NavigationBrowserActionType.tapOnShowCertificatesFromErrorPage
+        ))
+    }
+
+    private func showLearnMore() {
+        guard let url = SupportUtils.URLForConnectionNotSecureLearnMore else { return }
+
+        store.dispatch(NavigationBrowserAction(
+            navigationDestination: NavigationDestination(.nativeErrorPageLearnMore, url: url),
+            windowUUID: windowUUID,
+            actionType: NavigationBrowserActionType.tapOnNativeErrorPageLearnMore
+        ))
+    }
+
+    private func applyBackground(theme: Theme) {
+        backgroundView.backgroundColor = theme.colors.layer1
+
+        guard theme.isNova else {
+            backgroundView.configure(gradient: nil)
             return
         }
 
-        let destination = NavigationDestination(.nativeErrorPageLearnMore, url: url)
-        store.dispatch(
-            NavigationBrowserAction(
-                navigationDestination: destination,
-                windowUUID: windowUUID,
-                actionType: NavigationBrowserActionType.tapOnNativeErrorPageLearnMore
-            )
-        )
-    }
+        let accent = theme.colors.gradientAccentSubtle.colors
+        guard accent.count >= 2, let violet = accent.first, let orange = accent.last else {
+            backgroundView.configure(gradient: nil)
+            return
+        }
 
-    func getDescriptionWithHostName(errorURL: URL, description: String) -> NSAttributedString? {
-        guard let validHostName = errorURL.host else { return nil }
-
-        let errDescription = String(format: description, validHostName)
-        let attributedString = errDescription.attributedText(
-            style: [.font: FXFontStyles.Regular.body.scaledFont()],
-            highlightedText: validHostName,
-            highlightedTextStyle: [.font: FXFontStyles.Bold.body.scaledFont()]
+        backgroundView.configure(
+            gradient: Gradient(colors: [
+                violet.withAlphaComponent(UX.backgroundGradientVioletOpacity),
+                violet.withAlphaComponent(UX.backgroundGradientMiddleOpacity),
+                orange.withAlphaComponent(UX.backgroundGradientOrangeOpacity)
+            ]),
+            startPoint: UX.backgroundGradientCenter,
+            endPoint: UX.backgroundGradientEdge,
+            locations: UX.backgroundGradientLocations
         )
-        return attributedString
     }
 }

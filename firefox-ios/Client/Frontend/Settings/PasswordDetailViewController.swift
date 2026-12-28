@@ -3,21 +3,22 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Foundation
-import Storage
 import Shared
 import Common
 
 import struct MozillaAppServices.LoginEntry
 
 class PasswordDetailViewController: SensitiveViewController,
+                                    FeatureFlaggable,
                                     Themeable {
-    private struct UX {
+    private enum UX {
         static let horizontalMargin: CGFloat = 14
     }
 
     var themeManager: ThemeManager
     var themeListenerCancellable: Any?
     var notificationCenter: NotificationProtocol
+    private lazy var editMenuInteraction = UIEditMenuInteraction(delegate: self)
     let windowUUID: WindowUUID
     var currentWindowUUID: UUID? { windowUUID }
 
@@ -31,6 +32,13 @@ class PasswordDetailViewController: SensitiveViewController,
     weak var coordinator: PasswordManagerFlowDelegate?
 
     private var viewModel: PasswordDetailViewControllerModel
+
+    var shouldUsePrivateOverride: Bool { return true }
+    var shouldBeInPrivateTheme: Bool { return false }
+
+    private var usesUpdatedSyncStrings: Bool {
+        featureFlagsProvider.isEnabled(.perDeviceSync)
+    }
 
     private var isEditingFieldData = false {
         didSet {
@@ -78,6 +86,7 @@ class PasswordDetailViewController: SensitiveViewController,
         tableView.accessibilityIdentifier = "Login Detail List"
         tableView.delegate = self
         tableView.dataSource = self
+        tableView.addInteraction(editMenuInteraction)
         // Add empty footer view to prevent separators from being drawn past the last item.
         tableView.tableFooterView = UIView()
         tableView.register(cellType: LoginDetailTableViewCell.self)
@@ -121,13 +130,32 @@ class PasswordDetailViewController: SensitiveViewController,
     }
 
     private func currentTheme() -> Theme {
-        return themeManager.getCurrentTheme(for: windowUUID)
+        return themeManager.resolveTheme(for: windowUUID,
+                                         shouldUsePrivateOverride: shouldUsePrivateOverride,
+                                         shouldBeInPrivateTheme: shouldBeInPrivateTheme)
     }
 
     func applyTheme() {
         let theme = currentTheme()
         tableView.separatorColor = theme.colors.borderPrimary
         tableView.backgroundColor = theme.colors.layer1
+        if #available(iOS 26.0, *), theme.isNova, isEditingFieldData {
+            navigationItem.rightBarButtonItem = makeNovaDoneButton(theme: theme)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func makeNovaDoneButton(theme: Theme) -> UIBarButtonItem {
+        let doneButton = UIBarButtonItem(
+            image: UIImage(named: StandardImageIdentifiers.Large.checkmark)?
+                .withTintColor(theme.colors.iconInverted, renderingMode: .alwaysOriginal),
+            style: .prominent,
+            target: self,
+            action: #selector(doneEditing)
+        )
+        doneButton.tintColor = theme.colors.actionPrimary
+        doneButton.accessibilityLabel = .AppSettingsDone
+        return doneButton
     }
 
     // MARK: Notifiable
@@ -340,15 +368,21 @@ extension PasswordDetailViewController: UITableViewDataSource {
 // MARK: - UITableViewDelegate
 extension PasswordDetailViewController: UITableViewDelegate {
     private func showMenuOnSingleTap(forIndexPath indexPath: IndexPath) {
-        guard let cellType = viewModel.cellType(atIndexPath: indexPath),
-            cellType.shouldShowMenu,
-            let cell = tableView.cellForRow(at: indexPath) as? LoginDetailTableViewCell
-        else { return }
+        guard let cell = menuCell(at: indexPath) else { return }
 
         cell.becomeFirstResponder()
 
-        let menu = UIMenuController.shared
-        menu.showMenu(from: tableView, rect: cell.frame)
+        let sourcePoint = CGPoint(x: cell.frame.midX, y: cell.frame.minY)
+        let configuration = UIEditMenuConfiguration(identifier: indexPath as NSIndexPath, sourcePoint: sourcePoint)
+        editMenuInteraction.presentEditMenu(with: configuration)
+    }
+
+    private func menuCell(at indexPath: IndexPath?) -> LoginDetailTableViewCell? {
+        guard !isEditingFieldData,
+              let indexPath,
+              viewModel.cellType(atIndexPath: indexPath)?.shouldShowMenu == true
+        else { return nil }
+        return tableView.cellForRow(at: indexPath) as? LoginDetailTableViewCell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -384,15 +418,16 @@ extension PasswordDetailViewController {
         viewModel.profile.hasSyncedLogins()
             .uponQueue(.main) { yes in
                 // FXIOS-13228 It should be safe to assumeIsolated here because of `.main` queue above
-                MainActor.assumeIsolated {
-                    self.deleteAlert = UIAlertController.deleteLoginAlertWithDeleteCallback({ [unowned self] _ in
+                MainActor.assumeIsolated { [unowned self] in
+                    self.deleteAlert = UIAlertController.deleteLoginAlertWithDeleteCallback({ _ in
                         self.sendLoginsDeletedTelemetry()
                         self.viewModel.profile.logins.deleteLogin(id: self.viewModel.login.id) { _ in
                             DispatchQueue.main.async { [weak self] in
                                 _ = self?.navigationController?.popViewController(animated: true)
                             }
                         }
-                    }, hasSyncedLogins: yes.successValue ?? true)
+                    }, hasSyncedLogins: yes.successValue ?? true,
+                       usesUpdatedSyncStrings: self.usesUpdatedSyncStrings)
 
                     self.present(self.deleteAlert!, animated: true, completion: nil)
                 }
@@ -422,11 +457,16 @@ extension PasswordDetailViewController {
         guard let indexPath = viewModel.indexPath(for: LoginDetailCellType.username),
                 let cell = tableView.cellForRow(at: indexPath) as? LoginDetailTableViewCell else { return }
         cell.descriptionLabel.becomeFirstResponder()
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .done,
-            target: self,
-            action: #selector(doneEditing)
-        )
+        let theme = currentTheme()
+        guard #available(iOS 26.0, *), theme.isNova else {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                barButtonSystemItem: .done,
+                target: self,
+                action: #selector(doneEditing)
+            )
+            return
+        }
+        navigationItem.rightBarButtonItem = makeNovaDoneButton(theme: theme)
     }
 
     @objc
@@ -476,6 +516,43 @@ extension PasswordDetailViewController {
                 }
             }
         }
+    }
+}
+
+// MARK: - UIEditMenuInteractionDelegate
+extension PasswordDetailViewController: @MainActor UIEditMenuInteractionDelegate {
+    func editMenuInteraction(
+        _ interaction: UIEditMenuInteraction,
+        menuFor configuration: UIEditMenuConfiguration,
+        suggestedActions: [UIMenuElement]
+    ) -> UIMenu? {
+        guard let cell = menuCell(for: configuration) else { return nil }
+        let actions = menuActions(for: cell)
+        return actions.isEmpty ? nil : UIMenu(children: actions)
+    }
+
+    /// Taps identify their row through the configuration's identifier. Menus UIKit presents itself,
+    /// such as on a secondary click, only carry the location in the table view.
+    private func menuCell(for configuration: UIEditMenuConfiguration) -> LoginDetailTableViewCell? {
+        let indexPath = configuration.identifier as? IndexPath
+            ?? tableView.indexPathForRow(at: configuration.sourcePoint)
+        return menuCell(at: indexPath)
+    }
+
+    func menuActions(for cell: LoginDetailTableViewCell) -> [UIAction] {
+        let items: [(action: Selector, title: String)] = [
+            (MenuHelperLoginModel.selectorOpenAndFill, .MenuHelperOpenAndFill),
+            (MenuHelperLoginModel.selectorReveal, .MenuHelperReveal),
+            (MenuHelperLoginModel.selectorHide, .MenuHelperHide),
+            (MenuHelperLoginModel.selectorCopy, .MenuHelperCopy)
+        ]
+        return items
+            .filter { canPerform(action: $0.action, for: cell) }
+            .map { item in
+                UIAction(title: item.title) { [weak cell] _ in
+                    cell?.perform(item.action)
+                }
+            }
     }
 }
 

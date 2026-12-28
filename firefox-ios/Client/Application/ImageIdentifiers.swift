@@ -5,19 +5,15 @@
 import Foundation
 
 /// This struct defines all the non-standard image identifiers of icons and images used in the app.
-/// Please see `StandardImageIdentifiers` for th standard ones.
+/// Please see `StandardImageIdentifiers` for the standard ones.
 /// When adding new identifiers, please respect alphabetical order.
 /// Sing the song if you must.
-struct ImageIdentifiers {
+enum ImageIdentifiers {
     public static let badgeMask = "badge-mask"
     public static let firefoxFavicon = "faviconFox"
-    public static let firefoxLogoSoccer = "firefoxLogoSoccer"
-    public static let foxConfirmation = "foxConfirmation"
-    public static let foxDefaultBrowser = "foxDefaultBrowser"
     public static let foxWithStars = "foxWithStars"
     public static let homeHeaderLogoBall = "fxHomeHeaderLogoBall"
     public static let homeHeaderLogoText = "fxHomeHeaderLogoText"
-    public static let homepagePocket = "homepage-pocket"
     public static let logo = "splash"
     public static let logoAmex = "logo_amex"
     public static let logoDiners = "logo_diners"
@@ -27,30 +23,29 @@ struct ImageIdentifiers {
     public static let logoMir = "logo_mir"
     public static let logoUnionpay = "logo_unionpay"
     public static let logoVisa = "logo_visa"
-    public static let menuBadge = "menuBadge"
     public static let menuWarningMask = "warning-mask"
-    public static let noBookmarksInFolder = "noBookmarksInFolder"
-    public static let noBookmarksInRoot = "noBookmarksInRoot"
     public static let qrCodeScanBorder = "qrcode-scanBorder"
     public static let qrCodeScanLine = "qrcode-scanLine"
-    public static let signinSync = "signin-sync"
     public static let syncOpenTab = "sync_open_tab"
     public static let radioButtonNotSelected = "radioButtonNotSelected"
     public static let radioButtonSelected = "radioButtonSelected"
+    public static let radioButtonNotSelectedNova = "radioButtonNotSelectedNova"
+    public static let radioButtonSelectedNova = "radioButtonSelectedNova"
+    public static let wallpaperEngagement = "wallpaperEngagement"
 
-    public struct Appearance {
+    public enum Appearance {
         public static let automaticBrowserThemeGradient = "automaticBrowserThemeGradient"
         public static let lightBrowserThemeGradient = "lightBrowserThemeGradient"
         public static let darkBrowserThemeGradient = "darkBrowserThemeGradient"
     }
 
-    public struct AddressBar {
+    public enum AddressBar {
         public static let addressBarIllustrationBottom = "addressBarIllustrationBottom"
         public static let addressBarIllustrationTop = "addressBarIllustrationTop"
     }
 
-    public struct Onboarding {
-        public struct HeaderImages {
+    public enum Onboarding {
+        public enum HeaderImages {
             public static let welcomev106 = "onboardingWelcome"
             public static let syncv106 = "onboardingSync"
             public static let notification = "onboardingNotification"
@@ -68,7 +63,7 @@ struct ImageIdentifiers {
             public static let trackersBrandRefresh = "onboardingTrackersBrandRefresh"
         }
 
-        public struct MultipleChoiceButtonImages {
+        public enum MultipleChoiceButtonImages {
             public static let themeSystem = "onboardingThemeSystem"
             public static let themeDark = "onboardingThemeDark"
             public static let themeLight = "onboardingThemeLight"
@@ -81,25 +76,20 @@ struct ImageIdentifiers {
             public static let toolbarBottomJapan = "onboardingToolbarIconBottomJapan"
         }
 
-        public struct ChallengeTheDefault {
-            public static let notifications = "onboardingNotificationsCTD"
-            public static let welcome = "onboardingWelcomeCTD"
-            public static let sync = "onboardingSyncCTD"
+        public enum ContinuousOnboarding {
+            public static let notification = "kitOnboardingNotifications"
+            public static let notificationCard = "kitCircle"
+            public static let sync = "kitOnboardingSync"
         }
     }
 
-    public struct NativeErrorPage {
+    public enum NativeErrorPage {
         public static let noInternetConnection = "noInternetConnection"
-        public static let securityError = "securityError"
+        public static let vpnConnectionError = "vpnConnectionError"
+        public static let kitErrorExclamationMark = "kitErrorExclamationMark"
     }
 
-    public struct TrackingProtection {
-        public static let protectionAlert = "protectionPanelAlert"
-        public static let protectionOff = "protectionPanelOff"
-        public static let protectionOn = "protectionPanelOn"
-    }
-
-    public struct Translations {
+    public enum Translations {
         public static let translationActive = "translateActive"
     }
 }

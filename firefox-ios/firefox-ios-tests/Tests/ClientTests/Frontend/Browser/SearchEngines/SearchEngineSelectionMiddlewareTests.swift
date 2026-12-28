@@ -9,7 +9,6 @@ import XCTest
 
 final class SearchEngineSelectionMiddlewareTests: XCTestCase, StoreTestUtility {
     var mockStore: MockStoreForMiddleware<AppState>!
-    var mockProfile: MockProfile!
     var mockSearchEnginesManager: SearchEnginesManagerProvider!
     let mockSearchEngines: [OpenSearchEngine] = [
         OpenSearchEngineTests.generateOpenSearchEngine(type: .wikipedia, withImage: UIImage()),
@@ -23,7 +22,6 @@ final class SearchEngineSelectionMiddlewareTests: XCTestCase, StoreTestUtility {
         try await super.setUp()
 
         DependencyHelperMock().bootstrapDependencies()
-        mockProfile = MockProfile()
         mockSearchEnginesManager = MockSearchEnginesManager(searchEngines: mockSearchEngines)
 
         // We must reset the global mock store prior to each test
@@ -40,7 +38,7 @@ final class SearchEngineSelectionMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject(mockSearchEnginesManager: mockSearchEnginesManager)
         let action = getAction(for: .viewDidLoad)
 
-        subject.searchEngineSelectionProvider(AppState(), action)
+        subject.searchEngineSelectionProvider.legacyMiddleware(AppState(), action)
 
         let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? SearchEngineSelectionAction)
         let actionType = try XCTUnwrap(actionCalled.actionType as? SearchEngineSelectionActionType)
@@ -54,19 +52,21 @@ final class SearchEngineSelectionMiddlewareTests: XCTestCase, StoreTestUtility {
         let subject = createSubject(mockSearchEnginesManager: mockSearchEnginesManager)
         let action = getAction(for: .didTapSearchEngine)
 
-        subject.searchEngineSelectionProvider(AppState(), action)
+        subject.searchEngineSelectionProvider.legacyMiddleware(AppState(), action)
 
-        let actionCalled = try XCTUnwrap(mockStore.dispatchedActions.first as? ToolbarAction)
-        let actionType = try XCTUnwrap(actionCalled.actionType as? ToolbarActionType)
+        let actionCalled = try XCTUnwrap(mockStore.dispatchedModernActions.first as? ToolbarModernAction)
 
-        XCTAssertEqual(mockStore.dispatchedActions.count, 1)
-        XCTAssertEqual(actionType, ToolbarActionType.didStartEditingUrl)
+        XCTAssertEqual(mockStore.dispatchedModernActions.count, 1)
+        guard case .didStartEditingUrl(let searchTerm) = actionCalled else {
+            return XCTFail("Expected didStartEditingUrl, got \(actionCalled)")
+        }
+        XCTAssertNil(searchTerm)
     }
 
     // MARK: - Helpers
 
     private func createSubject(mockSearchEnginesManager: SearchEnginesManagerProvider) -> SearchEngineSelectionMiddleware {
-        return SearchEngineSelectionMiddleware(profile: mockProfile, searchEnginesManager: mockSearchEnginesManager)
+        return SearchEngineSelectionMiddleware(searchEnginesManager: mockSearchEnginesManager)
     }
 
     private func getAction(for actionType: SearchEngineSelectionActionType) -> SearchEngineSelectionAction {
@@ -88,16 +88,5 @@ final class SearchEngineSelectionMiddlewareTests: XCTestCase, StoreTestUtility {
                 ]
             )
         )
-    }
-
-    func setupStore() {
-        mockStore = MockStoreForMiddleware(state: setupAppState())
-        StoreTestUtilityHelper.setupStore(with: mockStore)
-    }
-
-    // In order to avoid flaky tests, we should reset the store
-    // similar to production
-    func resetStore() {
-        StoreTestUtilityHelper.resetStore()
     }
 }

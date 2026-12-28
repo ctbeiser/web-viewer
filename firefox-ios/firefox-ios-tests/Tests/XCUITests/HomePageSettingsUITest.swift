@@ -9,15 +9,27 @@ import Shared
 let websiteUrl1 = "www.mozilla.org"
 let websiteUrl2 = "developer.mozilla.org"
 let invalidUrl = "1-2-3"
-let exampleUrl = "test-example.html"
-let urlExampleLabel = "Example Domain"
+let exampleUrl = TestPages.exampleHTML
+let urlExampleLabel = TestLabels.exampleDomain
 let urlMozillaLabel = "Internet for people, not profit — Mozilla (US)"
 
 class HomePageSettingsUITests: FeatureFlaggedTestBase {
+    private var homepageSettingsScreen: HomepageSettingsScreen!
+    private var settingsHomepageScreen: SettingsHomepageScreen!
+    private var homePageScreen: HomePageScreen!
+    private var settingScreen: SettingScreen!
+    private var toolbarScreen: ToolbarScreen!
+    private var browserScreen: BrowserScreen!
+    private var mainMenuScreen: MainMenuScreen!
+    private var trackingProtectionScreen: TrackingProtectionScreen!
+    // The same tracker page on another host, so loading it counts as a new page.
+    // localtest.me resolves to 127.0.0.1 through public DNS, so these steps need DNS access
+    private var otherTrackerPage: String { "http://localtest.me:\(serverPort)/test-fixture/\(TestPages.trackers)" }
+    private let trackersOnTrackerPage = 2
+    private let trackersOnAdvertisingPage = 1
+
     private func enterWebPageAsHomepage(text: String) {
-        app.textFields["HomeAsCustomURLTextField"].tapAndTypeText(text)
-        let value = app.textFields["HomeAsCustomURLTextField"].value
-        XCTAssertEqual(value as? String, text, "The webpage typed does not match with the one saved")
+        homepageSettingsScreen.typeCustomHomepageURL(text)
     }
     let testWithDB = ["testTopSitesCustomNumberOfRows"]
     let prefilledTopSites = "testBookmarksDatabase1000-browser.db"
@@ -37,68 +49,74 @@ class HomePageSettingsUITests: FeatureFlaggedTestBase {
         }
         launchArguments.append(LaunchArguments.SkipAppleIntelligence)
         try await super.setUp()
+        homepageSettingsScreen = HomepageSettingsScreen(app: app)
+        settingsHomepageScreen = SettingsHomepageScreen(app: app)
+        homePageScreen = HomePageScreen(app: app)
+        settingScreen = SettingScreen(app: app)
+        toolbarScreen = ToolbarScreen(app: app)
+        browserScreen = BrowserScreen(app: app)
+        mainMenuScreen = MainMenuScreen(app: app)
+        trackingProtectionScreen = TrackingProtectionScreen(app: app)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2339256
     func testCheckHomeSettingsByDefault() {
-        app.launch()
-        navigator.nowAt(NewTabScreen)
+        launchIntoSettings()
         navigator.goto(HomeSettings)
 
-        waitForElementsToExist(
-            [
-                app.navigationBars["Homepage"],
-                app.tables.otherElements["OPENING SCREEN"],
-                app.tables.otherElements["INCLUDE ON HOMEPAGE"],
-                app.tables.otherElements["CURRENT HOMEPAGE"]
-            ]
-        )
+        settingsHomepageScreen.assertSectionsAreDisplayed()
 
         // Opening Screen
-        XCTAssertFalse(app.tables.cells["StartAtHomeAlways"].isSelected)
-        XCTAssertFalse(app.tables.cells["StartAtHomeDisabled"].isSelected)
-        XCTAssertTrue(app.tables.cells["StartAtHomeAfterFourHours"].isSelected)
+        settingsHomepageScreen.assertLastTabIsSelectedAsOpeningScreen()
 
         // Include on Homepage
-        mozWaitForElementToExist(app.tables.cells["TopSitesSettings"].staticTexts["On"])
+        homepageSettingsScreen.assertJumpBackInToggleIsDisabled()
+        homepageSettingsScreen.assertShortcutsSettingIsOn()
+        settingsHomepageScreen.assertStoriesSwitch(isOn: true)
+        homepageSettingsScreen.assertBookmarkToggleIsDisabled()
 
         // Current Homepage
-        XCTAssertTrue(app.tables.cells["Firefox Home"].isSelected)
-        mozWaitForElementToExist(app.tables.cells["HomeAsCustomURL"])
+        settingsHomepageScreen.assertFirefoxHomeIsSelectedAsCurrentHomepage()
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2339257
-    func testTyping() throws {
-        let shouldSkipTest = true
-        try XCTSkipIf(shouldSkipTest,
-                      "Skipping test based on https://github.com/mozilla-mobile/firefox-ios/issues/28117.")
-        waitForTabsButton()
-        navigator.nowAt(NewTabScreen)
+    // Regression
+    func testValidateCustomURLAsCurrentHomepage() throws {
+        guard !iPad() else {
+            throw XCTSkip("The navigation toolbar middle button cannot be configured on iPad")
+        }
+        launchIntoSettings()
         navigator.goto(HomeSettings)
         // Enter a webpage
-        enterWebPageAsHomepage(text: "example.com")
+        enterWebPageAsHomepage(text: path(forTestPage: TestPages.exampleHTML))
 
         // Check if it is saved going back and then again to home settings menu
         navigator.goto(SettingsScreen)
         navigator.goto(HomeSettings)
-        mozWaitForValueContains(app.textFields["HomeAsCustomURLTextField"], value: "http://example.com")
+        homepageSettingsScreen.assertCustomHomepageURLContains(TestPages.exampleHTML)
+
+        // The custom homepage is loaded by the Home button only. It replaces the new tab button in
+        // the middle of the navigation toolbar, which follows the New Tab settings instead.
+        navigator.goto(SettingsScreen)
+        settingScreen.navigateToToolbarSettings()
+        settingScreen.selectNavigationToolbarMiddleButton(.home)
+        settingScreen.tapBackToSettings()
+        settingScreen.closeSettingsWithDoneButton()
 
         // Check that it is actually set by opening a different website and going to Home
-        navigator.openURL(path(forTestPage: "test-mozilla-org.html"))
+        navigator.nowAt(NewTabScreen)
+        navigator.openURL(path(forTestPage: TestPages.mozillaOrg))
         waitUntilPageLoad()
 
-        // Now check open home page should load the previously saved home page
-        app.buttons[AccessibilityIdentifiers.Toolbar.addNewTabButton].waitAndTap()
+        // Now the home button should load the previously saved home page
+        toolbarScreen.tapHomeButton()
         waitUntilPageLoad()
-        mozWaitForElementToExist(app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField])
-        mozWaitForValueContains(app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField],
-                                value: "example.com")
+        browserScreen.assertWebPageText(with: TestLabels.exampleDomain)
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2339258
     func testClipboard() {
-        app.launch()
-        navigator.nowAt(NewTabScreen)
+        launchIntoSettings()
         // Check that what's in clipboard is copied
         UIPasteboard.general.string = websiteUrl1
         navigator.goto(HomeSettings)
@@ -113,37 +131,39 @@ class HomePageSettingsUITests: FeatureFlaggedTestBase {
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2339260
-    func testSetFirefoxHomeAsHome() {
-        app.launch()
+    func testSetFirefoxHomeAsHome() throws {
+        guard !iPad() else {
+            throw XCTSkip("The navigation toolbar middle button cannot be configured on iPad")
+        }
         // Go to homepage settings
-        waitForTabsButton()
-        navigator.nowAt(NewTabScreen)
+        launchIntoSettings()
         navigator.goto(HomeSettings)
-        // Firefox home and custom URL options are displayed
-        // Firefox Home is selected by default
-        mozWaitForElementToExist(app.tables.cells["HomeAsFirefoxHome"])
-        mozWaitForElementToExist(app.tables.cells["HomeAsCustomURL"])
-        XCTAssertTrue(app.tables.cells["HomeAsFirefoxHome"].isSelected, "Firefox Home is not selected by default")
+        // Firefox home and custom URL options are displayed, Firefox Home is selected by default
+        settingsHomepageScreen.assertFirefoxHomeIsSelectedAsCurrentHomepage()
+
+        // The homepage is loaded by the Home button, which replaces the new tab button in the
+        // middle of the navigation toolbar
         navigator.goto(SettingsScreen)
-        navigator.goto(NewTabScreen)
-        navigator.openURL(path(forTestPage: "test-mozilla-org.html"))
-        waitUntilPageLoad()
-        navigator.nowAt(BrowserTab)
-        // Add a new tab
-        navigator.performAction(Action.GoToHomePage)
-        // A new tab with Firefox homepage is added
-        waitForTabsButton()
+        settingScreen.navigateToToolbarSettings()
+        settingScreen.selectNavigationToolbarMiddleButton(.home)
+        settingScreen.tapBackToSettings()
+        settingScreen.closeSettingsWithDoneButton()
+
+        // Go to a webpage and tap the home button
         navigator.nowAt(NewTabScreen)
-        mozWaitForElementToExist(app.textFields[AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField])
+        navigator.openURL(path(forTestPage: TestPages.mozillaOrg))
+        waitUntilPageLoad()
+        toolbarScreen.tapHomeButton()
+
+        // The Firefox homepage opens on the same tab
+        homePageScreen.assertHomepageIsDisplayed()
+        toolbarScreen.assertTabsButtonValue(expectedCount: "1",
+                                            message: "The homepage did not open on the same tab")
     }
 
     // https://mozilla.testrail.io/index.php?/cases/view/2339489
     func testDisableTopSitesSettingsRemovesSection() {
-        app.launch()
-        mozWaitForElementToExist(
-            app.buttons[AccessibilityIdentifiers.Toolbar.settingsMenuButton]
-        )
-        navigator.nowAt(NewTabScreen)
+        launchIntoSettings()
         navigator.goto(HomeSettings)
         app.cells[AccessibilityIdentifiers.Settings.Homepage.CustomizeFirefox.Shortcuts.settingsPage].waitAndTap()
         XCTAssertTrue(app.switches["Shortcuts"].exists)
@@ -222,53 +242,6 @@ class HomePageSettingsUITests: FeatureFlaggedTestBase {
         mozWaitForElementToNotExist(app.buttons[AccessibilityIdentifiers.FirefoxHomepage.MoreButtons.jumpBackIn])
     }
 
-    // https://mozilla.testrail.io/index.php?/cases/view/2307034
-    func testRecentlySaved() {
-        addLaunchArgument(jsonFileName: "homepageRedesignOff", featureName: "homepage-redesign-feature")
-        addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "apple-summarizer-feature")
-        addLaunchArgument(jsonFileName: "defaultEnabledOff", featureName: "hosted-summarizer-feature")
-        app.launch()
-        // Preconditons: Create 6 bookmarks & add 1 items to reading list
-        enableBookmarksInSettings()
-        bookmarkPages()
-        // iOS 15 does not have the Reader View button available (when experiment Off)
-        if #available(iOS 16, *) {
-            addContentToReaderView(isHomePageOn: false)
-            if iPad() {
-                app.buttons[AccessibilityIdentifiers.Toolbar.tabsButton].waitAndTap()
-                app.buttons[AccessibilityIdentifiers.TabTray.newTabButton].waitAndTap()
-            } else {
-                navigator.performAction(Action.GoToHomePage)
-                app.buttons[AccessibilityIdentifiers.Browser.UrlBar.cancelButton].waitAndTap()
-            }
-            mozWaitForElementToExist(app.staticTexts["Bookmarks"])
-            navigator.nowAt(NewTabScreen)
-            navigator.performAction(Action.ToggleRecentlySaved)
-            navigator.nowAt(HomeSettings)
-            navigator.performAction(Action.OpenNewTabFromTabTray)
-            navigator.nowAt(NewTabScreen)
-            navigator.performAction(Action.ToggleRecentlySaved)
-            navigator.nowAt(HomeSettings)
-            navigator.performAction(Action.OpenNewTabFromTabTray)
-            checkBookmarks()
-            if iPad() {
-                navigator.performAction(Action.CloseURLBarOpen)
-            }
-            app.scrollViews
-                .cells[AccessibilityIdentifiers.FirefoxHomepage.Bookmarks.itemCell]
-                .staticTexts[urlExampleLabel].waitAndTap()
-            navigator.nowAt(BrowserTab)
-            waitForTabsButton()
-            unbookmark(url: urlLabelExample_3)
-            removeContentFromReaderView()
-            navigator.nowAt(LibraryPanel_ReadingList)
-            navigator.performAction(Action.CloseReadingListPanel)
-            navigator.nowAt(BrowserTab)
-            navigator.performAction(Action.OpenNewTabFromTabTray)
-            checkBookmarksUpdated()
-        }
-    }
-
     // https://mozilla.testrail.io/index.php?/cases/view/2307032
     func testShortcutsRows() {
         app.launch()
@@ -286,6 +259,156 @@ class HomePageSettingsUITests: FeatureFlaggedTestBase {
             validateNumberOfTopSitesDisplayed(row: 0, minBoundary: 1, maxBoundary: 10)
             validateNumberOfTopSitesDisplayed(row: 1, minBoundary: 7, maxBoundary: 14)
         }
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/4367222
+    // Regression
+    func testPrivacyReportToggleOnRestoresTrackerBlockerCount() throws {
+        try launchWithTrackerBlockerModuleEnabled()
+        // A local page loading known tracker hosts stands in for nytimes.com and theverge.com
+        let trackerPage = path(forTestPage: TestPages.trackers)
+
+        // Precondition: the Privacy Report toggle is turned off once there is a lifetime count
+        browserScreen.openURLAndAssertPageText(trackerPage, text: TestLabels.trackers)
+        assertBlockedTrackersInPanel(equals: trackersOnTrackerPage)
+        openNewTab()
+        homePageScreen.assertTrackerBlockerCount(atLeast: 1)
+        setHomepageSections(privacyReportIsOn: false)
+        homePageScreen.assertTrackerBlockerPillDoesNotExist()
+
+        // Step 1
+        browserScreen.openURLAndAssertPageText(trackerPage, text: TestLabels.trackers)
+        assertBlockedTrackersInPanel(equals: trackersOnTrackerPage)
+        // Same-tab localhost → localtest.me goes through a slow HTTPS fallback on CI, and the panel then reads 1
+        openNewTab()
+        browserScreen.openURLAndAssertPageText(otherTrackerPage, text: TestLabels.trackers)
+        assertBlockedTrackersInPanel(equals: trackersOnTrackerPage)
+
+        // Step 2
+        setHomepageSections(privacyReportIsOn: true)
+
+        // Step 3: ClearProfile resets the lifetime count, so it only holds the tracker page loads. The pill
+        // read in the precondition isn't used, it can be shown before the last page's trackers are stored
+        let pageLoads = 3
+        openNewTab()
+        homePageScreen.assertTrackerBlockerPillIsBetweenShortcutsAndJumpBackIn()
+        homePageScreen.assertTrackerBlockerCount(
+            equals: pageLoads * trackersOnTrackerPage,
+            breakdown: "\(trackersOnTrackerPage) trackers on each of \(pageLoads) tracker page loads"
+        )
+
+        // Step 4
+        homePageScreen.tapTrackerBlockerPill()
+        homePageScreen.assertTrackerBlockerWeeklySheet()
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/4367231
+    // Regression
+    func testTrackerBlockerPillMatchesLifetimeTotalInWeeklyPanel() throws {
+        try launchWithTrackerBlockerModuleEnabled()
+        // A local page loading known tracker hosts stands in for the tracker-heavy sites and itisatrap.org
+        browserScreen.openURLAndAssertPageText(path(forTestPage: TestPages.trackers), text: TestLabels.trackers)
+        openNewTab()
+
+        // Steps 1-3
+        let totals = homePageScreen.assertTrackerBlockerTotals()
+        homePageScreen.closeTrackerBlockerSheet()
+
+        // Step 4
+        browserScreen.openURLAndAssertPageText(otherTrackerPage, text: TestLabels.trackers)
+        assertBlockedTrackersInPanel(equals: trackersOnTrackerPage)
+        openNewTab()
+        homePageScreen.assertTrackerBlockerTotals(previous: totals, increasedBy: trackersOnTrackerPage)
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/4367233
+    // Regression
+    func testWeeklyPanelRefreshesAfterNewTrackersAreBlocked() throws {
+        try launchWithTrackerBlockerModuleEnabled()
+        // Local tracker pages stand in for nytimes.com. The second one only has an advertising tracker, so
+        // Tracking Content keeps its value and its bar can be checked to get shorter
+        browserScreen.openURLAndAssertPageText(path(forTestPage: TestPages.trackers), text: TestLabels.trackers)
+        openNewTab()
+
+        // Step 1
+        let previous = homePageScreen.recordTrackerBlockerValues()
+        homePageScreen.closeTrackerBlockerSheet()
+
+        // Step 2
+        browserScreen.openURLAndAssertPageText(
+            path(forTestPage: TestPages.advertisingTrackerOnly),
+            text: TestLabels.trackers
+        )
+        let blockedByCategory = assertBlockedTrackersInPanel(equals: trackersOnAdvertisingPage, readingCategories: true)
+
+        // Steps 3-4
+        openNewTab()
+        homePageScreen.assertTrackerBlockerPanelRefreshed(
+            from: previous,
+            blocked: trackersOnAdvertisingPage,
+            blockedByCategory: blockedByCategory
+        )
+    }
+
+    // https://mozilla.testrail.io/index.php?/cases/view/4367229
+    // Regression
+    func testWeeklyPanelEmptyStateWithNoBrowsingData() throws {
+        // ClearProfile leaves no browsing history and no blocked trackers
+        try launchWithTrackerBlockerModuleEnabled()
+        homePageScreen.assertTrackerBlockerPillShowsNoTrackersBlocked()
+
+        // Step 1
+        homePageScreen.tapTrackerBlockerPill()
+
+        // Steps 2-4
+        homePageScreen.assertTrackerBlockerEmptySheet()
+
+        // Step 5
+        homePageScreen.closeTrackerBlockerSheet()
+        homePageScreen.assertTrackerBlockerPillShowsNoTrackersBlocked()
+    }
+
+    private func launchWithTrackerBlockerModuleEnabled() throws {
+        try XCTSkipIf(
+            isFirefox || isFirefoxBeta,
+            "Skipping because on Firefox and FirefoxBeta addLaunchArgument cannot override the default " +
+            "experiment values, so the Tracker Blocker module cannot be forced on"
+        )
+        addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "homepage-tracker-blocker-module-feature")
+        addLaunchArgument(jsonFileName: "defaultEnabledOn", featureName: "privacy-dashboard-feature")
+        app.launch()
+    }
+
+    /// Opens the protections panel, asserts it reports `expected` blocked trackers and closes it again. With
+    /// `readingCategories`, also returns the per-category counts from the blocked trackers list.
+    @discardableResult
+    private func assertBlockedTrackersInPanel(equals expected: Int, readingCategories: Bool = false) -> [Int] {
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.tapSiteProtections()
+        trackingProtectionScreen.assertBlockedTrackersCount(equals: expected)
+        guard readingCategories else {
+            trackingProtectionScreen.closePanel()
+            return []
+        }
+        return trackingProtectionScreen.blockedTrackersByCategory()
+    }
+
+    /// A new tab focuses the address bar, and its keyboard covers the toolbar menu button.
+    private func openNewTab() {
+        toolbarScreen.tapOnNewTabButton()
+        browserScreen.dismissMicrosurveyIfExists()
+        browserScreen.dismissURLBarOverlay()
+    }
+
+    /// Jump Back In is off by default, and is turned on to check the pill sits above it.
+    private func setHomepageSections(privacyReportIsOn: Bool) {
+        toolbarScreen.tapSettingsMenuButton()
+        mainMenuScreen.tapSettings()
+        settingScreen.openHomepageSettings()
+        homepageSettingsScreen.setPrivacyReportToggle(isOn: privacyReportIsOn)
+        homepageSettingsScreen.enableJumpBackInToggle()
+        settingScreen.tapBackToSettings()
+        settingScreen.closeSettingsWithDoneButton()
     }
 
     private func validateNumberOfTopSitesDisplayed(row: Int, minBoundary: Int, maxBoundary: Int) {

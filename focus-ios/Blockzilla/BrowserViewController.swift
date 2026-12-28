@@ -32,7 +32,7 @@ final class BrowserViewController: UIViewController { // swiftlint:disable:this 
     }()
     private let legacyWebViewContainer = UIView()
 
-    var modalDelegate: ModalDelegate?
+    weak var modalDelegate: ModalDelegate?
     private var keyboardState: KeyboardState?
     private var homeViewController: HomeViewController!
     private let overlayView = OverlayView()
@@ -1182,7 +1182,6 @@ final class BrowserViewController: UIViewController { // swiftlint:disable:this 
         overlayView.currentURL = url?.absoluteString ?? ""
     }
 
-    @available(iOS 14, *)
     func buildActions(for sender: UIView) -> [UIMenuElement] {
         var actions: [UIMenuElement] = []
 
@@ -1241,13 +1240,8 @@ final class BrowserViewController: UIViewController { // swiftlint:disable:this 
     }
 
     func presentContextMenu(from sender: UIButton) {
-        if #available(iOS 14, *) {
-            sender.showsMenuAsPrimaryAction = true
-            sender.menu = UIMenu(children: buildActions(for: sender))
-        } else {
-            let pageActionsMenu = PhotonActionSheet(actions: buildActions(for: sender))
-            presentPhotonActionSheet(pageActionsMenu, from: sender)
-        }
+        sender.showsMenuAsPrimaryAction = true
+        sender.menu = UIMenu(children: buildActions(for: sender))
     }
 }
 
@@ -1979,7 +1973,10 @@ extension BrowserViewController: KeyboardHelperDelegate {
     }
 
     func keyboardHelper(_ keyboardHelper: KeyboardHelper, keyboardDidHideWithState state: KeyboardState) {
-        if UIDevice.current.userInterfaceIdiom == .pad && !orientationWillChange {
+        // Hardware keyboards can fire spurious keyboardDidHide while the text field still has focus.
+        // A presented modal (e.g. Settings) hides the keyboard for real even if the field kept focus.
+        let spuriousHide = urlBar.isUrlTextFieldFirstResponder && presentedViewController == nil
+        if UIDevice.current.userInterfaceIdiom == .pad && !orientationWillChange && !spuriousHide {
             urlBar.dismiss()
         }
         orientationWillChange = false

@@ -1,3 +1,6 @@
+/* iOS Home screen shortcut menu: Option to launch the app to the app icon customization screen */
+"App Icon" = "Symbol nałoženja";
+
 /* (No Comment) */
 "New Private Tab" = "Nowy priwatny rajtark";
 
@@ -5,7 +8,7 @@
 "New Tab" = "Nowy rajtark";
 
 /* Privacy - Camera Usage Description */
-"NSCameraUsageDescription" = "Firefox wašu kameru wužiwa, zo by QR-kody skenował a fota činił a wideja natočił.";
+"NSCameraUsageDescription" = "Firefox móže wašu kameru wužiwać, zo by QR-kody skenował abo fota činił a wideja natočił.";
 
 /* Privacy - Face ID Usage Description */
 "NSFaceIDUsageDescription" = "Firefox Face ID trjeba, zo by přistup k wašim składowanym hesłam a płaćenskim metodam měł.";
@@ -14,13 +17,13 @@
 "NSLocationWhenInUseUsageDescription" = "Websydła, kotrež wopytujeće, snano waše stejnišćo žadaja.";
 
 /* Privacy - Microphone Usage Description */
-"NSMicrophoneUsageDescription" = "Firefox waš mikrofon wužiwa, zo by awdio natočił a nahrał.";
+"NSMicrophoneUsageDescription" = "Firefox waš mikrofon wužiwa, zo by awdijo natočił a nahrał.";
 
 /* Privacy - Photo Library Additions Usage Description */
 "NSPhotoLibraryAddUsageDescription" = "Z tym móžeće fota składować.";
 
 /* Privacy - Speech Recognition Usage Description */
-"NSSpeechRecognitionUsageDescription" = "Firefox rěčenske spóznaće wužiwa, zo by waš hłós do teksta za hłosowe pytanje přetworił.";
+"NSSpeechRecognitionUsageDescription" = "To Firefox zmóžnja, waše awdijo transkribować.";
 
 /* (No Comment) */
 "Scan QR Code" = "QR-kod skenować";

@@ -4,7 +4,6 @@
 
 import Foundation
 import Glean
-import Storage
 import Common
 
 import class MozillaAppServices.BookmarkFolderData
@@ -78,7 +77,7 @@ final class DefaultAppStartupTelemetry: AppStartupTelemetry, @unchecked Sendable
 
                 if let mobileBookmarks = mobileFolder.fxChildren, !mobileBookmarks.isEmpty {
                     self?.sendDoesHaveMobileBookmarksTelemetry()
-                    self?.sendMobileBookmarksCountTelemetry(bookmarksCount: Int64(mobileBookmarks.count))
+                    self?.sendMobileBookmarksCountTelemetry(bookmarksCount: UInt64(mobileBookmarks.count))
                 } else {
                     self?.sendDoesntHaveMobileBookmarksTelemetry()
                 }
@@ -87,7 +86,7 @@ final class DefaultAppStartupTelemetry: AppStartupTelemetry, @unchecked Sendable
 
     // MARK: Telemetry Events
     private func sendLoginsSavedAllTelemetry(numberOfSavedLogins: Int) {
-        let savedLoginsExtra = [TelemetryWrapper.EventExtraKey.loginsQuantity.rawValue: Int64(numberOfSavedLogins)]
+        let savedLoginsExtra = [TelemetryWrapper.EventExtraKey.loginsQuantity.rawValue: UInt64(numberOfSavedLogins)]
         TelemetryWrapper.recordEvent(category: .information,
                                      method: .foreground,
                                      object: .loginsSavedAll,
@@ -96,7 +95,7 @@ final class DefaultAppStartupTelemetry: AppStartupTelemetry, @unchecked Sendable
 
     private func sendCreditCardsSavedAllTelemetry(numberOfSavedCreditCards: Int) {
         let savedCardsExtra = [
-            TelemetryWrapper.EventExtraKey.creditCardsQuantity.rawValue: Int64(numberOfSavedCreditCards)
+            TelemetryWrapper.EventExtraKey.creditCardsQuantity.rawValue: UInt64(numberOfSavedCreditCards)
         ]
         TelemetryWrapper.recordEvent(category: .information,
                                      method: .foreground,
@@ -109,7 +108,7 @@ final class DefaultAppStartupTelemetry: AppStartupTelemetry, @unchecked Sendable
             category: .information,
             method: .foreground,
             object: .addressAutofillSettings,
-            extras: [TelemetryWrapper.EventExtraKey.AddressTelemetry.count.rawValue: Int64(numberOfAddresses)]
+            extras: [TelemetryWrapper.EventExtraKey.AddressTelemetry.count.rawValue: UInt64(numberOfAddresses)]
         )
     }
 
@@ -127,7 +126,7 @@ final class DefaultAppStartupTelemetry: AppStartupTelemetry, @unchecked Sendable
                                      value: .doesNotHaveMobileBookmarks)
     }
 
-    private func sendMobileBookmarksCountTelemetry(bookmarksCount: Int64) {
+    private func sendMobileBookmarksCountTelemetry(bookmarksCount: UInt64) {
         let mobileBookmarksExtra = [
             TelemetryWrapper.EventExtraKey.mobileBookmarksQuantity.rawValue: bookmarksCount
         ]

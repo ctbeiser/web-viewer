@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import Glean
 import XCTest
 
 @testable import Client
@@ -13,10 +14,13 @@ final class SettingsCoordinatorTests: XCTestCase {
     private var wallpaperManager: WallpaperManagerMock!
     private var delegate: MockSettingsCoordinatorDelegate!
     private var mockSettingsVC: MockAppSettingsScreen!
+    private var featureFlags: MockNimbusFeatureFlags!
 
     override func setUp() async throws {
         try await super.setUp()
-        DependencyHelperMock().bootstrapDependencies()
+        self.featureFlags = MockNimbusFeatureFlags()
+        featureFlags.enabledFlags = [.customWallpapers]
+        DependencyHelperMock().bootstrapDependencies(injectedFeatureFlagProvider: featureFlags)
         self.mockRouter = MockRouter(navigationController: MockNavigationController())
         self.wallpaperManager = WallpaperManagerMock()
         self.delegate = MockSettingsCoordinatorDelegate()
@@ -28,6 +32,7 @@ final class SettingsCoordinatorTests: XCTestCase {
         self.wallpaperManager = nil
         self.delegate = nil
         self.mockSettingsVC = nil
+        self.featureFlags = nil
         DependencyHelperMock().reset()
         try await super.tearDown()
     }
@@ -94,6 +99,32 @@ final class SettingsCoordinatorTests: XCTestCase {
         XCTAssertTrue(mockRouter.pushedViewController is ClearPrivateDataTableViewController)
     }
 
+    func testClearPrivateDataEntryPoints_provideOnlyImportTransferAction() throws {
+        let subject = createSubject()
+
+        subject.start(with: .clearPrivateData)
+        let routed = try XCTUnwrap(mockRouter.pushedViewController as? ClearPrivateDataTableViewController)
+        subject.pressedClearPrivateData()
+        let pressed = try XCTUnwrap(mockRouter.pushedViewController as? ClearPrivateDataTableViewController)
+
+        XCTAssertEqual(Set(routed.browserDataTransferActions.keys), [.import])
+        XCTAssertEqual(Set(pressed.browserDataTransferActions.keys), [.import])
+    }
+
+    func testImportAction_recordsOneTapEventWithoutExtras() throws {
+        let gleanWrapper = MockGleanWrapper()
+        let subject = createSubject(gleanWrapper: gleanWrapper)
+        subject.start(with: .clearPrivateData)
+        let viewController = try XCTUnwrap(mockRouter.pushedViewController as? ClearPrivateDataTableViewController)
+
+        viewController.browserDataTransferActions[.import]?()
+
+        let savedMetric = try XCTUnwrap(gleanWrapper.savedEvents.first as? EventMetricType<NoExtras>)
+        XCTAssert(savedMetric === GleanMetrics.SettingsBrowserDataTransfer.importButtonTapped)
+        XCTAssertEqual(gleanWrapper.recordEventNoExtraCalled, 1)
+        XCTAssertEqual(gleanWrapper.recordEventCalled, 0)
+    }
+
     func testFxaSettingsRoute_showsFxaSettingsPage() throws {
         let subject = createSubject()
 
@@ -132,6 +163,53 @@ final class SettingsCoordinatorTests: XCTestCase {
         XCTAssertTrue(mockRouter.pushedViewController is WallpaperSettingsViewController)
     }
 
+    func testPressedAddCustomWallpaper_addsCustomWallpaperChild() {
+        let subject = createSubject()
+
+        subject.pressedAddCustomWallpaper(onLoadingFinished: {}, onWallpaperSet: {})
+
+        XCTAssertEqual(subject.childCoordinators.count, 1)
+        XCTAssertTrue(subject.childCoordinators.first is CustomWallpaperCoordinator)
+    }
+
+    func testPressedAddCustomWallpaper_withCustomWallpapersDisabled_doesNotAddChild() {
+        featureFlags.enabledFlags = []
+        let subject = createSubject()
+
+        subject.pressedAddCustomWallpaper(onLoadingFinished: {}, onWallpaperSet: {})
+
+        XCTAssertTrue(subject.childCoordinators.isEmpty)
+    }
+
+    func testPressedAddCustomWallpaper_calledTwice_addsSingleChild() {
+        let subject = createSubject()
+
+        subject.pressedAddCustomWallpaper(onLoadingFinished: {}, onWallpaperSet: {})
+        subject.pressedAddCustomWallpaper(onLoadingFinished: {}, onWallpaperSet: {})
+
+        XCTAssertEqual(subject.childCoordinators.count, 1)
+    }
+
+    func testVPNSettingsRoute_featureEnabled_showsVPNSettingsPage() throws {
+        featureFlags.enabledFlags = [.vpnFeature]
+        let subject = createSubject()
+
+        subject.start(with: .vpn)
+
+        XCTAssertEqual(mockRouter.pushCalled, 1)
+        XCTAssertTrue(mockRouter.pushedViewController is VPNSettingsViewController)
+    }
+
+    func testVPNSettingsRoute_featureDisabled_staysOnGeneralSettings() throws {
+        featureFlags.enabledFlags = []
+        let subject = createSubject()
+
+        subject.start(with: .vpn)
+
+        XCTAssertEqual(mockRouter.pushCalled, 0)
+        XCTAssertNil(mockRouter.pushedViewController)
+    }
+
     func testContentBlockerSettingsRoute_showsContentBlockerSettingsPage() throws {
         let subject = createSubject()
 
@@ -147,7 +225,9 @@ final class SettingsCoordinatorTests: XCTestCase {
         subject.start(with: .browser)
 
         XCTAssertEqual(mockRouter.pushCalled, 1)
-        XCTAssertTrue(mockRouter.pushedViewController is BrowsingSettingsViewController)
+        let viewController = mockRouter.pushedViewController as? BrowsingSettingsViewController
+        XCTAssertNotNil(viewController)
+        XCTAssertTrue(viewController?.parentCoordinator === subject)
     }
 
     func testToolbarSettingsRoute_showsToolbarSettingsPage() throws {
@@ -184,6 +264,73 @@ final class SettingsCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(mockRouter.pushCalled, 1)
         XCTAssertTrue(mockRouter.pushedViewController is UIHostingController<AppIconSelectionView>)
+    }
+
+    func testAppIconSettingsRoute_whenStackIsDeep_replacesNavigationStack() throws {
+        let subject = createSubject()
+        let root = try XCTUnwrap(mockRouter.rootViewController)
+        let navigationController = try XCTUnwrap(mockRouter.navigationController as? MockNavigationController)
+        navigationController.viewControllers = [root, UIViewController()]
+
+        subject.handle(route: .settings(section: .appIcon))
+
+        XCTAssertEqual(mockRouter.pushCalled, 0)
+        XCTAssertEqual(navigationController.setViewControllersCalled, 1)
+        XCTAssertEqual(navigationController.viewControllers.count, 2)
+        XCTAssertTrue(navigationController.viewControllers.first === root)
+        XCTAssertTrue(navigationController.viewControllers.last is UIHostingController<AppIconSelectionView>)
+    }
+
+    func testAppIconSettingsRoute_whenAlreadyOnAppIcon_doesNotPushDuplicate() throws {
+        let subject = createSubject()
+        let root = try XCTUnwrap(mockRouter.rootViewController)
+        let navigationController = try XCTUnwrap(mockRouter.navigationController as? MockNavigationController)
+        let existingAppIcon = UIHostingController(
+            rootView: AppIconSelectionView(windowUUID: .XCTestDefaultUUID)
+        )
+        navigationController.viewControllers = [root, existingAppIcon]
+
+        subject.handle(route: .settings(section: .appIcon))
+
+        XCTAssertEqual(mockRouter.pushCalled, 0)
+        XCTAssertEqual(navigationController.viewControllers.count, 2)
+        XCTAssertTrue(navigationController.viewControllers.first === root)
+        XCTAssertTrue(navigationController.viewControllers.last is UIHostingController<AppIconSelectionView>)
+    }
+
+    func testAppIconSettingsRoute_calledTwice_pushesOnlyOnce() throws {
+        let subject = createSubject()
+
+        subject.start(with: .appIcon)
+        subject.start(with: .appIcon)
+
+        XCTAssertEqual(mockRouter.pushCalled, 1)
+    }
+
+    func testGeneralSettingsRoute_whenStackIsDeep_popsToRoot() throws {
+        let subject = createSubject()
+        let root = try XCTUnwrap(mockRouter.rootViewController)
+        let navigationController = try XCTUnwrap(mockRouter.navigationController as? MockNavigationController)
+        navigationController.viewControllers = [root, UIViewController()]
+
+        subject.handle(route: .settings(section: .general))
+
+        XCTAssertEqual(mockRouter.popToViewControllerCalled, 1)
+        XCTAssertEqual(mockRouter.pushCalled, 0)
+        XCTAssertEqual(navigationController.setViewControllersCalled, 0)
+    }
+
+    func testHandleSettingsRoute_whenStackIsDeep_replacesNavigationStack() throws {
+        let subject = createSubject()
+        let root = try XCTUnwrap(mockRouter.rootViewController)
+        let navigationController = try XCTUnwrap(mockRouter.navigationController as? MockNavigationController)
+        navigationController.viewControllers = [root, UIViewController()]
+
+        _ = testCanHandleAndHandle(subject, route: .settings(section: .appIcon))
+
+        XCTAssertEqual(mockRouter.pushCalled, 0)
+        XCTAssertEqual(navigationController.setViewControllersCalled, 1)
+        XCTAssertTrue(navigationController.viewControllers.last is UIHostingController<AppIconSelectionView>)
     }
 
     // MARK: - Delegate
@@ -251,7 +398,8 @@ final class SettingsCoordinatorTests: XCTestCase {
         subject.showDevicePassCode()
 
         XCTAssertEqual(mockRouter.pushCalled, 1)
-        XCTAssertTrue(mockRouter.pushedViewController is DevicePasscodeRequiredViewController)
+        let passcodeViewController = mockRouter.pushedViewController as? DevicePasscodeRequiredViewController
+        XCTAssertEqual(passcodeViewController?.shouldUsePrivateOverride, true)
     }
 
     func testCreditCardSettings_showsCreditCardVC() {
@@ -261,6 +409,15 @@ final class SettingsCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(mockRouter.pushCalled, 1)
         XCTAssertTrue(mockRouter.pushedViewController is CreditCardSettingsViewController)
+    }
+
+    func testShowDebugSettings_showsDebugSettingsVC() {
+        let subject = createSubject()
+
+        subject.showDebugSettings()
+
+        XCTAssertEqual(mockRouter.pushCalled, 1)
+        XCTAssertTrue(mockRouter.pushedViewController is DebugSettingsTableViewController)
     }
 
     func testShowExperimentSettings_showsExperimentVC() {
@@ -479,12 +636,35 @@ final class SettingsCoordinatorTests: XCTestCase {
         XCTAssertTrue(mockRouter.pushedViewController is ContentBlockerSettingViewController)
     }
 
+    func testPrivacySettingsDelegate_pushedVPN() {
+        let subject = createSubject()
+
+        subject.pressedVPN()
+
+        XCTAssertEqual(mockRouter.pushCalled, 1)
+        XCTAssertTrue(mockRouter.pushedViewController is VPNSettingsViewController)
+    }
+
     func testPrivacySettingsDelegate_handlePasswordRoute() {
         let subject = createSubject()
         subject.settingsViewController = mockSettingsVC
 
         subject.pressedPasswords()
 
+        XCTAssertEqual(mockSettingsVC.handleRouteCalled, 1)
+        XCTAssertEqual(mockSettingsVC.savedRoute, .password)
+    }
+
+    func testPasswordSettingsRoute_whenStackIsDeep_handlesWithoutPopping() throws {
+        let subject = createSubject()
+        subject.settingsViewController = mockSettingsVC
+        let root = try XCTUnwrap(mockRouter.rootViewController)
+        let navigationController = try XCTUnwrap(mockRouter.navigationController as? MockNavigationController)
+        navigationController.viewControllers = [root, UIViewController()]
+
+        subject.pressedPasswords()
+
+        XCTAssertEqual(mockRouter.popToViewControllerCalled, 0)
         XCTAssertEqual(mockSettingsVC.handleRouteCalled, 1)
         XCTAssertEqual(mockSettingsVC.savedRoute, .password)
     }
@@ -591,15 +771,16 @@ final class SettingsCoordinatorTests: XCTestCase {
     }
 
     // MARK: - Helper
-    func createSubject() -> SettingsCoordinator {
+    func createSubject(gleanWrapper: GleanWrapper = DefaultGleanWrapper()) -> SettingsCoordinator {
         let subject = SettingsCoordinator(
             router: mockRouter,
             wallpaperManager: wallpaperManager,
             tabManager: MockTabManager(),
             relayController: MockRelayController(),
             gleanUsageReportingMetricsService: MockGleanUsageReportingMetricsService(
-                profile: MockProfile()
-            )
+                profile: makeProfile()
+            ),
+            gleanWrapper: gleanWrapper
         )
         trackForMemoryLeaks(subject)
         return subject
@@ -612,8 +793,10 @@ final class SettingsCoordinatorTests: XCTestCase {
     }
 
     private func setLanguagePickerEnabled(_ enabled: Bool) {
-        FxNimbus.shared.features.translationsFeature.with { _, _ in
-            TranslationsFeature(languagePickerEnabled: enabled)
+        if enabled {
+            featureFlags.enabledFlags.insert(.translationLanguagePicker)
+        } else {
+            featureFlags.enabledFlags.remove(.translationLanguagePicker)
         }
     }
 }

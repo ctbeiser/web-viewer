@@ -25,7 +25,7 @@
 
 set -euo pipefail
 
-GLEAN_PARSER_VERSION=18.0
+GLEAN_PARSER_VERSION=22.0
 
 # CMDNAME is used in the usage text below.
 # shellcheck disable=SC2034
@@ -74,28 +74,21 @@ cleanup_tmp_dirs() {
     done
 }
 
-ensure_python_package() {
-    local module_name="$1"
-    local version_prefix="$2"
-    local package_requirement="$3"
-
-    if ! "${VENVDIR}"/bin/python - "$module_name" "$version_prefix" <<'PY'
-import importlib
+ensure_glean_parser() {
+    if ! "${VENVDIR}"/bin/python - "$GLEAN_PARSER_VERSION" <<'PY'
 import sys
 
-module_name = sys.argv[1]
-expected_prefix = sys.argv[2]
-
 try:
-    module = importlib.import_module(module_name)
-except Exception:
+    import glean_parser
+    major, minor = map(int, glean_parser.__version__.split(".")[:2])
+except (ImportError, ValueError):
     sys.exit(1)
 
-version = getattr(module, "__version__", "")
-sys.exit(0 if version.startswith(f"{expected_prefix}.") else 1)
+required_major, required_minor = map(int, sys.argv[1].split("."))
+sys.exit(0 if major == required_major and minor >= required_minor else 1)
 PY
     then
-        "${VENVDIR}"/bin/pip install --upgrade "${package_requirement}"
+        "${VENVDIR}"/bin/pip install --upgrade "glean_parser~=$GLEAN_PARSER_VERSION"
     fi
 }
 
@@ -224,8 +217,8 @@ fi
 
 VENVDIR="${SOURCE_ROOT}/.venv"
 
-[ -x "${VENVDIR}/bin/python" ] || python3 -m venv "${VENVDIR}"
-ensure_python_package "glean_parser" "$GLEAN_PARSER_VERSION" "glean_parser~=$GLEAN_PARSER_VERSION"
+[ -x "${VENVDIR}/bin/python" ] || python3 -m venv --clear "${VENVDIR}"
+ensure_glean_parser
 
 # Run the glinter
 # Turn its warnings into warnings visible in Xcode (but don't do for the success message)

@@ -3,7 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Common
-import CopyWithUpdates
+import ModifiedCopy
 import Foundation
 import Redux
 import Shared
@@ -11,7 +11,7 @@ import Shared
 /// State for the top sites section that is used in the homepage
 /// The state does not only contain the top sites list, but needs to also know about the number of rows
 /// and tiles per row in order to only show a specific amount of the top sites data.
-@CopyWithUpdates
+@Copyable
 struct TopSitesSectionState: StateType, Equatable {
     var windowUUID: WindowUUID
     let topSitesData: [TopSiteConfiguration]
@@ -20,16 +20,7 @@ struct TopSitesSectionState: StateType, Equatable {
     let shouldShowSection: Bool
     let shouldShowSectionHeader: Bool
     let shouldShowAddShortcutTile: Bool
-
-    struct Constants {
-        static let sectionHeaderConfiguration = SectionHeaderConfiguration(
-            title: .FirefoxHomepage.Shortcuts.SectionTitle,
-            a11yIdentifier: AccessibilityIdentifiers.FirefoxHomepage.SectionTitles.topSites,
-            isButtonHidden: false,
-            buttonA11yIdentifier: AccessibilityIdentifiers.FirefoxHomepage.MoreButtons.shortcuts,
-            buttonTitle: .BookmarksSavedShowAllText
-        )
-    }
+    let hasRetrievedTopSites: Bool
 
     init(profile: Profile = AppContainer.shared.resolve(), windowUUID: WindowUUID) {
         let preferredNumberOfRows = profile.prefs.intForKey(PrefsKeys.NumberOfTopSiteRows)
@@ -44,7 +35,8 @@ struct TopSitesSectionState: StateType, Equatable {
             numberOfTilesPerRow: TopSitesSectionLayoutProvider.UX.minCards,
             shouldShowSection: shouldShowSection,
             shouldShowSectionHeader: false,
-            shouldShowAddShortcutTile: false
+            shouldShowAddShortcutTile: false,
+            hasRetrievedTopSites: false
         )
     }
 
@@ -55,7 +47,8 @@ struct TopSitesSectionState: StateType, Equatable {
         numberOfTilesPerRow: Int,
         shouldShowSection: Bool,
         shouldShowSectionHeader: Bool,
-        shouldShowAddShortcutTile: Bool
+        shouldShowAddShortcutTile: Bool,
+        hasRetrievedTopSites: Bool
     ) {
         self.windowUUID = windowUUID
         self.topSitesData = topSitesData
@@ -64,9 +57,17 @@ struct TopSitesSectionState: StateType, Equatable {
         self.shouldShowSection = shouldShowSection
         self.shouldShowSectionHeader = shouldShowSectionHeader
         self.shouldShowAddShortcutTile = shouldShowAddShortcutTile
+        self.hasRetrievedTopSites = hasRetrievedTopSites
     }
 
-    static let reducer: Reducer<Self> = { state, action in
+    static let reducer: Reducer<Self> = (legacyReducer, modernReducer)
+
+    static let modernReducer: ReducerMethod<Self> = { state, action, actionWindowUUID in
+        // Does not handle any modern actions
+        return defaultState(from: state)
+    }
+
+    static let legacyReducer: LegacyReducerMethod<Self> = { state, action in
         guard action.windowUUID == .unavailable || action.windowUUID == state.windowUUID
         else {
             return defaultState(from: state)
@@ -101,11 +102,11 @@ struct TopSitesSectionState: StateType, Equatable {
             shouldShowAddShortcutTile: shouldShowAddShortcutTile
         )
 
-        return state.copyWithUpdates(
-            topSitesData: sites,
-            shouldShowSectionHeader: shouldShowSectionHeader,
-            shouldShowAddShortcutTile: shouldShowAddShortcutTile
-        )
+        return state
+            .copy(topSitesData: sites)
+            .copy(shouldShowSectionHeader: shouldShowSectionHeader)
+            .copy(shouldShowAddShortcutTile: shouldShowAddShortcutTile)
+            .copy(hasRetrievedTopSites: true)
     }
 
     private static func handleUpdatedNumberOfRowsAction(action: Action, state: Self) -> TopSitesSectionState {
@@ -122,10 +123,9 @@ struct TopSitesSectionState: StateType, Equatable {
             shouldShowAddShortcutTile: state.shouldShowAddShortcutTile
         )
 
-        return state.copyWithUpdates(
-            numberOfRows: numberOfRows,
-            shouldShowSectionHeader: shouldShowSectionHeader
-        )
+        return state
+            .copy(numberOfRows: numberOfRows)
+            .copy(shouldShowSectionHeader: shouldShowSectionHeader)
     }
 
     private static func handleViewChangeAction(action: Action, state: Self) -> TopSitesSectionState {
@@ -142,10 +142,9 @@ struct TopSitesSectionState: StateType, Equatable {
             shouldShowAddShortcutTile: state.shouldShowAddShortcutTile
         )
 
-        return state.copyWithUpdates(
-            numberOfTilesPerRow: numberOfTilesPerRow,
-            shouldShowSectionHeader: shouldShowSectionHeader
-        )
+        return state
+            .copy(numberOfTilesPerRow: numberOfTilesPerRow)
+            .copy(shouldShowSectionHeader: shouldShowSectionHeader)
     }
 
     private static func handleToggleShowSectionSettingAction(action: Action, state: Self) -> TopSitesSectionState {
@@ -155,13 +154,22 @@ struct TopSitesSectionState: StateType, Equatable {
             return defaultState(from: state)
         }
 
-        return state.copyWithUpdates(
+        return state.copy(
             shouldShowSection: isEnabled
         )
     }
 
     static func defaultState(from state: TopSitesSectionState) -> TopSitesSectionState {
-        return state.copyWithUpdates()
+        return TopSitesSectionState(
+            windowUUID: state.windowUUID,
+            topSitesData: state.topSitesData,
+            numberOfRows: state.numberOfRows,
+            numberOfTilesPerRow: state.numberOfTilesPerRow,
+            shouldShowSection: state.shouldShowSection,
+            shouldShowSectionHeader: state.shouldShowSectionHeader,
+            shouldShowAddShortcutTile: state.shouldShowAddShortcutTile,
+            hasRetrievedTopSites: state.hasRetrievedTopSites
+        )
     }
 
     /// Shows the shortcuts section header with shortcuts library affordance

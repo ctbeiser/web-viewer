@@ -5,7 +5,7 @@
 import Foundation
 @testable import Client
 
-class MockNotificationManager: NotificationManagerProtocol {
+class MockNotificationManager: NotificationManagerProtocol, @unchecked Sendable {
     let wasAuthorizationSuccessful = true
     var requestAuthorizationCalled = false
     var shouldGrantPermission = true
@@ -14,9 +14,6 @@ class MockNotificationManager: NotificationManagerProtocol {
     func requestAuthorization(completion: @escaping @Sendable (Bool, Error?) -> Void) {
         requestAuthorizationCalled = true
         completion(shouldGrantPermission, errorToReturn)
-    }
-
-    func requestAuthorization(completion: @escaping @Sendable (Result<Bool, Error>) -> Void) {
     }
 
     func requestAuthorization() async throws -> Bool {
@@ -36,19 +33,12 @@ class MockNotificationManager: NotificationManagerProtocol {
         return hasPermission
     }
 
-    var scheduledNotifications = 0
-    var scheduleWithDateWasCalled = false
-    func schedule(title: String,
-                  body: String,
-                  id: String,
-                  userInfo: [AnyHashable: Any]?,
-                  categoryIdentifier: String,
-                  date: Date,
-                  repeats: Bool) {
-        scheduledNotifications += 1
-        scheduleWithDateWasCalled = true
+    var hasNoPermissionAndCanAsk = true
+    func hasNoPermissionAndCanAsk() async -> Bool {
+        return hasNoPermissionAndCanAsk
     }
 
+    var scheduledNotifications = 0
     var scheduleWithIntervalWasCalled = false
     func schedule(title: String,
                   body: String,
@@ -61,23 +51,7 @@ class MockNotificationManager: NotificationManagerProtocol {
         scheduleWithIntervalWasCalled = true
     }
 
-    func findDeliveredNotifications() async -> [UNNotification] {
-        return []
-    }
-
     func findDeliveredNotificationForId(id: String) async -> UNNotification? {
         return nil
-    }
-
-    var removeAllPendingNotificationsWasCalled = false
-    func removeAllPendingNotifications() {
-        removeAllPendingNotificationsWasCalled = true
-        scheduledNotifications = 0
-    }
-
-    var removePendingNotificationsWithIdWasCalled = false
-    func removePendingNotificationsWithId(ids: [String]) {
-        scheduledNotifications -= 1
-        removePendingNotificationsWithIdWasCalled = true
     }
 }

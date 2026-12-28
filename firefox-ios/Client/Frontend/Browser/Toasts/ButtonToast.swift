@@ -14,7 +14,7 @@ struct ButtonToastViewModel {
 }
 
 class ButtonToast: Toast {
-    struct UX {
+    enum UX {
         static let delay = DispatchTimeInterval.milliseconds(900)
         static let stackViewSpacing: CGFloat = 8
         static let spacing: CGFloat = 8
@@ -146,8 +146,9 @@ class ButtonToast: Toast {
         titleLabel.textColor = theme.colors.textInverted
         descriptionLabel.textColor = theme.colors.textInverted
         imageView.tintColor = theme.colors.textInverted
-        roundedButton.setTitleColor(theme.colors.textInverted, for: [])
-        roundedButton.layer.borderColor = theme.colors.borderInverted.cgColor
+        roundedButton.setTitleColor(theme.isNova ? theme.colors.textToast : theme.colors.textInverted, for: [])
+        let borderColor = theme.isNova ? theme.colors.borderAccentToast : theme.colors.borderInverted
+        roundedButton.layer.borderColor = borderColor.cgColor
     }
 
     override func adjustLayoutForA11ySizeCategory() {
@@ -173,7 +174,6 @@ class ButtonToast: Toast {
     }
 }
 
-@available(iOS 16.0, *)
 class PasteControlToast: ButtonToast {
     private var theme: Theme?
     private var pasteControlTarget: UIViewController?
@@ -210,6 +210,7 @@ class PasteControlToast: ButtonToast {
 
     override func applyTheme(theme: Theme) {
         super.applyTheme(theme: theme)
-        pasteControl.layer.borderColor = theme.colors.borderInverted.cgColor
+        let borderColor = theme.isNova ? theme.colors.borderAccentToast : theme.colors.borderInverted
+        pasteControl.layer.borderColor = borderColor.cgColor
     }
 }

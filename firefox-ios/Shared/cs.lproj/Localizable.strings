@@ -1501,6 +1501,9 @@
 /* Button label that appears in the settings to prompt the user to sign in to Firefox for iOS sync service to sync and save data. */
 "Settings.Sync.ButtonTitle.v103" = "Synchronizovat a ukládat data";
 
+/* In the settings account row, shown transiently while the user is being signed out of their account. */
+"Settings.Sync.SigningOut.Title.v154" = "Probíhá odhlášení…";
+
 /* Title for the page where the user sign in to their Firefox Sync account. */
 "Settings.Sync.SignInView.Title.v103" = "Synchronizace a ukládání dat";
 
@@ -1551,6 +1554,9 @@
 
 /* Footer information for tracker protection level. */
 "Settings.TrackingProtection.ProtectionLevel.Footer.Lock" = "Pokud web nefunguje podle očekávání, klepněte na zámek v adresním řádku a vypněte pro danou stránku rozšířenou ochranu proti sledování.";
+
+/* Footer information for tracker protection level. */
+"Settings.TrackingProtection.ProtectionLevel.Footer.Strict.v161" = "Pokud stránka nefunguje správně, otevřete nabídku a zkuste vypnout rozšířenou ochranu proti sledování.";
 
 /* Description for standard level tracker protection */
 "Settings.TrackingProtection.ProtectionLevelStandard.Description" = "Povoluje některé sledující reklamy pro správné fungování stránek.";
@@ -1739,7 +1745,7 @@
 "Toolbar.Menu.CloseAllTabs" = "Zavřít všechny panely";
 
 /* Button shown in editing mode to remove this site from the top sites panel. %@ is the title of the site. */
-"TopSites.RemovePage.Button" = "Odebrat stránku - %@";
+"TopSites.RemovePage.Button" = "Odebrat stránku – %@";
 
 /* Button to disallow the page to be translated to the user locale language */
 "TranslationToastHandler.PromptTranslate.Cancel" = "Ne";

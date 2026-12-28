@@ -16,7 +16,7 @@ final class SSLWarningScreen {
 
     func waitForWarning() {
         let warning = sel.WARNING_MESSAGE.element(in: app)
-        BaseTestCase().mozWaitForElementToExist(warning)
+        BaseTestCase().mozWaitForElementToExist(warning, timeout: TIMEOUT_LONG)
     }
 
     func assertWarningVisible() {
@@ -41,8 +41,10 @@ final class SSLWarningScreen {
         sel.VISIT_SITE_ANYWAY_LINK.element(in: app).waitAndTap()
     }
 
-    func waitForPageToLoadAfterBypass() {
-        let domain = sel.PAGE_DOMAIN.element(in: app)
-        BaseTestCase().mozWaitForElementToExist(domain, timeout: TIMEOUT_LONG)
+    func waitForUntrustedTestSiteToLoad() {
+        waitForWarningToDisappear()
+        let urlField = sel.PAGE_DOMAIN.element(in: app)
+        BaseTestCase().mozWaitForValueContains(urlField, value: UntrustedHTTPSServer.host, timeout: TIMEOUT_LONG)
+        BaseTestCase().mozWaitForElementToExist(sel.UNTRUSTED_PAGE_HEADING.element(in: app), timeout: TIMEOUT_LONG)
     }
 }

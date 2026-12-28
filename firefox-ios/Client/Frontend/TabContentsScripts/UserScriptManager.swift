@@ -3,6 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import WebKit
+import WebEngine
 
 @MainActor
 class UserScriptManager {
@@ -23,6 +24,10 @@ class UserScriptManager {
         injectionTime: .atDocumentEnd,
         forMainFrameOnly: true,
         in: .world(name: NightModeHelper.name()))
+    private let backgroundAudioUserScript = WKUserScript.createInPageContentWorld(
+        source: "window.__firefoxBackgroundAudioEnabled = true",
+        injectionTime: .atDocumentStart,
+        forMainFrameOnly: false)
     private let printHelperUserScript = WKUserScript.createInPageContentWorld(
         source: "window.print = function () { window.webkit.messageHandlers.printHandler.postMessage({}) }",
         injectionTime: .atDocumentEnd,
@@ -85,6 +90,17 @@ class UserScriptManager {
             scripts[autofillName] = userScript
         }
 
+        // Only injected while the VPN proxy is on. See `ProxyLeakGuardHelper`.
+        let proxyLeakGuardName = "ProxyLeakGuard\(name)"
+        if let source = UserScriptManager.getScriptSource(proxyLeakGuardName) {
+            let wrappedSource = "(function() { const APP_ID_TOKEN = '\(UserScriptManager.appIdToken)'; \(source) })()"
+            scripts[proxyLeakGuardName] = WKUserScript.createInPageContentWorld(
+                source: wrappedSource,
+                injectionTime: injectionTime,
+                forMainFrameOnly: mainFrameOnly
+            )
+        }
+
         let webcompatName = "Webcompat\(name)"
         if let source = UserScriptManager.getScriptSource(webcompatName) {
             let wrappedSource = "(function() { const APP_ID_TOKEN = '\(UserScriptManager.appIdToken)'; \(source) })()"
@@ -104,7 +120,11 @@ class UserScriptManager {
         return try? NSString(contentsOfFile: path, encoding: String.Encoding.utf8.rawValue) as String
     }
 
-    public func injectUserScriptsIntoWebView(_ webView: WKWebView?, nightMode: Bool, noImageMode: Bool) {
+    public func injectUserScriptsIntoWebView(_ webView: WKWebView?,
+                                             nightMode: Bool,
+                                             noImageMode: Bool,
+                                             backgroundAudio: Bool,
+                                             isProxyEnabled: Bool = DefaultWKEngineConfigurationProvider.isProxyEnabled) {
         // Start off by ensuring that any previously-added user scripts are
         // removed to prevent the same script from being injected twice.
         webView?.configuration.userContentController.removeAllUserScripts()
@@ -136,6 +156,10 @@ class UserScriptManager {
             if let webcompatUserScript = compiledUserScripts[webcompatName] {
                 webView?.configuration.userContentController.addUserScript(webcompatUserScript)
             }
+
+            if isProxyEnabled, let proxyLeakGuardScript = compiledUserScripts["ProxyLeakGuard\(name)"] {
+                webView?.configuration.userContentController.addUserScript(proxyLeakGuardScript)
+            }
         }
         // Inject the Print Helper. This needs to be in the `page` content world in order to hook `window.print()`.
         webView?.configuration.userContentController.addUserScript(printHelperUserScript)
@@ -148,6 +172,9 @@ class UserScriptManager {
         // that it gets enabled immediately when the DOM loads.
         if noImageMode {
             webView?.configuration.userContentController.addUserScript(noImageModeUserScript)
+        }
+        if backgroundAudio {
+            webView?.configuration.userContentController.addUserScript(backgroundAudioUserScript)
         }
     }
 }

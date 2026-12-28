@@ -19,15 +19,24 @@ struct NavigationToolbarContainerModel: Equatable {
     }
 
     @MainActor
-    init(state: ToolbarState, windowUUID: WindowUUID) {
-        self.displayBorder = state.navigationToolbar.displayBorder
+    init(
+        lens: AddressToolbarContainerLens,
+        longPressMenuProvider: @escaping @MainActor (ToolbarActionConfiguration.ActionType) -> UIMenu? = { _ in nil },
+        windowUUID: WindowUUID
+    ) {
+        let state = lens.toolbarState
+        self.displayBorder = lens.displayNavBorder
         self.canShowNavigationHint = state.canShowNavigationHint
         self.isTranslucent = state.isTranslucent
-        self.actions = state.navigationToolbar.actions.map { action in
-            ToolbarElement(
+        self.actions = lens.navigationToolbarActions.map { action in
+            let action = TabGroupsToolbarButtonViewModel.configure(action, configuration: state.tabGroupsButton)
+            return ToolbarElement(
                 iconName: action.iconName,
                 title: action.actionLabel,
                 badgeImageName: action.badgeImageName,
+                bottomLeadingBadgeImage: action.bottomLeadingBadgeImage,
+                bottomLeadingBadgeShadowColor: action.bottomLeadingBadgeShadowColor,
+                usesFramedTabThumbnails: action.usesFramedTabThumbnails,
                 maskImageName: action.maskImageName,
                 numberOfTabs: action.numberOfTabs,
                 isEnabled: action.isEnabled,
@@ -42,13 +51,14 @@ struct NavigationToolbarContainerModel: Equatable {
                 a11yCustomActionName: action.a11yCustomActionName,
                 a11yCustomAction: NavigationToolbarContainerModel.getA11yCustomAction(action: action,
                                                                                       windowUUID: windowUUID),
-                hasLongPressAction: action.canPerformLongPressAction(isShowingTopTabs: state.isShowingTopTabs),
+                longPressBehavior: NavigationToolbarContainerModel.makeLongPressBehavior(
+                    action: action,
+                    longPressMenuProvider: longPressMenuProvider,
+                    windowUUID: windowUUID
+                ),
                 previousTabScreenshot: action.previousTabScreenshot,
                 nextTabScreenshot: action.nextTabScreenshot,
-                onSelected: NavigationToolbarContainerModel.getOnSelected(action: action, windowUUID: windowUUID),
-                onLongPress: NavigationToolbarContainerModel.getOnLongPress(action: action,
-                                                                            state: state,
-                                                                            windowUUID: windowUUID)
+                onSelected: NavigationToolbarContainerModel.getOnSelected(action: action, windowUUID: windowUUID)
             )
         }
         self.windowUUID = windowUUID
@@ -77,16 +87,27 @@ struct NavigationToolbarContainerModel: Equatable {
     }
 
     @MainActor
-    private static func getOnLongPress(action: ToolbarActionConfiguration,
-                                       state: ToolbarState,
-                                       windowUUID: WindowUUID) -> ((UIButton) -> Void)? {
-        return action.canPerformLongPressAction(isShowingTopTabs: state.isShowingTopTabs) ? { button in
-            let action = ToolbarMiddlewareAction(buttonType: action.actionType,
-                                                 buttonTapped: button,
-                                                 gestureType: .longPress,
-                                                 windowUUID: windowUUID,
-                                                 actionType: ToolbarMiddlewareActionType.didTapButton)
-            store.dispatch(action)
-        } : nil
+    private static func makeLongPressBehavior(
+        action: ToolbarActionConfiguration,
+        longPressMenuProvider: @escaping @MainActor (ToolbarActionConfiguration.ActionType) -> UIMenu?,
+        windowUUID: WindowUUID
+    ) -> ToolbarLongPressBehavior {
+        guard action.canPerformLongPressAction else {
+            return .none
+        }
+
+        switch action.actionType {
+        case .tabs, .newTab:
+            return .menu { longPressMenuProvider(action.actionType) }
+        default:
+            return .action { button in
+                let action = ToolbarMiddlewareAction(buttonType: action.actionType,
+                                                     buttonTapped: button,
+                                                     gestureType: .longPress,
+                                                     windowUUID: windowUUID,
+                                                     actionType: ToolbarMiddlewareActionType.didTapButton)
+                store.dispatch(action)
+            }
+        }
     }
 }

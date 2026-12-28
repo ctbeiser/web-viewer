@@ -5,105 +5,101 @@
 import UIKit
 import Common
 import Shared
+import ComponentLibrary
 
+// TODO: - FXIOS-16295 improve VoiceOver by adding notification announcement before and after recording.
 public final class QuickAnswersViewController: UIViewController, Themeable {
-    private struct UX {
-        static let closeButtonSidePadding: CGFloat = 16.0
-        static let closeButtonPadding: CGFloat = 13.0
-        static let closeButtonContentInset = NSDirectionalEdgeInsets(
-            top: UX.closeButtonPadding,
-            leading: UX.closeButtonPadding,
-            bottom: UX.closeButtonPadding,
-            trailing: UX.closeButtonPadding
-        )
-        static let recordWaveEffectSize: CGFloat = 400.0
-        static let recordWaveEffectBottomPadding = recordWaveEffectSize / 3.0
-        static let audioWaveformSize = CGSize(width: 18.0, height: 25.0)
-        static let contentViewTopPadding: CGFloat = 32.0
-        static let contentViewBottomPadding: CGFloat = 12.0
-        static let contentViewHorizontalPadding: CGFloat = 24.0
-        static let privacyButtonContentInset = NSDirectionalEdgeInsets(
-            top: 8.0,
-            leading: 8.0,
-            bottom: 8.0,
-            trailing: 12.0
-        )
-        static let privacyButtonImagePadding: CGFloat = 4.0
-        static let privacyButtonCornerRadius: CGFloat = 16.0
-        static let privacyButtonImageName = "shield"
+    private enum UX {
+        static let titleFadeDuration: TimeInterval = 0.1
+        static let presentationNavigationBarOffset: CGFloat = -20.0
+        static let backdropFadeDuration: TimeInterval = 0.2
+        static let followUpButtonSize: CGFloat = 62.0
+        static let followUpFadeOutDuration: TimeInterval = 0.3
+        static let followUpFadeInDuration: TimeInterval = 0.2
+        static let resultBlobsFadeDelay: TimeInterval = 0.2
     }
 
     // MARK: - Properties
-    private let backgroundBlur: UIVisualEffectView = .build {
-        $0.effect = UIBlurEffect(style: .systemUltraThinMaterial)
-    }
-    private let backgroundRecordEffect: GradientCircleView = .build()
-    private let audioWaveform: AudioWaveformView = .build()
-    private lazy var closeButton: UIButton = .build {
-        if #available(iOS 26, *) {
-            $0.configuration = .prominentGlass()
-        } else {
-            $0.configuration = .filled()
-        }
-        $0.configuration?.cornerStyle = .capsule
-        $0.configuration?.image = UIImage(named: StandardImageIdentifiers.Large.cross)?.withRenderingMode(.alwaysTemplate)
-        $0.configuration?.contentInsets = UX.closeButtonContentInset
+    private lazy var backgroundEffectView = AIBackgroundEffectView(parentController: self)
+    private lazy var closeButton: UIButton = .build { [weak self] in
+        $0.setImage(
+            UIImage(named: StandardImageIdentifiers.Large.cross)?.withRenderingMode(.alwaysTemplate),
+            for: .normal
+        )
         $0.addAction(
-            UIAction(handler: { [weak self] _ in
-                self?.navigationHandler?.dismissQuickAnswers(with: nil)
+            UIAction(handler: { _ in
+                self?.dismiss(with: nil)
             }),
             for: .touchUpInside
         )
     }
-    private let privacyButton: UIButton = .build {
-        if #available(iOS 26, *) {
-            $0.configuration = .prominentGlass()
-        } else {
-            $0.configuration = .filled()
-        }
-        $0.configuration?.image = UIImage(
-            named: UX.privacyButtonImageName,
-            in: .module,
-            with: nil
-        )
-        // TODO: - FXIOS-14720 Add Strings and accessibility ids
-        $0.configuration?.attributedTitle = AttributedString(
-            "Protected by Firefox",
-            attributes: AttributeContainer([.font: FXFontStyles.Regular.body.scaledFont()])
-        )
-        $0.configuration?.imagePadding = UX.privacyButtonImagePadding
-        $0.configuration?.contentInsets = UX.privacyButtonContentInset
-        $0.configuration?.cornerStyle = .fixed
-        $0.configuration?.background.cornerRadius = UX.privacyButtonCornerRadius
+    private let titleLabel: UILabel = .build {
+        $0.font = FXFontStyles.Bold.body.scaledFont()
+        $0.adjustsFontForContentSizeCategory = true
+        $0.alpha = 0.0
     }
-    private let contentView: QuickAnswersContentView = .build()
-    private let transitionAnimator: TransitionAnimator
+    private lazy var followUpButton: QuickAnswersEntryPointButton = .build(nil) { [weak self] in
+        QuickAnswersEntryPointButton {
+            self?.startFollowUp()
+        }
+    }
+    private var followUpButtonTitle: String {
+        return viewModel.supportsFollowUpQuestions
+            ? stringsConfiguration.contentView.followUpButton
+            : stringsConfiguration.contentView.newQuestionButton
+    }
+    /// Replaced by a new instance for each question asked after an answer, so no state from the previous one leaks.
+    private lazy var contentView = makeContentView(isFollowUpQuestion: false)
+    private let transitionDelegate: OptInTransitionAnimator
 
     public let themeManager: any ThemeManager
     public var currentWindowUUID: WindowUUID?
     public var themeListenerCancellable: Any?
+    private let windowUUID: WindowUUID
     private let notificationCenter: NotificationProtocol
     private weak var navigationHandler: QuickAnswersNavigationHandler?
     private let viewModel: QuickAnswersViewModel
+    private let learnMoreURL: URL?
+    private let stringsConfiguration: QuickAnswersViewConfiguration
     private lazy var errorHandler = ErrorHandler(
         presenter: self,
-        navigationHandler: navigationHandler
+        strings: stringsConfiguration.errors,
+        onDismiss: { [weak self] in
+            self?.dismiss(with: nil)
+        }
+    )
+    private lazy var privacyTipPresenter = QuickAnswersPrivacyTipPresenter(
+        presenter: self,
+        strings: stringsConfiguration.privacyBanner
     )
 
     public convenience init(
         navigationHandler: QuickAnswersNavigationHandler?,
-        presentationTransitionType: QuickAnswersTransitionType = .crossDissolve,
+        transitionType: QuickAnswersTransitionType,
         prefs: Prefs,
+        sessionStorage: QuickAnswersSessionStorage,
         windowUUID: WindowUUID,
         themeManager: any ThemeManager,
+        telemetry: QuickAnswersTelemetry,
+        configFetcher: QuickAnswersConfigFetcher,
+        learnMoreURL: URL?,
+        stringsConfiguration: QuickAnswersViewConfiguration,
         notificationCenter: NotificationProtocol = NotificationCenter.default,
     ) {
         self.init(
             navigationHandler: navigationHandler,
-            viewModel: QuickAnswersViewModel(prefs: prefs),
-            presentationTransitionType: presentationTransitionType,
+            viewModel: QuickAnswersViewModel(
+                prefs: prefs,
+                sessionStorage: sessionStorage,
+                isReturningToAnswer: transitionType == .returnToAnswer,
+                telemetry: telemetry,
+                configFetcher: configFetcher
+            ),
+            transitionType: transitionType,
             windowUUID: windowUUID,
             themeManager: themeManager,
+            learnMoreURL: learnMoreURL,
+            stringsConfiguration: stringsConfiguration,
             notificationCenter: notificationCenter
         )
     }
@@ -111,24 +107,41 @@ public final class QuickAnswersViewController: UIViewController, Themeable {
     init(
         navigationHandler: QuickAnswersNavigationHandler?,
         viewModel: QuickAnswersViewModel,
-        presentationTransitionType: QuickAnswersTransitionType,
+        transitionType: QuickAnswersTransitionType,
         windowUUID: WindowUUID,
         themeManager: any ThemeManager,
+        learnMoreURL: URL?,
+        stringsConfiguration: QuickAnswersViewConfiguration,
         notificationCenter: NotificationProtocol
     ) {
         self.navigationHandler = navigationHandler
         self.currentWindowUUID = windowUUID
+        self.windowUUID = windowUUID
         self.themeManager = themeManager
         self.notificationCenter = notificationCenter
-        self.transitionAnimator = TransitionAnimator(
-            presentationTransitionType: presentationTransitionType,
-            themeManager: themeManager,
-            windowUUID: windowUUID
+        self.stringsConfiguration = stringsConfiguration
+        let returnAnimator = switch transitionType {
+        case let .sourceReveal(sourceRect):
+            ReturnToBrowserTransitionAnimator(
+                isActive: { [weak viewModel] in
+                    viewModel?.hasParkedSession ?? false
+                },
+                fallback: SourceRevealTransitionAnimator(sourceRect: sourceRect, isOptInVisible: viewModel.isOptInRequired)
+            )
+        case .returnToAnswer:
+            ReturnToBrowserTransitionAnimator(isActive: { true }, fallback: nil)
+        }
+        self.transitionDelegate = OptInTransitionAnimator(
+            isOptInSheetPending: { [weak viewModel] in
+                viewModel?.isOptInSheetRequired ?? false
+            },
+            fallback: returnAnimator
         )
         self.viewModel = viewModel
+        self.learnMoreURL = learnMoreURL
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .custom
-        transitioningDelegate = transitionAnimator
+        transitioningDelegate = transitionDelegate
     }
 
     required init?(coder: NSCoder) {
@@ -141,110 +154,293 @@ public final class QuickAnswersViewController: UIViewController, Themeable {
         setupSubviews()
         applyTheme()
         listenForThemeChanges(withNotificationCenter: notificationCenter)
-        registerViewModelUpdates()
+        registerCallbacks()
+        if let session = viewModel.restoredSession {
+            UIView.performWithoutAnimation { showRestoredSession(session) }
+        }
     }
 
     override public func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        backgroundRecordEffect.startAnimating()
-        audioWaveform.startAnimating()
-    }
-
-    override public func viewDidDisappear(_ animated: Bool) {
-        // TODO: FXIOS-14880 - Possibly investigate a better way to call this via view model
-        Task {
-            try await viewModel.stopRecordingVoice()
-        }
-        super.viewDidDisappear(animated)
-    }
-
-    override public func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        contentView.adjustBottomInsets(for: privacyButton.frame.height)
+        guard viewModel.restoredSession == nil else { return }
+        viewModel.startFlow()
     }
 
     private func setupSubviews() {
-        view.addSubviews(
-            backgroundRecordEffect,
-            backgroundBlur,
-            audioWaveform,
-            contentView,
-            closeButton,
-            privacyButton
-        )
-
-        NSLayoutConstraint.activate([
-            closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor,
-                                             constant: UX.closeButtonSidePadding),
-            closeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor,
-                                                  constant: -UX.closeButtonSidePadding),
-
-            audioWaveform.topAnchor.constraint(equalTo: closeButton.bottomAnchor),
-            audioWaveform.heightAnchor.constraint(equalToConstant: UX.audioWaveformSize.height),
-            audioWaveform.widthAnchor.constraint(equalToConstant: UX.audioWaveformSize.width),
-            audioWaveform.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-
-            contentView.topAnchor.constraint(equalTo: audioWaveform.bottomAnchor,
-                                             constant: UX.contentViewTopPadding),
-            contentView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor,
-                                                 constant: UX.contentViewHorizontalPadding),
-            contentView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor,
-                                                  constant: -UX.contentViewHorizontalPadding),
-            contentView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor,
-                                                constant: -UX.contentViewBottomPadding),
-
-            backgroundRecordEffect.widthAnchor.constraint(equalToConstant: UX.recordWaveEffectSize),
-            backgroundRecordEffect.heightAnchor.constraint(equalToConstant: UX.recordWaveEffectSize),
-            backgroundRecordEffect.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            backgroundRecordEffect.bottomAnchor.constraint(equalTo: view.bottomAnchor,
-                                                           constant: UX.recordWaveEffectBottomPadding),
-
-            privacyButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            privacyButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            privacyButton.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor,
-                                                   constant: UX.closeButtonSidePadding),
-            privacyButton.trailingAnchor.constraint(lessThanOrEqualTo: closeButton.leadingAnchor,
-                                                    constant: -UX.closeButtonSidePadding),
-        ])
-        backgroundBlur.pinToSuperview()
+        closeButton.accessibilityLabel = stringsConfiguration.closeAccessibilityLabel
+        closeButton.showsLargeContentViewer = true
+        closeButton.largeContentTitle = stringsConfiguration.closeAccessibilityLabel
+        view.addSubview(backgroundEffectView)
+        navigationItem.leftBarButtonItem = UIBarButtonItem(customView: closeButton)
+        navigationItem.titleView = titleLabel
+        backgroundEffectView.pinToSuperview()
+        installContentView(contentView)
+        if viewModel.feature.isFollowUpEnabled {
+            setupFollowUpToolbar()
+        }
     }
 
-    private func registerViewModelUpdates() {
+    private func makeContentView(isFollowUpQuestion: Bool) -> QuickAnswersContentView {
+        let contentView: QuickAnswersContentView = .build()
+        contentView.configureStrings(stringsConfiguration.contentView, isFollowUpQuestion: isFollowUpQuestion)
+        contentView.onTranscriptVisibilityChange = { [weak self] isTranscriptVisible, transcript in
+            UIView.animate(withDuration: UX.titleFadeDuration) {
+                self?.titleLabel.alpha = isTranscriptVisible ? 0.0 : 1.0
+                self?.titleLabel.text = isTranscriptVisible ? nil : transcript
+            }
+        }
+        contentView.configurePrivacyLink { [weak self] in
+            self?.presentPrivacyTip()
+        }
+        contentView.applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
+        return contentView
+    }
+
+    private func installContentView(_ contentView: QuickAnswersContentView) {
+        view.insertSubview(contentView, aboveSubview: backgroundEffectView)
+        setContentScrollView(contentView.scrollView, for: .top)
+        contentView.pinToSuperview()
+    }
+
+    private func setupFollowUpToolbar() {
+        followUpButton.accessibilityLabel = followUpButtonTitle
+        NSLayoutConstraint.activate([
+            followUpButton.widthAnchor.constraint(greaterThanOrEqualToConstant: UX.followUpButtonSize),
+            followUpButton.heightAnchor.constraint(equalToConstant: UX.followUpButtonSize),
+        ])
+        let followUpItem = UIBarButtonItem(customView: followUpButton)
+        if #available(iOS 26, *) {
+            followUpItem.hidesSharedBackground = true
+        }
+        toolbarItems = [.flexibleSpace(), followUpItem, .flexibleSpace()]
+    }
+
+    private func registerCallbacks() {
         viewModel.onStateChange = { [weak self] state in
             switch state {
-            case .recordVoice(let result, let error):
+            case .showOptIn:
+                self?.showOptIn()
+            case .recordingStarted:
+                self?.triggerHaptic()
+                self?.contentView.startAudioWaveformAnimation()
+            case .speechResult(let result, let error):
                 if let error {
                     self?.errorHandler.handleSpeechError(error)
                 } else {
                     self?.contentView.configureTranscript(result.text)
                 }
             case .loadingSearchResult:
-                self?.audioWaveform.stopAnimating()
+                UIAccessibility.post(notification: .screenChanged, argument: self?.contentView)
+                self?.triggerHaptic()
                 self?.contentView.configureSearching()
             case .showSearchResult(let result, let error):
                 if let error {
                     self?.errorHandler.handleSearchError(error)
                 } else {
-                    self?.contentView.configureAnswer(result.resultText)
-                    self?.contentView.configureSources(result.sources)
+                    self?.triggerHaptic()
+                    self?.showResult(result)
                 }
-            case .initializationFailed:
-                self?.errorHandler.handleInitializationError()
             }
         }
-        viewModel.startRecordingVoice()
+        contentView.configureOptIn(
+            strings: stringsConfiguration.optIn,
+            learnMoreURL: learnMoreURL,
+            theme: themeManager.getCurrentTheme(for: windowUUID),
+            onContinue: { [weak self] in
+                self?.contentView.hideOptIn()
+                self?.viewModel.completeOptIn()
+            },
+            onLearnMore: { [weak self] url in
+                self?.dismiss(with: url)
+            }
+        )
+    }
+
+    private func showResult(_ result: SearchResult) {
+        backgroundEffectView.showResult(blobsRevealDelay: UX.resultBlobsFadeDelay)
+        showFollowUpButton()
+        contentView.configureResult(
+            result.resultText,
+            modelName: viewModel.modelDisplayName,
+            sources: result.sources
+        ) { [weak self] url in
+            self?.openCitation(url)
+        }
+    }
+
+    private func showRestoredSession(_ session: QuickAnswersSessionSnapshot) {
+        contentView.configureTranscript(session.question)
+        showResult(session.result)
+    }
+
+    private func openCitation(_ url: URL) {
+        triggerHaptic()
+        if viewModel.handleCitationTap() {
+            navigationHandler?.parkQuickAnswers(with: .url(url))
+        } else {
+            navigationHandler?.dismissQuickAnswers(with: .url(url))
+        }
+    }
+
+    private func presentPrivacyTip() {
+        privacyTipPresenter.present(
+            from: contentView.privacyTipSourceView,
+            iconColor: themeManager.getCurrentTheme(for: currentWindowUUID).colors.textSecondary
+        )
+    }
+
+    // MARK: - Opt-in
+    private func showOptIn() {
+        guard viewModel.feature.isOptInRedesignEnabled else {
+            contentView.showOptIn()
+            return
+        }
+        present(makeOptInController(), animated: true) { [weak self] in
+            self?.revealBackdrop()
+        }
+    }
+
+    func makeOptInController() -> OnboardingSheetViewController {
+        let strings = stringsConfiguration.optInRedesign
+        let accessibilityIdentifiers = stringsConfiguration.optInAccessibilityIdentifiers
+        let sheetConfiguration = OnboardingSheetConfiguration(
+            heroImageName: StandardImageIdentifiers.Large.audioWave,
+            heroGradient: .aiStrong,
+            title: strings.title,
+            description: strings.description,
+            rows: [
+                OnboardingSheetRow(
+                    imageName: StandardImageIdentifiers.ExtraLarge.saveArrow,
+                    title: strings.nothingGetsSavedTitle,
+                    subtitle: strings.nothingGetsSavedDescription
+                ),
+                OnboardingSheetRow(
+                    imageName: StandardImageIdentifiers.ExtraLarge.personSpeaking,
+                    title: strings.privateByDesignTitle,
+                    subtitle: strings.privateByDesignDescription
+                ),
+                OnboardingSheetRow(
+                    imageName: StandardImageIdentifiers.ExtraLarge.database,
+                    title: strings.noTrainingTitle,
+                    subtitle: strings.noTrainingDescription
+                )
+            ],
+            learnMoreTitle: strings.learnMore,
+            ctaTitle: strings.continueButton,
+            closeAccessibilityLabel: stringsConfiguration.closeAccessibilityLabel,
+            ctaAccessibilityIdentifier: accessibilityIdentifiers.continueButton,
+            learnMoreAccessibilityIdentifier: accessibilityIdentifiers.learnMoreButton,
+            closeAccessibilityIdentifier: accessibilityIdentifiers.closeButton
+        )
+        let controller = OnboardingSheetViewController(
+            windowUUID: windowUUID,
+            themeManager: themeManager,
+            configuration: sheetConfiguration,
+            onCTA: { [weak self] in
+                self?.presentedViewController?.dismiss(animated: true)
+                self?.viewModel.completeOptIn()
+            },
+            onLearnMore: { [weak self] in
+                self?.dismiss(with: self?.learnMoreURL)
+            },
+            onDismiss: { [weak self] in
+                self?.dismiss(with: nil)
+            }
+        )
+        controller.modalPresentationStyle = .formSheet
+        // The choice has to be made through the buttons, so the sheet can't be dragged away.
+        controller.isModalInPresentation = true
+        return controller
+    }
+
+    /// Fades in this screen, which the presentation transition keeps hidden while the opt-in sheet slides up.
+    private func revealBackdrop() {
+        guard let backdropView = transitionDelegate.hiddenContainerView,
+              let superview = backdropView.superview else { return }
+        // Cross-dissolved rather than faded in, since the form sheet materials flash while an ancestor's alpha animates.
+        UIView.transition(with: superview, duration: UX.backdropFadeDuration, options: .transitionCrossDissolve) {
+            backdropView.isHidden = false
+        }
+    }
+
+    // MARK: - Presentation transition
+    /// Scaled by the return to browser transition in place of the whole view.
+    var transitionContentView: UIView { contentView }
+
+    func prepareForPresentationTransition(sourceRect: CGRect, isOptInVisible: Bool) {
+        contentView.prepareForPresentationTransition(
+            sourceRect: sourceRect,
+            containerWidth: view.frame.width,
+            topInset: navigationController?.navigationBar.frame.maxY ?? 0.0,
+            isOptInVisible: isOptInVisible
+        )
+        backgroundEffectView.alpha = 0.0
+        backgroundEffectView.prepareForPresentationTransition()
+        navigationController?.navigationBar.transform = CGAffineTransform(
+            translationX: 0.0,
+            y: UX.presentationNavigationBarOffset
+        )
+        navigationController?.navigationBar.alpha = 0.0
+    }
+
+    func applyPresentationTransition(isOptInVisible: Bool) {
+        contentView.applyPresentationTransition(isOptInVisible: isOptInVisible)
+        backgroundEffectView.alpha = 1.0
+        backgroundEffectView.applyPresentationTransition()
+        navigationController?.navigationBar.alpha = 1.0
+        navigationController?.navigationBar.transform = .identity
+    }
+
+    private func showFollowUpButton() {
+        guard viewModel.feature.isFollowUpEnabled else { return }
+        navigationController?.setToolbarHidden(false, animated: false)
+        followUpButton.revealTitle(followUpButtonTitle)
+    }
+
+    private func startFollowUp() {
+        navigationController?.setToolbarHidden(true, animated: true)
+        backgroundEffectView.hideResult(duration: UX.followUpFadeOutDuration)
+        UIView.animate(withDuration: UX.followUpFadeOutDuration, delay: 0.0, options: .curveEaseIn) { [self] in
+            titleLabel.alpha = 0.0
+        }
+        contentView.animateOut(duration: UX.followUpFadeOutDuration) { [weak self] in
+            self?.replaceContentViewForFollowUp()
+        }
+    }
+
+    private func replaceContentViewForFollowUp() {
+        contentView.removeFromSuperview()
+        titleLabel.text = nil
+        contentView = makeContentView(isFollowUpQuestion: viewModel.supportsFollowUpQuestions)
+        contentView.alpha = 0.0
+        installContentView(contentView)
+        UIView.animate(withDuration: UX.followUpFadeInDuration) { [self] in
+            contentView.alpha = 1.0
+        }
+        UIAccessibility.post(notification: .screenChanged, argument: contentView)
+        viewModel.startFollowUp()
+    }
+
+    private func dismiss(with url: URL?) {
+        triggerHaptic()
+        viewModel.dismiss()
+        navigationHandler?.dismissQuickAnswers(with: url.flatMap(QuickAnswersNavigationType.url))
+    }
+
+    private func triggerHaptic() {
+        let generator = UIImpactFeedbackGenerator(style: .heavy)
+        generator.prepare()
+        generator.impactOccurred()
     }
 
     // MARK: - Themeable
     public func applyTheme() {
-        let theme = themeManager.getCurrentTheme(for: currentWindowUUID)
-        view.backgroundColor = theme.colors.layer2
-        closeButton.configuration?.baseBackgroundColor = theme.colors.layer2
-        closeButton.configuration?.baseForegroundColor = theme.colors.iconPrimary
-        privacyButton.configuration?.baseBackgroundColor = theme.colors.layerAccentPrivateNonOpaque
-        privacyButton.configuration?.baseForegroundColor = theme.colors.textPrimary
-        backgroundRecordEffect.applyTheme(theme: theme)
-        audioWaveform.applyTheme(theme: theme)
+        let theme = themeManager.getCurrentTheme(for: windowUUID)
+        view.backgroundColor = theme.colors.layer1
+        closeButton.tintColor = theme.colors.iconPrimary
+        titleLabel.textColor = theme.colors.textPrimary
+        followUpButton.configure(theme: theme, shouldStartGlowing: false)
         contentView.applyTheme(theme: theme)
+        backgroundEffectView.applyTheme(theme: theme)
     }
 }

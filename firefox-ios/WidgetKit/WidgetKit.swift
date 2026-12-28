@@ -3,8 +3,8 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 #if canImport(WidgetKit)
-import WidgetKit
 import SwiftUI
+import WidgetKit
 
 @main
 struct FirefoxWidgets: WidgetBundle {
@@ -13,9 +13,7 @@ struct FirefoxWidgets: WidgetBundle {
         SearchQuickLinksWidget()
         OpenTabsWidget()
         TopSitesWidget()
-        if #available(iOS 17, *) {
-            DownloadLiveActivity()
-        }
+        DownloadLiveActivity()
     }
 }
 #endif

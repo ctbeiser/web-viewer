@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+@testable import AppAttestKit
+import Common
+import TestKit
 import XCTest
 
 @testable import MLPAKit
@@ -80,17 +83,36 @@ final class AppAttestRequestAuthTests: XCTestCase {
         XCTAssertNotNil(fields[MLPAConstants.bundleIDParam])
     }
 
+    func test_authenticate_logsFatalError_whenAttestationFails() async throws {
+        let logger = MockLogger()
+        let subject = try createSubject(
+            storedKeyID: nil,
+            sendAttestationError: AppAttestServiceError.invalidPayload,
+            logger: logger
+        )
+        var request = try makeRequest()
+
+        try? await subject.authenticate(request: &request)
+
+        XCTAssertEqual(logger.savedLevel, .fatal)
+        XCTAssertEqual(logger.savedExtra?["error"], AppAttestServiceError.invalidPayload.telemetryDescription)
+        XCTAssertEqual(logger.savedExtra?["service"], MLPAServiceType.s2s.rawValue)
+    }
+
     // MARK: - Helpers
 
     private func createSubject(
         storedKeyID: String? = AppAttestTestData.keyID,
         challenge: String = AppAttestTestData.challenge,
         assertionBlob: Data = AppAttestTestData.assertionBlob,
-        bundleIdentifier: String = AppAttestTestData.bundleID
+        bundleIdentifier: String = AppAttestTestData.bundleID,
+        sendAttestationError: Error? = nil,
+        logger: Logger = MockLogger()
     ) throws -> AppAttestRequestAuth {
         let keyStore = MockAppAttestKeyIDStore(initial: storedKeyID)
         let server = MockAppAttestRemoteServer()
         server.challengeToReturn = challenge
+        server.sendAttestationError = sendAttestationError
         let service = MockAppAttestService(isSupported: true)
         service.assertionToReturn = assertionBlob
 
@@ -103,14 +125,15 @@ final class AppAttestRequestAuthTests: XCTestCase {
         return AppAttestRequestAuth(
             appAttestClient: client,
             bundleIdentifier: bundleIdentifier,
-            serviceType: .s2s
+            serviceType: .s2s,
+            logger: logger
         )
     }
 
     private func makeRequest() throws -> URLRequest {
-        var request = URLRequest(url: AppAttestTestData.requestURL)
+        var request = URLRequest(url: MLPATestData.requestURL)
         request.httpMethod = "POST"
-        request.httpBody = try JSONSerialization.data(withJSONObject: AppAttestTestData.requestBody)
+        request.httpBody = try JSONSerialization.data(withJSONObject: MLPATestData.requestBody)
         return request
     }
 

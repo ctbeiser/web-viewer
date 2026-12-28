@@ -1,5 +1,11 @@
+/* Body text for the Privacy Notice update card. This string uses markdown links: [Link text here](URL_PLACEHOLDER_HERE). Translate only the text *inside* square brackets: [Privacy Notice]. For example, “[隐私政策](PRIVACY_NOTICE_URL)”. The PRIVACY_NOTICE_URL placeholder links to the updated policy. The %@ placeholder is the app name (e.g. Firefox). More info: https://www.markdownguide.org/basic-syntax/#links */
+"FirefoxHome.PrivacyNotice.Body.Markdown.v160" = "Nous avons actualisé notre [Politique de confidentialité](PRIVACY_NOTICE_URL) pour tenir compte des dernières fonctionnalités de %@.";
+
 /* Body label for the Privacy Notice card showed at the top of the homepage notifying users that the Privacy Notice has been updated. The %1$@ placeholder is for the string “Privacy Notice” which will contain a link to the updated privacy notice. The %2$@ placeholder is for the app name (e.g. Firefox). The %3$@ placeholder is for the string “Learn More” which will contain a link to specifically what has changed in the updated Privacy Notice */
 "FirefoxHome.PrivacyNotice.Body.v148" = "Nous avons mis à jour notre %1$@ pour prendre en compte les dernières fonctionnalités de %2$@. %3$@";
+
+/* Heading for the Privacy Notice update card, displayed to notify users of recent changes to the terms. */
+"FirefoxHome.PrivacyNotice.Headline.v160" = "Mise à jour de la politique de confidentialité";
 
 /* Label for the “Learn More” link inserted into the second placeholder of the Privacy Notice body label. This text will appear as a tappable link directing users to detailed information about what has changed in the updated Privacy Notice. */
 "FirefoxHome.PrivacyNotice.LearnMoreLink.v148" = "En savoir plus";
@@ -10,23 +16,14 @@
 /* The title for the Firefox homepage, only used to denote the name of the destination screen in the system back navigation button long-press menu */
 "FirefoxHome.ScreenTitle.v144" = "Page d’accueil";
 
-/* This is the title for the button next to the stories section title on Firefox Homepage that, when tapped, transitions you to the Top Stories view which displays a collection of trending news articles. */
-"FirefoxHome.Stories.AllStoriesButtonTitle.v145" = "Tous les articles";
-
-/* This is the title that appears in the navigation bar for the All Stories view, a screen that displays a collection of trending news articles */
-"FirefoxHome.Stories.AllStoriesViewTitle.v145" = "Tous les articles";
-
 /* This is the label, combined with a newspaper icon and a ^ chevron, used to show affordance that scrolling the homepage up reveals the News section containing a collection of trending news articles */
 "FirefoxHome.Stories.NewsAffordanceLabel.v149" = "Actualités";
 
 /* This is the title of the stories section on Firefox Homepage, which displays a collection of trending news articles */
 "FirefoxHome.Stories.NewsSectionTitle.v149" = "Actualités";
 
-/* This is the title of the stories section on Firefox Homepage, which displays a collection of trending news articles */
-"FirefoxHome.Stories.PopularTodaySectionTitle.v145" = "Populaires aujourd’hui";
-
-/* This is the title of the Stories section on Firefox Homepage. */
-"FirefoxHome.Stories.SectionTitle.v140" = "Articles";
+/* The title of the context menu action shown when long pressing an empty area of the Firefox homepage. Tapping it opens the wallpaper settings screen. */
+"FirefoxHomepage.ContextualMenu.ChangeWallpaper.v162" = "Changer de fond d’écran…";
 
 /* When the user ends their private session, they are returned to the private mode homepage, and a toastbar popups confirming that their data has been erased. This is the label for that toast. */
 "FirefoxHomepage.FeltDeletion.Link.v122" = "Données de navigation privée supprimées";
@@ -40,14 +37,11 @@
 /* The title for the card that educates users about how private mode works. The card shows up on the homepage when in the new privacy mode. */
 "FirefoxHomepage.FeltPrivacyUI.Title.v122" = "Ne laissez aucune trace sur cet appareil";
 
-/* Accessibility label for the page reload button in the navigation toolbar of the stories webview */
-"FirefoxHomepage.Pocket.StoriesWebview.ReloadPageAccessibilityLabel.v146" = "Actualiser la page";
-
 /* This is the placeholder text that is at the center of the search bar on the Firefox Homepage. */
 "FirefoxHomepage.SearchBar.PlaceholderTitle.v142" = "Recherche ou adresse";
 
 /* The description for the alert where users enter a website URL to add a new shortcut to the Firefox homepage shortcuts section. */
-"FirefoxHomepage.Shortcuts.AddShortcut.AlertDescription.v153.v2" = "Saisissez l’URL du site web.";
+"FirefoxHomepage.Shortcuts.AddShortcut.AlertDescription.v153.v2" = "Saisissez l’adresse du site web.";
 
 /* The title for the alert where users enter a website URL to add a new shortcut to the Firefox homepage shortcuts section. */
 "FirefoxHomepage.Shortcuts.AddShortcut.AlertTitle.v153.v2" = "Ajouter un raccourci";
@@ -81,4 +75,13 @@
 
 /* On the homepage, in the Stories section, this is the accessibility hint for the position of the current story in the stories stack. The first placeholder, %1$@, is the current position; the second placeholder, %2$@, is the total story count. Example: '1 of 5' */
 "FirefoxHomepage.Stories.PositionAccessibilityHint.v143" = "%1$@ sur %2$@";
+
+/* The text shown when we turn on the Tracker Blocker feature on the homepage, and the number of trackers blocked is zero. */
+"FirefoxHomepage.TrackerBlocker.NoTrackersBlocked.v153" = "Vous êtes protégé·e";
+
+/* The numbers of trackers we've blocked since we started tracking. The %@ placeholder is the actual number of trackers blocked. */
+"FirefoxHomepage.TrackerBlocker.TrackersBlocked.v153b" = "Traqueurs bloqués : %@";
+
+/* The numbers of trackers we've blocked since we started tracking. The %@ placeholder is the actual number of trackers blocked. */
+"FirefoxHomepage.TrackerBlocker.TrackersBlocked.v155" = "Traqueurs bloqués : %@";
 

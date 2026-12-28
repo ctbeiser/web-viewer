@@ -31,14 +31,14 @@ class DefaultBrowserUtility {
         self.logger = logger
     }
 
-    struct UserDefaultsKey {
+    enum UserDefaultsKey {
         public static let isBrowserDefault = "com.moz.isBrowserDefault.key"
         public static let shouldNotPerformMigration = "com.moz.shouldNotPerformMigration.key"
         public static let retryDate = "com.moz.defaultBrowserAPIRetryDate.key"
         public static let apiQuery = "com.moz.defaultBrowserAPIQuery.key"
     }
 
-    struct APIErrorDateKeys {
+    enum APIErrorDateKeys {
         static let retryDate = "UIApplicationCategoryDefaultRetryAvailabilityDateErrorKey"
         static let lastProvidedDate = "UIApplicationCategoryDefaultStatusLastProvidedDateErrorKey"
     }
@@ -156,13 +156,9 @@ class DefaultBrowserUtility {
         let postAPIStatus = userDefault.bool(forKey: PrefsKeys.DidDismissDefaultBrowserMessage)
 
         logger.log(
-            "Performing migration - current status info",
+            "Performing migration - deeplink status: \(preAPIStatus), API or user set status: \(postAPIStatus)",
             level: .info,
-            category: .setup,
-            extra: [
-                "currentDeeplink": "\(preAPIStatus)",
-                "currentAPIOrUserSetToDefaultStatus": "\(postAPIStatus)"
-            ]
+            category: .setup
         )
 
         // If either one of these statuses are true, meaning we have been set to default,

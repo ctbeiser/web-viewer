@@ -5,7 +5,9 @@
 import Foundation
 import Redux
 import Common
+import ModifiedCopy
 
+@Copyable
 struct AutoTranslatePromptState: StateType, Equatable {
     var windowUUID: WindowUUID
     var showPrompt: Bool
@@ -19,17 +21,24 @@ struct AutoTranslatePromptState: StateType, Equatable {
         self.showPrompt = showPrompt
     }
 
-    static let reducer: Reducer<Self> = { state, action in
+    static let reducer: Reducer<Self> = (legacyReducer, modernReducer)
+
+    static let modernReducer: ReducerMethod<Self> = { state, action, actionWindowUUID in
+        // Does not handle any modern actions
+        return defaultState(from: state)
+    }
+
+    static let legacyReducer: LegacyReducerMethod<Self> = { state, action in
         guard action.windowUUID == .unavailable || action.windowUUID == state.windowUUID else {
             return defaultState(from: state)
         }
 
         switch action.actionType {
         case TranslationsActionType.showAutoTranslatePrompt:
-            return AutoTranslatePromptState(windowUUID: state.windowUUID, showPrompt: true)
+            return state.copy(showPrompt: true)
         case TranslationsActionType.didTapEnableAutoTranslate,
              TranslationsActionType.didDismissAutoTranslatePrompt:
-            return AutoTranslatePromptState(windowUUID: state.windowUUID, showPrompt: false)
+            return state.copy(showPrompt: false)
         default:
             return defaultState(from: state)
         }

@@ -5,12 +5,14 @@
 import Common
 import Redux
 import Shared
-import Storage
 import Account
 import SiteImageView
 import SummarizeKit
 
 import enum MozillaAppServices.BookmarkRoots
+import protocol Storage.BookmarksHandler
+import struct Storage.ShareItem
+import struct Storage.Site
 
 @MainActor
 final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark {
@@ -20,7 +22,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     private let bookmarksSaver: BookmarksSaver
     private let summarizerNimbusUtils: SummarizerNimbusUtils
     private let summarizerConfigFactory: SummarizerConfigFactory
-    private let tabsPanelTelemetry: TabsPanelTelemetry
+    private let tabsPanelTelemetry: TabsPanelTelemetryProtocol
     var bookmarksHandler: BookmarksHandler
 
     private var isTabTrayUIExperimentsEnabled: Bool {
@@ -43,7 +45,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
          summarizerNimbusUtility: SummarizerNimbusUtils = DefaultSummarizerNimbusUtils(),
          summarizerConfigFactory: SummarizerConfigFactory = SummarizerMiddleware(),
          bookmarksSaver: BookmarksSaver? = nil,
-         gleanWrapper: GleanWrapper = DefaultGleanWrapper()
+         tabsPanelTelemetry: TabsPanelTelemetryProtocol = TabsPanelTelemetry()
     ) {
         self.summarizerNimbusUtils = summarizerNimbusUtility
         self.summarizerConfigFactory = summarizerConfigFactory
@@ -52,10 +54,23 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
         self.logger = logger
         self.windowManager = windowManager
         self.bookmarksSaver = bookmarksSaver ?? DefaultBookmarksSaver(profile: profile)
-        self.tabsPanelTelemetry = TabsPanelTelemetry(gleanWrapper: gleanWrapper, logger: logger)
+        self.tabsPanelTelemetry = tabsPanelTelemetry
     }
 
-    lazy var tabsPanelProvider: Middleware<AppState> = { state, action in
+    lazy var tabsPanelProvider: Middleware<AppState> = (legacyProvider, modernProvider)
+
+    lazy var modernProvider: MiddlewareClosure<AppState> = { [self] state, action, windowUUID in
+        if let action = action as? TabPanelViewModernAction {
+            switch action {
+            case .addNewTab(let type):
+                tabsPanelTelemetry.newTabButtonTapped(mode: type.modeForTelemetry)
+                addNewTab(withRequest: nil, isPrivate: type == .private, showOverlay: true, for: windowUUID)
+                dispatchRecentlyAccessedTabsAction(forWindowUUID: windowUUID)
+            }
+        }
+    }
+
+    lazy var legacyProvider: LegacyMiddlewareClosure<AppState> = { [self] state, action in
         if let action = action as? TabPeekAction {
             self.resolveTabPeekActions(action: action, state: state)
         } else if let action = action as? RemoteTabsPanelAction {
@@ -91,8 +106,18 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
             return
         }
 
-        tabManager(for: action.windowUUID)?.tabDidSetScreenshot(action.tab)
+        switch action.actionType {
+        case ScreenshotActionType.screenshotTaken:
+            tabManager(for: action.windowUUID)?.tabDidSetScreenshot(action.tab)
+        case ScreenshotActionType.screenshotRestored:
+            // The screenshot was just loaded from disk, so we only need to refresh the tab tray
+            break
+        default:
+            return
+        }
 
+        // Both screenshotTaken and screenshotRestored fall through here so the tab tray
+        // rebinds with the new `tab.screenshot`
         guard let tabsState = state.componentState(TabsPanelState.self,
                                                    for: .tabsPanel,
                                                    window: action.windowUUID) else { return }
@@ -168,10 +193,10 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
         // FXIOS-11740 - This is relate to homepage actions, so if we want to break up this middleware
         // then this action should go to the homepage specific middleware.
         case TabTrayActionType.dismissTabTray, TabTrayActionType.modalSwipedToClose:
-            dispatchRecentlyAccessedTabs(action: action)
+            dispatchRecentlyAccessedTabsAction(forWindowUUID: action.windowUUID)
         case TabTrayActionType.doneButtonTapped:
             tabsPanelTelemetry.doneButtonTapped(mode: action.panelType?.modeForTelemetry ?? .normal)
-            dispatchRecentlyAccessedTabs(action: action)
+            dispatchRecentlyAccessedTabsAction(forWindowUUID: action.windowUUID)
         default:
             break
         }
@@ -202,11 +227,6 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
                                                   actionType: TabPanelMiddlewareActionType.willAppearTabPanel)
             store.dispatch(action)
 
-        case TabPanelViewActionType.addNewTab:
-            let isPrivateMode = action.panelType == .privateTabs
-            tabsPanelTelemetry.newTabButtonTapped(mode: action.panelType?.modeForTelemetry ?? .normal)
-            addNewTab(with: action.urlRequest, isPrivate: isPrivateMode, showOverlay: true, for: action.windowUUID)
-            dispatchRecentlyAccessedTabs(action: action)
         case TabPanelViewActionType.moveTab:
             guard let moveTabData = action.moveTabData else { return }
             moveTab(state: state, moveTabData: moveTabData, uuid: action.windowUUID)
@@ -243,9 +263,21 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
             guard let urlRequest = action.urlRequest else { return }
             didTapLearnMoreAboutPrivate(with: urlRequest, uuid: action.windowUUID)
 
+        case TabPanelViewActionType.prefetchScreenshots:
+            guard let tabUUID = action.tabUUID else { return }
+            prefetchScreenshot(for: tabUUID, windowUUID: action.windowUUID)
+
         default:
             break
         }
+    }
+
+    /// Asks the tab manager to load the screenshot for an upcoming visible cell. The
+    /// tab manager will no-op if the tab's screenshot is already in memory.
+    private func prefetchScreenshot(for tabUUID: TabUUID, windowUUID: WindowUUID) {
+        guard let tabManager = tabManager(for: windowUUID),
+              let tab = tabManager.getTabForUUID(uuid: tabUUID) else { return }
+        tabManager.restoreScreenshot(for: tab)
     }
 
     private func tabTrayDidLoad(for windowUUID: WindowUUID, panelType: TabTrayPanelType?) {
@@ -284,7 +316,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
                                      method: .open,
                                      object: .syncTab)
         let urlRequest = URLRequest(url: url)
-        self.addNewTab(with: urlRequest, isPrivate: false, showOverlay: showOverlay, for: windowUUID)
+        self.addNewTab(withRequest: urlRequest, isPrivate: false, showOverlay: showOverlay, for: windowUUID)
     }
 
     private func closeSelectedRemoteTab(deviceId: String, url: URL, windowUUID: WindowUUID) {
@@ -316,14 +348,16 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     private func getTabsDisplayModel(for isPrivateMode: Bool,
                                      uuid: WindowUUID) -> TabDisplayModel {
         let tabs = refreshTabs(for: isPrivateMode, uuid: uuid)
-        let tabDisplayModel = TabDisplayModel(
+        let groupedTabManager = groupedTabManager(for: uuid, isPrivateMode: isPrivateMode)
+        return TabDisplayModel(
             isPrivateMode: isPrivateMode,
             tabs: tabs,
             normalTabsCount: normalTabsCountTextForTabTray(for: uuid),
             privateTabsCount: privateTabsCountTextForTabTray(for: uuid),
-            enableDeleteTabsButton: shouldEnableDeleteTabsButton(for: uuid, isPrivateMode: isPrivateMode)
+            enableDeleteTabsButton: shouldEnableDeleteTabsButton(for: uuid, isPrivateMode: isPrivateMode),
+            tabGroups: groupedTabManager?.tabGroups ?? [],
+            selectedTabGroupID: groupedTabManager?.selectedTabGroupID
         )
-        return tabDisplayModel
     }
 
     /// Gets the list of tabs from `TabManager` and builds the array of TabModel to use in TabDisplayView
@@ -333,6 +367,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
         var tabs = [TabModel]()
         guard let tabManager = tabManager(for: uuid) else { return [] }
         let selectedTab = tabManager.selectedTab
+        let groupedTabManager = groupedTabManager(for: uuid, isPrivateMode: isPrivateMode)
         let tabManagerTabs = isPrivateMode ? tabManager.privateTabs : tabManager.normalTabs
         tabManagerTabs.forEach { tab in
             let tabModel = TabModel(tabUUID: tab.tabUUID,
@@ -342,11 +377,19 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
                                     tabTitle: tab.displayTitle,
                                     url: tab.url,
                                     screenshot: tab.screenshot,
-                                    hasHomeScreenshot: tab.hasHomeScreenshot)
+                                    hasHomeScreenshot: tab.hasHomeScreenshot,
+                                    hasScreenshotOnDisk: tab.screenshotUUID != nil,
+                                    groupID: groupedTabManager?.tabGroupID(of: tab))
             tabs.append(tabModel)
         }
 
         return tabs
+    }
+
+    /// The window's tab manager when its normal tabs are shown in groups.
+    private func groupedTabManager(for uuid: WindowUUID, isPrivateMode: Bool) -> TabManager? {
+        guard TabGroupsFeatureFlag.isEnabled, !isPrivateMode else { return nil }
+        return tabManager(for: uuid)
     }
 
     /// Creates a new tab in `TabManager` using optional `URLRequest`
@@ -354,12 +397,13 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     /// - Parameters:
     ///   - urlRequest: URL request to load
     ///   - isPrivate: if the tab should be created in private mode or not
-    private func addNewTab(with urlRequest: URLRequest?, isPrivate: Bool, showOverlay: Bool, for uuid: WindowUUID) {
+    private func addNewTab(withRequest urlRequest: URLRequest?, isPrivate: Bool, showOverlay: Bool, for uuid: WindowUUID) {
         MainActor.assertIsolated("Expected to be called only on main actor.")
         // TODO: Legacy class has a guard to cancel adding new tab if dragging was enabled,
         // check if change is still needed
         guard let tabManager = tabManager(for: uuid) else { return }
-        let tab = tabManager.addTab(urlRequest, isPrivate: isPrivate)
+        let groupID = isPrivate ? nil : tabManager.selectedTabGroupID
+        let tab = tabManager.addTab(urlRequest, isPrivate: isPrivate, groupID: groupID)
         tabManager.selectTab(tab)
 
         let dismissAction = TabTrayAction(windowUUID: uuid,
@@ -506,7 +550,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     }
 
     private func didTapLearnMoreAboutPrivate(with urlRequest: URLRequest, uuid: WindowUUID) {
-        addNewTab(with: urlRequest, isPrivate: true, showOverlay: false, for: uuid)
+        addNewTab(withRequest: urlRequest, isPrivate: true, showOverlay: false, for: uuid)
     }
 
     private func selectTab(
@@ -542,7 +586,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     private func didLoadTabPeek(tabID: TabUUID, uuid: WindowUUID) {
         let tabManager = tabManager(for: uuid)
         let tab = tabManager?.getTabForUUID(uuid: tabID)
-        let urlString = tab?.url?.absoluteString ?? ""
+        let urlString = tab?.url?.saveableURL.absoluteString ?? ""
 
         getIsBookmarked(url: urlString, dataQueue: .main) { isBookmarked in
             // FXIOS-13228 It should be safe to assumeIsolated here because of `.main` queue above
@@ -697,8 +741,8 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     @MainActor
     private func provideProfileImage(forWindow windowUUID: WindowUUID, accountData: AccountData) {
         if let iconURL = accountData.iconURL {
-            GeneralizedImageFetcher().getImageFor(url: iconURL) { image in
-                ensureMainThread { [weak self] in
+            GeneralizedImageFetcher().getImageFor(url: iconURL) { [weak self] image in
+                ensureMainThread {
                     self?.dispatchProfileImage(
                         windowUUID: windowUUID,
                         profileImage: image
@@ -723,7 +767,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
         for tabURL: URL?,
         dataLoadingCompletion: (@MainActor (ProfileTabInfo) -> Void)?
     ) {
-        guard let tabURL = tabURL, let url = absoluteStringFrom(tabURL) else {
+        guard let tabURL = tabURL else {
             dataLoadingCompletion?(
                 ProfileTabInfo(
                     isBookmarked: false,
@@ -733,6 +777,8 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
             )
             return
         }
+
+        let url = tabURL.saveableURL.absoluteString
 
         let group = DispatchGroup()
         let dataQueue = DispatchQueue.global()
@@ -829,6 +875,14 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
 
     private func getAccountData() -> AccountData {
         let rustAccount = RustFirefoxAccounts.shared
+
+        switch rustAccount.accountTransition {
+        case .signingOut:
+            return AccountData(title: .MainMenu.Account.SigningOutTitle, subtitle: nil)
+        case .idle:
+            break
+        }
+
         let needsReAuth = rustAccount.accountNeedsReauth()
 
         if let userProfile = rustAccount.userProfile {
@@ -858,14 +912,6 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
                            subtitle: .MainMenu.Account.SignedOutDescriptionV2,
                            needsReAuth: nil,
                            iconURL: nil)
-    }
-
-    private func absoluteStringFrom(_ url: URL) -> String? {
-        if let urlDecoded = url.decodeReaderModeURL {
-            return urlDecoded.absoluteString
-        }
-
-        return url.absoluteString
     }
 
     private func getIsBookmarked(
@@ -907,14 +953,29 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
             )
             return
         }
+
+        let title: String
+        if InternalURL(selectedTab.url)?.isErrorPage == true {
+            title = selectedTab.url?.siteURL.shortDisplayString ?? ""
+        } else {
+            title = selectedTab.displayTitle
+        }
+
+        let subtitle: String?
+        if selectedTab.url?.isReaderModeURL == true {
+            subtitle = .MainMenu.SiteProtection.ReaderModeSubtitle
+        } else {
+            subtitle = selectedTab.url?.siteURL.baseDomain
+        }
+
         store.dispatch(
             MainMenuAction(
                 windowUUID: windowUUID,
                 actionType: MainMenuActionType.updateSiteProtectionsHeader,
                 siteProtectionsData: SiteProtectionsData(
-                    title: selectedTab.displayTitle,
-                    subtitle: selectedTab.url?.baseDomain,
-                    image: selectedTab.url?.absoluteString,
+                    title: title,
+                    subtitle: subtitle,
+                    image: selectedTab.url?.siteURL.absoluteString,
                     state: getSiteProtectionState(for: selectedTab)
                 )
             )
@@ -923,13 +984,11 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
 
     private func getSiteProtectionState(for selectedTab: Tab) -> SiteProtectionsState {
         let isContentBlockingConfigEnabled = profile.prefs.boolForKey(ContentBlockingConfig.Prefs.EnabledKey) ?? true
-        guard let url = selectedTab.url,
+        guard let url = selectedTab.url?.siteURL,
               !ContentBlocker.shared.isSafelisted(url: url),
               isContentBlockingConfigEnabled else { return .off }
 
-        let hasSecureContent = selectedTab.currentWebView()?.hasOnlySecureContent ?? false
-
-        if !hasSecureContent {
+        if !selectedTab.isSecure {
             return .notSecure
         }
 
@@ -943,7 +1002,7 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
             HomepageMiddlewareActionType.jumpBackInLocalTabsUpdated,
             TopTabsActionType.didTapNewTab,
             TopTabsActionType.didTapCloseTab:
-            dispatchRecentlyAccessedTabs(action: action)
+            dispatchRecentlyAccessedTabsAction(forWindowUUID: action.windowUUID)
         case JumpBackInActionType.tapOnCell:
             guard let jumpBackInAction = action as? JumpBackInAction,
                   let tab = jumpBackInAction.tab else { return }
@@ -957,14 +1016,17 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     private func createShareItem(with tabID: TabUUID, and uuid: WindowUUID) -> ShareItem? {
         let tabManager = tabManager(for: uuid)
         guard let tab = tabManager?.getTabForUUID(uuid: tabID),
-              let url = tab.url?.absoluteString, !url.isEmpty
+              let url = tab.url,
+                  !url.saveableURL.absoluteString.isEmpty
         else { return nil }
 
-        var title = (tab.tabState.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if title.isEmpty {
-            title = url
+        let urlToBookmark = url.saveableURL.absoluteString
+
+        var title = tab.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.isEmpty || InternalURL(url)?.isErrorPage == true {
+            title = urlToBookmark
         }
-        return ShareItem(url: url, title: title)
+        return ShareItem(url: urlToBookmark, title: title)
     }
 
     private func addToBookmarks(_ shareItem: ShareItem?) {
@@ -986,10 +1048,13 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     func removeBookmark(with tabID: TabUUID, uuid: WindowUUID) {
         let tabManager = tabManager(for: uuid)
         guard let tab = tabManager?.getTabForUUID(uuid: tabID),
-              let url = tab.url?.absoluteString, !url.isEmpty
+              let url = tab.url,
+                  !url.saveableURL.absoluteString.isEmpty
         else { return }
 
-        profile.places.deleteBookmarksWithURL(url: url)
+        let urlToBookmark = url.saveableURL.absoluteString
+
+        profile.places.deleteBookmarksWithURL(url: urlToBookmark)
             .uponQueue(.main) { result in
                 // FXIOS-13228 It should be safe to assumeIsolated here because of `.main` queue above
                 MainActor.assumeIsolated {
@@ -1003,24 +1068,38 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
         let tabManager = tabManager(for: uuid)
         guard let tabID = tabID,
               let tab = tabManager?.getTabForUUID(uuid: tabID),
-              let url = tab.url?.displayURL?.absoluteString
+              let url = tab.url?.saveableURL.absoluteString
         else { return }
 
         let site = Site.createBasicSite(url: url, title: tab.displayTitle)
 
         profile.pinnedSites.addPinnedTopSite(site)
+        store.dispatch(
+            TopSitesAction(
+                shortcutPinnedSource: .appMenu,
+                windowUUID: uuid,
+                actionType: TopSitesActionType.shortcutPinned
+            )
+        )
     }
 
     private func removeFromShortcuts(with tabID: TabUUID?, uuid: WindowUUID) {
         let tabManager = tabManager(for: uuid)
         guard let tabID = tabID,
               let tab = tabManager?.getTabForUUID(uuid: tabID),
-              let url = tab.url?.displayURL?.absoluteString
+              let url = tab.url?.saveableURL.absoluteString
         else { return }
 
         let site = Site.createBasicSite(url: url, title: tab.displayTitle)
 
         profile.pinnedSites.removeFromPinnedTopSites(site)
+        store.dispatch(
+            TopSitesAction(
+                shortcutUnpinnedSource: .appMenu,
+                windowUUID: uuid,
+                actionType: TopSitesActionType.shortcutUnpinned
+            )
+        )
     }
 
     private func preserveTabs(uuid: WindowUUID) {
@@ -1028,13 +1107,13 @@ final class TabManagerMiddleware: FeatureFlaggable, CanRemoveQuickActionBookmark
     }
 
     /// Sends out updated recent tabs which is currently used for the homepage jumpBackIn section
-    private func dispatchRecentlyAccessedTabs(action: Action) {
-        guard let tabManager = tabManager(for: action.windowUUID) else { return }
+    private func dispatchRecentlyAccessedTabsAction(forWindowUUID windowUUID: WindowUUID) {
+        guard let tabManager = tabManager(for: windowUUID) else { return }
         let recentTabs = tabManager.recentlyAccessedNormalTabs
         store.dispatch(
             TabManagerAction(
                 recentTabs: recentTabs,
-                windowUUID: action.windowUUID,
+                windowUUID: windowUUID,
                 actionType: TabManagerMiddlewareActionType.fetchedRecentTabs
             )
         )

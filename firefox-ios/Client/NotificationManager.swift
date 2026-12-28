@@ -7,19 +7,12 @@ import Foundation
 import UserNotifications
 import Shared
 
-protocol NotificationManagerProtocol {
+protocol NotificationManagerProtocol: Sendable {
     func requestAuthorization(completion: @escaping @Sendable (Bool, Error?) -> Void)
-    func requestAuthorization(completion: @escaping @Sendable (Result<Bool, Error>) -> Void)
     func requestAuthorization() async throws -> Bool
     func getNotificationSettings(sendTelemetry: Bool) async -> UNNotificationSettings
     func hasPermission() async -> Bool
-    func schedule(title: String,
-                  body: String,
-                  id: String,
-                  userInfo: [AnyHashable: Any]?,
-                  categoryIdentifier: String,
-                  date: Date,
-                  repeats: Bool)
+    func hasNoPermissionAndCanAsk() async -> Bool
     func schedule(title: String,
                   body: String,
                   id: String,
@@ -27,10 +20,65 @@ protocol NotificationManagerProtocol {
                   categoryIdentifier: String,
                   interval: TimeInterval,
                   repeats: Bool)
-    func findDeliveredNotifications() async -> [UNNotification]
     func findDeliveredNotificationForId(id: String) async -> UNNotification?
-    func removeAllPendingNotifications()
-    func removePendingNotificationsWithId(ids: [String])
+}
+
+extension NotificationManagerProtocol {
+    /// Requests notification authorization and, when granted, enables the default notification
+    /// categories and registers for push notifications.
+    func enableNotifications(
+        userDefaults: UserDefaultsInterface = UserDefaults.standard,
+        notificationCenter: NotificationProtocol = NotificationCenter.default
+    ) {
+        requestAuthorization { granted, error in
+            guard error == nil, granted else { return }
+
+            enableNotificationPrefs(userDefaults: userDefaults, notificationCenter: notificationCenter)
+        }
+    }
+
+    /// Turns on the notification prefs the user hasn't set yet and registers for push notifications.
+    func enableNotificationPrefs(
+        userDefaults: UserDefaultsInterface = UserDefaults.standard,
+        notificationCenter: NotificationProtocol = NotificationCenter.default
+    ) {
+        if userDefaults.object(forKey: PrefsKeys.Notifications.SyncNotifications) == nil {
+            userDefaults.set(true, forKey: PrefsKeys.Notifications.SyncNotifications)
+        }
+        if userDefaults.object(forKey: PrefsKeys.Notifications.TipsAndFeaturesNotifications) == nil {
+            userDefaults.set(true, forKey: PrefsKeys.Notifications.TipsAndFeaturesNotifications)
+        }
+        notificationCenter.post(name: .RegisterForPushNotifications)
+    }
+
+    /// Enables the unset notification prefs when the user has granted notification permission
+    /// outside of our prompts, e.g. from the system settings.
+    @MainActor
+    func enableNotificationPrefsIfAuthorized(
+        userDefaults: UserDefaultsInterface = UserDefaults.standard,
+        notificationCenter: NotificationProtocol = NotificationCenter.default
+    ) async {
+        let hasUnsetPrefs = userDefaults.object(forKey: PrefsKeys.Notifications.SyncNotifications) == nil
+            || userDefaults.object(forKey: PrefsKeys.Notifications.TipsAndFeaturesNotifications) == nil
+        guard hasUnsetPrefs, await hasPermission() else { return }
+
+        enableNotificationPrefs(userDefaults: userDefaults, notificationCenter: notificationCenter)
+    }
+
+    /// Requests notification authorization if the user hasn't been asked yet. Otherwise opens the app's
+    /// notification settings, since the system prompt can't be shown more than once.
+    @MainActor
+    func enableNotificationsOrOpenSettings(
+        applicationHelper: ApplicationHelper = DefaultApplicationHelper(),
+        userDefaults: UserDefaultsInterface = UserDefaults.standard,
+        notificationCenter: NotificationProtocol = NotificationCenter.default
+    ) async {
+        if await hasNoPermissionAndCanAsk() {
+            enableNotifications(userDefaults: userDefaults, notificationCenter: notificationCenter)
+        } else {
+            applicationHelper.openNotificationSettings()
+        }
+    }
 }
 
 // TODO: FXIOS-14114 - NotificationManager @unchecked Sendable
@@ -53,21 +101,14 @@ final class NotificationManager: NotificationManagerProtocol, @unchecked Sendabl
         }
     }
 
-    @available(*, renamed: "requestAuthorization()")
-    func requestAuthorization(completion: @escaping @Sendable (Result<Bool, Error>) -> Void) {
-        self.requestAuthorization { granted, error in
-            if let error = error {
-                completion(.failure(error))
-            } else {
-                completion(.success(granted))
-            }
-        }
-    }
-
     func requestAuthorization() async throws -> Bool {
         return try await withCheckedThrowingContinuation { continuation in
-            requestAuthorization { result in
-                continuation.resume(with: result)
+            requestAuthorization { granted, error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: granted)
+                }
             }
         }
     }
@@ -98,24 +139,20 @@ final class NotificationManager: NotificationManagerProtocol, @unchecked Sendabl
         return hasPermission
     }
 
-    // Scheduling push notification based on the Date trigger (Ex 25 December at 10:00PM)
-    func schedule(title: String,
-                  body: String,
-                  id: String,
-                  userInfo: [AnyHashable: Any]? = nil,
-                  categoryIdentifier: String = "",
-                  date: Date,
-                  repeats: Bool = false) {
-        let units: Set<Calendar.Component> = [.minute, .hour, .day, .month, .year]
-        let dateComponents = Calendar.current.dateComponents(units, from: date)
-        let trigger = UNCalendarNotificationTrigger(dateMatching: dateComponents,
-                                                    repeats: repeats)
-        schedule(title: title,
-                 body: body,
-                 id: id,
-                 userInfo: userInfo,
-                 categoryIdentifier: categoryIdentifier,
-                 trigger: trigger)
+    // Determines if the user has not allowed permissions
+    // and they have not explicitly denied notifications
+    func hasNoPermissionAndCanAsk() async -> Bool {
+        let settings = await getNotificationSettings()
+        var hasPermission = false
+        switch settings.authorizationStatus {
+        case .notDetermined:
+            hasPermission = true
+        case .authorized, .ephemeral, .provisional, .denied:
+            fallthrough
+        @unknown default:
+            hasPermission = false
+        }
+        return hasPermission
     }
 
     // Scheduling push notification based on the time interval trigger (Ex 2 sec, 10min)
@@ -136,33 +173,17 @@ final class NotificationManager: NotificationManagerProtocol, @unchecked Sendabl
                  trigger: trigger)
     }
 
-    // Fetches all delivered notifications that are still present in Notification Center.
-    func findDeliveredNotifications() async -> [UNNotification] {
-        return await center.deliveredNotifications()
-    }
-
     // Fetches all delivered notifications that are still present in Notification Center by id
     func findDeliveredNotificationForId(id: String) async -> UNNotification? {
-        let notificationList: [UNNotification] = await findDeliveredNotifications()
-        let notification = notificationList.first(where: { notification -> Bool in
+        let notificationList: [UNNotification] = await center.deliveredNotifications()
+        return notificationList.first(where: { notification -> Bool in
             notification.request.identifier == id
         })
-        return notification
-    }
-
-    // Remove all pending notifications
-    func removeAllPendingNotifications() {
-        center.removeAllPendingNotificationRequests()
-    }
-
-    // Remove pending notifications with id
-    func removePendingNotificationsWithId(ids: [String]) {
-        center.removePendingNotificationRequests(withIdentifiers: ids)
     }
 
     // MARK: - Private
 
-    // Helper method that takes trigger based on date or time interval
+    // Helper method that takes a time interval trigger
     private func schedule(title: String,
                           body: String,
                           id: String,

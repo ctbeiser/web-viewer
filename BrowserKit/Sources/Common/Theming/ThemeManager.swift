@@ -21,9 +21,8 @@ public protocol ThemeManager {
     /// - Returns: The resolved theme—either the private or default user theme depending on context.
     func resolvedTheme(with shouldShowPrivateTheme: Bool) -> Theme
 
-    /// TODO(FXIOS-11655): Making this a prop of ThemeManager since it's easier to get the flag value this way
-    /// instead of having to call the nimbus API each time. This should be removed once experiment is over.
-    var isNewAppearanceMenuOn: Bool { get }
+    /// Whether `resolveTheme`'s private theme override is allowed to take effect, gated on a feature flag.
+    var isPrivateThemeOverrideEnabled: Bool { get }
 
     // System theme and brightness settings
     var systemThemeIsOn: Bool { get }
@@ -43,6 +42,9 @@ public protocol ThemeManager {
     // Window management and window-specific theming
     @MainActor
     func applyThemeUpdatesToWindows()
+    /// Reapplies the theme to the window after a system appearance change, if the system theme is on.
+    @MainActor
+    func systemAppearanceDidChange(for window: WindowUUID)
     @MainActor
     func setPrivateTheme(isOn: Bool, for window: WindowUUID)
     func getPrivateThemeIsOn(for window: WindowUUID) -> Bool

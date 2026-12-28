@@ -15,7 +15,7 @@ class CreditCardBottomSheetViewController: UIViewController,
                                            Themeable {
     // MARK: UX
     @MainActor
-    struct UX {
+    enum UX {
         static let containerPadding: CGFloat = 18.0
         static let tableMargin: CGFloat = 0
         static let distanceBetweenHeaderAndTop: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 8 : 18
@@ -36,6 +36,7 @@ class CreditCardBottomSheetViewController: UIViewController,
     var notificationCenter: NotificationProtocol
     var themeManager: ThemeManager
     var themeListenerCancellable: Any?
+    private let logger: Logger
     private var viewModel: CreditCardBottomSheetViewModel
     let windowUUID: WindowUUID
     var currentWindowUUID: UUID? { windowUUID }
@@ -102,11 +103,13 @@ class CreditCardBottomSheetViewController: UIViewController,
     init(viewModel: CreditCardBottomSheetViewModel,
          windowUUID: WindowUUID,
          notificationCenter: NotificationProtocol = NotificationCenter.default,
-         themeManager: ThemeManager = AppContainer.shared.resolve()) {
+         themeManager: ThemeManager = AppContainer.shared.resolve(),
+         logger: Logger = DefaultLogger.shared) {
         self.viewModel = viewModel
         self.notificationCenter = notificationCenter
         self.themeManager = themeManager
         self.windowUUID = windowUUID
+        self.logger = logger
         super.init(nibName: nil, bundle: nil)
 
         self.viewModel.didUpdateCreditCard = { [weak self] in
@@ -132,6 +135,14 @@ class CreditCardBottomSheetViewController: UIViewController,
     // MARK: View Lifecycle
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [
+            UITraitHorizontalSizeClass.self,
+            UITraitVerticalSizeClass.self,
+            UITraitPreferredContentSizeCategory.self
+        ]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
 
         addSubviews()
     }
@@ -176,19 +187,8 @@ class CreditCardBottomSheetViewController: UIViewController,
     }
 
     func setupView() {
-        let headerHeight = cardTableView.estimatedSectionHeaderHeight
-        let estimatedFooterHeight = cardTableView.estimatedSectionFooterHeight
-        let estimatedCellHeight = cardTableView.estimatedRowHeight
-
-        let UXSpacing = UX.yesButtonHeight + UX.bottomSpacing + UX.buttonsSpacing
-        var estimatedContentHeight = headerHeight + estimatedCellHeight + estimatedFooterHeight + UXSpacing
-
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            estimatedContentHeight += UX.yesButtonHeight
-        }
-
         contentViewHeightConstraint = contentView.heightAnchor.constraint(
-            greaterThanOrEqualToConstant: estimatedContentHeight
+            greaterThanOrEqualToConstant: estimatedContentHeight()
         )
         contentViewHeightConstraint?.priority = UILayoutPriority(999)
         contentViewHeightConstraint?.isActive = true
@@ -234,6 +234,29 @@ class CreditCardBottomSheetViewController: UIViewController,
         )
     }
 
+    func estimatedContentHeight() -> CGFloat {
+        let headerHeight = cardTableView.estimatedSectionHeaderHeight
+        let estimatedFooterHeight = cardTableView.estimatedSectionFooterHeight
+        let estimatedCellHeight = cardTableView.estimatedRowHeight
+
+        if viewModel.state == .selectSavedCard {
+            return headerHeight +
+                CGFloat(numberOfCards) * estimatedCellHeight +
+                estimatedFooterHeight +
+                UX.bottomSpacing +
+                UX.distanceBetweenHeaderAndTop
+        }
+
+        let UXSpacing = UX.yesButtonHeight + UX.bottomSpacing + UX.buttonsSpacing
+        var estimatedContentHeight = headerHeight + estimatedCellHeight + estimatedFooterHeight + UXSpacing
+
+        if traitCollection.horizontalSizeClass == .regular {
+            estimatedContentHeight += UX.yesButtonHeight
+        }
+
+        return estimatedContentHeight
+    }
+
     private func updateContentHeight() {
         let estimatedContentHeight =
             cardTableView.contentSize.height +
@@ -251,8 +274,7 @@ class CreditCardBottomSheetViewController: UIViewController,
     }
 
     // MARK: View Transitions
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
+    private func handleTraitChange(previousTraitCollection: UITraitCollection) {
         updateConstraints()
     }
 
@@ -304,7 +326,6 @@ class CreditCardBottomSheetViewController: UIViewController,
         ) as? HostingTableViewCell<CreditCardItemRow>,
               let creditCard = viewModel.getConvertedCreditCardValues(
                 bottomSheetState: viewModel.state,
-                ccNumberDecrypted: viewModel.decryptCreditCardNumber(card: viewModel.creditCard),
                 row: indexPath.row
               )
         else { return UITableViewCell() }
@@ -343,8 +364,7 @@ class CreditCardBottomSheetViewController: UIViewController,
     func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
         switch viewModel.state {
         case .save:
-            let emptyView = UIView()
-            return emptyView
+            return UIView()
         case .update, .selectSavedCard:
             guard let footerView = tableView.dequeueReusableHeaderFooterView(
                 withIdentifier: CreditCardBottomSheetFooterView.cellIdentifier
@@ -379,6 +399,11 @@ class CreditCardBottomSheetViewController: UIViewController,
             bottomSheetState: .selectSavedCard,
             row: row
         ) else {
+            // A nil means the card couldn't be decrypted. The Keychain key is unavailable.
+            logger.log("Credit card autofill selection failed: unable to decrypt selected card.",
+                       level: .warning,
+                       category: .autofill)
+            TelemetryWrapper.recordEvent(category: .action, method: .tap, object: .creditCardAutofillFailed)
             return
         }
         didSelectCreditCardToFill?(plainTextCreditCard)
@@ -406,13 +431,9 @@ class CreditCardBottomSheetViewController: UIViewController,
 
         let effectView = UIVisualEffectView()
 
-        #if canImport(FoundationModels)
         let glassEffect = UIGlassEffect()
         glassEffect.isInteractive = true
         effectView.effect = glassEffect
-        #else
-        effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
-        #endif
 
         effectView.layer.cornerRadius = UX.yesButtonCornerRadius
         effectView.clipsToBounds = true

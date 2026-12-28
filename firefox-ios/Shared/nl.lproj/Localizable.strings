@@ -1501,6 +1501,9 @@
 /* Button label that appears in the settings to prompt the user to sign in to Firefox for iOS sync service to sync and save data. */
 "Settings.Sync.ButtonTitle.v103" = "Synchroniseren en gegevens opslaan";
 
+/* In the settings account row, shown transiently while the user is being signed out of their account. */
+"Settings.Sync.SigningOut.Title.v154" = "Afmelden…";
+
 /* Title for the page where the user sign in to their Firefox Sync account. */
 "Settings.Sync.SignInView.Title.v103" = "Synchroniseren en gegevens opslaan";
 
@@ -1514,7 +1517,7 @@
 "Settings.Tabs.CustomizeTabsSection.TabGroups" = "Tabbladgroepen";
 
 /* In the settings menu, in the Tabs customization section, this is the title for the Tabs Tray customization section. The tabs tray is accessed from firefox hompage */
-"Settings.Tabs.CustomizeTabsSection.Title" = "Tabbladvak aanpassen";
+"Settings.Tabs.CustomizeTabsSection.Title" = "Tabbladenvak aanpassen";
 
 /* In the settings menu, this is the title for the Tabs customization section option */
 "Settings.Tabs.Title" = "Tabbladen";
@@ -1551,6 +1554,9 @@
 
 /* Footer information for tracker protection level. */
 "Settings.TrackingProtection.ProtectionLevel.Footer.Lock" = "Als een website niet werkt zoals verwacht, tik dan op het slot in de adresbalk en schakel Verbeterde bescherming tegen volgen voor die pagina uit.";
+
+/* Footer information for tracker protection level. */
+"Settings.TrackingProtection.ProtectionLevel.Footer.Strict.v161" = "Als een website niet werkt, open dan het menu en probeer Verbeterde bescherming tegen volgen uit te schakelen.";
 
 /* Description for standard level tracker protection */
 "Settings.TrackingProtection.ProtectionLevelStandard.Description" = "Staat enkele advertentietrackers toe, zodat websites goed functioneren.";

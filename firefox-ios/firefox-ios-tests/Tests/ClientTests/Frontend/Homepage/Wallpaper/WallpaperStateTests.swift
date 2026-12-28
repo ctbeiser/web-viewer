@@ -14,11 +14,15 @@ final class WallpaperStateTests: XCTestCase {
         let initialState = createSubject()
 
         XCTAssertEqual(initialState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertNil(initialState.wallpaperConfiguration.landscapeImage)
-        XCTAssertNil(initialState.wallpaperConfiguration.portraitImage)
+        XCTAssertNil(initialState.wallpaperConfiguration.iPhoneLandscapeImage)
+        XCTAssertNil(initialState.wallpaperConfiguration.iPhonePortraitImage)
+        XCTAssertNil(initialState.wallpaperConfiguration.iPadLandscapeImage)
+        XCTAssertNil(initialState.wallpaperConfiguration.iPadPortraitImage)
         XCTAssertNil(initialState.wallpaperConfiguration.textColor)
         XCTAssertNil(initialState.wallpaperConfiguration.cardColor)
         XCTAssertNil(initialState.wallpaperConfiguration.logoTextColor)
+        XCTAssertEqual(initialState.availableContentHeight, 0)
+        XCTAssertEqual(initialState.availableWallpaperHeight, 0)
     }
 
     @MainActor
@@ -27,14 +31,16 @@ final class WallpaperStateTests: XCTestCase {
         let reducer = headerReducer()
 
         let testWallpaper = WallpaperConfiguration(
-            landscapeImage: image,
-            portraitImage: image,
+            iPhonePortraitImage: image,
+            iPhoneLandscapeImage: image,
+            iPadPortraitImage: image,
+            iPadLandscapeImage: image,
             textColor: .black,
             cardColor: .black,
             logoTextColor: .black
         )
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             WallpaperAction(
                 wallpaperConfiguration: testWallpaper,
@@ -44,8 +50,10 @@ final class WallpaperStateTests: XCTestCase {
         )
 
         XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertEqual(newState.wallpaperConfiguration.landscapeImage, image)
-        XCTAssertEqual(newState.wallpaperConfiguration.portraitImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPhoneLandscapeImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPhonePortraitImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPadLandscapeImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPadPortraitImage, image)
         XCTAssertEqual(newState.wallpaperConfiguration.textColor, .black)
         XCTAssertEqual(newState.wallpaperConfiguration.cardColor, .black)
         XCTAssertEqual(newState.wallpaperConfiguration.logoTextColor, .black)
@@ -57,14 +65,16 @@ final class WallpaperStateTests: XCTestCase {
         let reducer = headerReducer()
 
         let testWallpaper = WallpaperConfiguration(
-            landscapeImage: image,
-            portraitImage: image,
+            iPhonePortraitImage: image,
+            iPhoneLandscapeImage: image,
+            iPadPortraitImage: image,
+            iPadLandscapeImage: image,
             textColor: .black,
             cardColor: .black,
             logoTextColor: .black
         )
 
-        let newState = reducer(
+        let newState = reducer.legacyReducer(
             initialState,
             WallpaperAction(
                 wallpaperConfiguration: testWallpaper,
@@ -74,11 +84,88 @@ final class WallpaperStateTests: XCTestCase {
         )
 
         XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
-        XCTAssertEqual(newState.wallpaperConfiguration.landscapeImage, image)
-        XCTAssertEqual(newState.wallpaperConfiguration.portraitImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPhoneLandscapeImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPhonePortraitImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPadLandscapeImage, image)
+        XCTAssertEqual(newState.wallpaperConfiguration.iPadPortraitImage, image)
         XCTAssertEqual(newState.wallpaperConfiguration.textColor, .black)
         XCTAssertEqual(newState.wallpaperConfiguration.cardColor, .black)
         XCTAssertEqual(newState.wallpaperConfiguration.logoTextColor, .black)
+    }
+
+    @MainActor
+    func test_availableContentHeightDidChange_returnsExpectedState() {
+        let initialState = createSubject()
+        let reducer = headerReducer()
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            HomepageAction(
+                availableContentHeight: 500,
+                availableWallpaperHeight: 525,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: HomepageActionType.availableContentHeightDidChange
+            )
+        )
+
+        XCTAssertEqual(newState.windowUUID, .XCTestDefaultUUID)
+        XCTAssertEqual(newState.availableContentHeight, 500)
+        XCTAssertEqual(newState.availableWallpaperHeight, 525)
+    }
+
+    @MainActor
+    func test_availableContentHeightDidChange_withPartialHeights_keepsPreviousValues() {
+        let reducer = headerReducer()
+
+        let initialState = reducer.legacyReducer(
+            createSubject(),
+            HomepageAction(
+                availableContentHeight: 500,
+                availableWallpaperHeight: 525,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: HomepageActionType.availableContentHeightDidChange
+            )
+        )
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            HomepageAction(
+                availableWallpaperHeight: 600,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: HomepageActionType.availableContentHeightDidChange
+            )
+        )
+
+        XCTAssertEqual(newState.availableContentHeight, 500)
+        XCTAssertEqual(newState.availableWallpaperHeight, 600)
+    }
+
+    @MainActor
+    func test_wallpaperDidChange_keepsAvailableHeights() {
+        let reducer = headerReducer()
+
+        let initialState = reducer.legacyReducer(
+            createSubject(),
+            HomepageAction(
+                availableContentHeight: 500,
+                availableWallpaperHeight: 525,
+                windowUUID: .XCTestDefaultUUID,
+                actionType: HomepageActionType.availableContentHeightDidChange
+            )
+        )
+
+        let newState = reducer.legacyReducer(
+            initialState,
+            WallpaperAction(
+                wallpaperConfiguration: WallpaperConfiguration(iPhonePortraitImage: image),
+                windowUUID: .XCTestDefaultUUID,
+                actionType: WallpaperMiddlewareActionType.wallpaperDidChange
+            )
+        )
+
+        XCTAssertEqual(newState.wallpaperConfiguration.iPhonePortraitImage, image)
+        XCTAssertEqual(newState.availableContentHeight, 500)
+        XCTAssertEqual(newState.availableWallpaperHeight, 525)
     }
 
     // MARK: - Private

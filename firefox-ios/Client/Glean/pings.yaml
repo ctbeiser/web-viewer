@@ -29,6 +29,18 @@ first-session:
   notification_emails:
     - fx-ios-data-stewards@mozilla.com
 
+installation:
+  description: |
+    Recorded when installation information is collected.
+  include_client_id: true
+  send_if_empty: false
+  bugs:
+    - https://mozilla-hub.atlassian.net/browse/FXIOS-17053
+  data_reviews:
+    - https://github.com/mozilla-mobile/firefox-ios/pull/36217
+  notification_emails:
+    - fx-ios-data-stewards@mozilla.com
+
 fx-accounts:
   description: |
     A ping for information about Mozilla Account usage. Sent at the same cadence
@@ -50,6 +62,8 @@ fx-suggest:
     Distinguishable by its `ping_type`.
     Does not contain a `client_id`, preferring a `context_id` instead.
   include_client_id: false
+  metadata:
+    include_info_sections: false
   uploader_capabilities:
     - ohttp
   bugs:
@@ -188,5 +202,22 @@ onboarding:
     - https://mozilla-hub.atlassian.net/browse/FXIOS-14577
   data_reviews:
     - https://github.com/mozilla-mobile/firefox-ios/pull/32275
+  notification_emails:
+    - fx-ios-data-stewards@mozilla.com
+broken-site-report:
+  description: |
+    A ping submitted when a user files an in-app "Report Broken Site"
+    (WebCompat) report. Carries the reported URL, the chosen breakage
+    category, an optional free-text description, and a small set of
+    device/app environment fields. Does not include a client id — each
+    report is self-contained. iOS counterpart of the cross-platform
+    desktop/Android `broken-site-report` ping, with a reduced payload
+    (no Gecko engine-internals; WebKit has no equivalent).
+  include_client_id: false
+  send_if_empty: false
+  bugs:
+    - https://mozilla-hub.atlassian.net/browse/FXIOS-16177
+  data_reviews:
+    - https://github.com/mozilla-mobile/firefox-ios/pull/34309
   notification_emails:
     - fx-ios-data-stewards@mozilla.com

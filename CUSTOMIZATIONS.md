@@ -4,6 +4,9 @@ This documents all changes made on top of upstream Firefox Focus iOS to create t
 "Web Viewer" app. These should be sufficient to recreate the fork on any version
 of the upstream project.
 
+The current base is Mozilla's Firefox iOS 163.0 (`d80c537620`). Focus and
+its extensions require iOS 17 or later.
+
 **Maintenance rule:** every Web Viewer customization, fix, or behavior change
 must be documented in this file when the change is made. Future agents should
 read this file before editing `focus-ios` and keep it current.
@@ -125,11 +128,9 @@ target resources:
 
 ## 4. Disable Privacy Protection Screen
 
-In `AppDelegate.swift`, comment out / remove the two calls to `showPrivacyProtectionWindow()`:
-- In the `.willResignActive` case
-- In the `.loggedout` case of the authentication callback
-
-This prevents the purple overlay from appearing when the app goes to background.
+In `SceneDelegate.swift`, leave the privacy window disabled when the scene
+resigns active or authentication changes to `.loggedout`. Keep the browser
+visible in the app switcher and restore the home view after authentication.
 
 ---
 
@@ -246,6 +247,9 @@ case "twitter.com", "www.twitter.com", "mobile.twitter.com",
 - On older iOS versions, keep the URL bar background clear.
 - When the background is a `UIVisualEffectView`, add `textAndLockContainer` to
   the effect view's `contentView`.
+- Keep the 10-point horizontal URL bar margins in both orientations. Measure
+  from the safe area on iPhone and from the window-control layout guide on
+  iPadOS 26 and newer.
 
 ### Hide Tracking Protection UI From URL Bar
 
@@ -391,12 +395,6 @@ Add `WebsiteDarkModeController` to manage page dark mode:
 - Call it during setup and trait changes
 - Enable the forced dark-mode override when `traitCollection.userInterfaceStyle == .dark`
 
-### Package Pins
-
-Keep the Focus SwiftPM resolved pins updated with the dark mode work:
-- Kingfisher `8.8.1`
-- SwiftyBeaver `2.1.1`
-
 ---
 
 ## 11. SwiftLint Build Behavior
@@ -408,6 +406,7 @@ The Focus Xcode project's `Run Swiftlint` build phase should invoke
 
 `focus-ios/bin/run_swiftlint.sh` should:
 - Add `/opt/homebrew/bin` to `PATH` on Apple Silicon
+- Use the SwiftLint version installed by bootstrap, falling back to `PATH`
 - Exit successfully with a warning if `swiftlint` is unavailable
 - Limit linting to modified, staged, and untracked Swift files under `focus-ios`
 - Run from the repo root with the Focus config at `focus-ios/.swiftlint.yml`
@@ -460,8 +459,8 @@ wordmarks, destination launchscreen wordmarks, and script file. Remove
 Update the Glean generator script to reduce unnecessary work:
 - Use `set -euo pipefail`
 - Reuse the existing `.venv`
-- Install or upgrade `glean_parser` only when the requested major/minor version
-  is missing
+- Install `glean_parser` only when the existing version falls outside the
+  compatible range requested by upstream (`~=22.0` for Firefox 163)
 - Generate Swift output into a temporary directory
 - Sync only changed generated files into the final output directory
 
@@ -471,8 +470,8 @@ Update the Glean generator script to reduce unnecessary work:
 
 When Xcode package pins are refreshed for Focus, keep
 `focus-ios/Blockzilla.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
-checked in with the Focus project. Recent customization work expects:
-- Kingfisher `8.8.1`
+checked in with the Focus project. The Firefox 163 base uses these versions.
+- Kingfisher `8.17.2`
 - SwiftyBeaver `2.1.1`
 
 ---
@@ -493,6 +492,7 @@ download a response, allow it inline when any of these are true:
 - `response.suggestedFilename` ends in `.pdf`
 - the `Content-Disposition` header contains `.pdf`
 
+Use BrowserKit's `ContentDisposition.isAttachment` for the attachment check.
 For non-PDF downloads:
 - Return `.download` from `decidePolicyFor navigationResponse`
 - Set the `WKDownload.delegate` in both `didBecome download` callbacks
@@ -506,6 +506,7 @@ For non-PDF downloads:
 ## 15. Preserve Login Sessions
 
 Web Viewer keeps site login state when the user taps erase or relaunches the app:
+- `AppDelegate.swift` must leave local storage enabled at startup.
 - `LegacyWebViewController.swift`: use `WKWebsiteDataStore.default()` instead of
   `WKWebsiteDataStore.nonPersistent()` so cookies and site storage persist across
   webview resets. It also sets `WebKitLocalStorageEnabledPreferenceKey` to `true`
@@ -542,16 +543,13 @@ in practice.
 
 ## 17. UIKit Scene Lifecycle
 
-Xcode 27 / the iOS 27 SDK requires apps to adopt the UIKit scene lifecycle.
-Web Viewer keeps the existing single-window `AppDelegate` startup path, but adds
-`SceneDelegate.swift` and a `UIApplicationSceneManifest` to `Blockzilla/Info.plist`.
-
-The scene delegate should remain a thin bridge:
-- Create the main window through `AppDelegate.configureMainWindow(for:)`
-- Forward foreground/background/active/inactive callbacks to the existing app
-  delegate lifecycle methods
-- Forward launch URL contexts, continued user activities, and home-screen
-  shortcut actions to the existing app delegate handlers
+Web Viewer uses the upstream single-window scene manifest in
+`Blockzilla/Info.plist`. `AppDelegate` handles process startup. `SceneDelegate`
+owns the window and handles authentication, lifecycle callbacks, launch URL
+contexts, user activities and home-screen shortcuts. Keep one `BrowserSession`
+for the life of the process. When UIKit replaces the scene, attach the existing
+browser to the new window and update its weak modal delegate. Preserve the
+current page and run onboarding and startup telemetry only once.
 
 ---
 
@@ -568,8 +566,10 @@ blocking resources and Focus dependencies exist before either build entry point
 runs.
 
 `scripts/run-device.sh` builds `Web Viewer.app`, verifies its Focus bundle ID and
-signature, then installs and launches it on a paired iPhone available over
-Wi-Fi. Set `DEVICE_ID` when more than one paired iPhone is available.
+signature, then installs and launches it on a paired iPhone over USB (`wired`)
+or Wi-Fi (`localNetwork`). If multiple iPhones are available, set `DEVICE_ID`
+to a UDID, CoreDevice identifier or unique device name. Keep the phone unlocked
+for launch.
 
 ---
 

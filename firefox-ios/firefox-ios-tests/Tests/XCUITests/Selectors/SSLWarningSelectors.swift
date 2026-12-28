@@ -10,6 +10,7 @@ protocol SSLWarningSelectorsSet {
     var ADVANCED_BUTTON: Selector { get }
     var VISIT_SITE_ANYWAY_LINK: Selector { get }
     var PAGE_DOMAIN: Selector { get }
+    var UNTRUSTED_PAGE_HEADING: Selector { get }
     var all: [Selector] { get }
 }
 
@@ -19,7 +20,6 @@ struct SSLWarningSelectors: SSLWarningSelectorsSet {
         static let goBack = "Go Back"
         static let advanced = "Advanced"
         static let visitSiteAnyway = "Visit site anyway"
-        static let domain = "expired.badssl.com"
     }
 
     let WARNING_MESSAGE = Selector.webViewOtherByLabel(
@@ -46,13 +46,20 @@ struct SSLWarningSelectors: SSLWarningSelectorsSet {
         groups: ["browser", "ssl"]
     )
 
-    let PAGE_DOMAIN = Selector.anyId(
-        IDs.domain,
-        description: "Domain element after bypassing SSL warning",
+    let PAGE_DOMAIN = Selector.textFieldId(
+        AccessibilityIdentifiers.Browser.AddressToolbar.searchTextField,
+        description: "Address toolbar URL field; its value holds the loaded domain",
+        groups: ["browser", "ssl"]
+    )
+
+    let UNTRUSTED_PAGE_HEADING = Selector.staticTextByExactLabel(
+        UntrustedHTTPSServer.pageHeading,
+        in: Selector.webView(description: "Web view showing the untrusted test site"),
+        description: "Heading of the untrusted test site, shown once the warning is bypassed",
         groups: ["browser", "ssl"]
     )
 
     var all: [Selector] {
-        [WARNING_MESSAGE, GO_BACK_BUTTON, ADVANCED_BUTTON, VISIT_SITE_ANYWAY_LINK, PAGE_DOMAIN]
+        [WARNING_MESSAGE, GO_BACK_BUTTON, ADVANCED_BUTTON, VISIT_SITE_ANYWAY_LINK, PAGE_DOMAIN, UNTRUSTED_PAGE_HEADING]
     }
 }

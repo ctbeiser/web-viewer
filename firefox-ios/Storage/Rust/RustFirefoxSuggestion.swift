@@ -11,11 +11,12 @@ import enum MozillaAppServices.Suggestion
 /// in telemetry when the user interacts with the suggestion
 public enum RustFirefoxSuggestionTelemetryInfo {
     case amp(
-        blockId: Int64,
+        blockId: UInt64,
         advertiser: String,
         iabCategory: String,
         impressionReportingURL: URL?,
-        clickReportingURL: URL?
+        clickReportingURL: URL?,
+        suggestionId: String
     )
     case wikipedia
 }
@@ -66,7 +67,8 @@ public struct RustFirefoxSuggestion: Equatable {
             clickUrlString,
             _,
             _,
-            _
+            _,
+            suggestionId
         ) = suggestion {
             // This use of `URL(string:)` is OK; we don't need to use
             // `URL(string:encodingInvalidCharacters:)` here.
@@ -76,11 +78,12 @@ public struct RustFirefoxSuggestion: Equatable {
             self.isSponsored = true
             self.iconImage = iconBytes.flatMap { UIImage(data: Data($0)) }
             self.telemetryInfo = .amp(
-                blockId: blockId,
+                blockId: UInt64(clamping: blockId),
                 advertiser: advertiser.lowercased(),
                 iabCategory: iabCategory,
                 impressionReportingURL: URL(string: impressionUrlString),
-                clickReportingURL: URL(string: clickUrlString)
+                clickReportingURL: URL(string: clickUrlString),
+                suggestionId: suggestionId
             )
         } else if case let .wikipedia(title, urlString, iconBytes, _, _) = suggestion {
             // This use of `URL(string:)` is OK.

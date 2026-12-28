@@ -8,10 +8,11 @@ import UIKit
 import Common
 import Glean
 import TabDataStore
+import TipKit
 
+import class Account.Autopush
+import class Account.RustFirefoxAccounts
 import class MozillaAppServices.Viaduct
-import struct MozillaAppServices.RustAdsClient
-import enum MozillaAppServices.MozAdsEnvironment
 
 class AppDelegate: UIResponder,
                    UIApplicationDelegate,
@@ -31,7 +32,11 @@ class AppDelegate: UIResponder,
 
     lazy var themeManager: ThemeManager = DefaultThemeManager(
         sharedContainerIdentifier: AppInfo.sharedContainerIdentifier,
-        isNewAppearanceMenuOnClosure: { self.featureFlagsProvider.isEnabled(.appearanceMenu) }
+        isNovaDesignOnClosure: { self.featureFlagsProvider.isEnabled(.novaDesign) },
+        isPrivateThemeOverrideEnabledClosure: {
+            self.featureFlagsProvider.isEnabled(.novaDesign) &&
+            self.featureFlagsProvider.isEnabled(.novaPrivateThemeOverride)
+        }
     )
     lazy var documentLogger = DocumentLogger(logger: logger)
     lazy var appSessionManager: AppSessionProvider = AppSessionManager()
@@ -44,6 +49,7 @@ class AppDelegate: UIResponder,
     }()
     lazy var shareTelemetry = ShareTelemetry()
     lazy var gleanUsageReportingMetricsService = GleanUsageReportingMetricsService(profile: profile)
+    lazy var installationTelemetryService = InstallationTelemetryService(profilePrefs: profile.prefs)
     private var isLoadingBackgroundTabs = false
 
     private var shutdownWebServer: DispatchSourceTimer?
@@ -53,8 +59,18 @@ class AppDelegate: UIResponder,
     private var suggestBackgroundUtility: BackgroundFirefoxSuggestIngestUtility?
     private var suggestBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private static let suggestBackgroundTaskName = "SuggestIngest"
+    private var webServerShutdownTaskID: UIBackgroundTaskIdentifier = .invalid
+    private static let webServerShutdownTaskName = "WebServerShutdown"
     private var widgetManager: TopSitesWidgetManager?
     private var menuBuilderHelper: MenuBuilderHelper?
+    private lazy var editMenuHelper: MenuHelper = DefaultMenuHelper(
+        webViewModel: nil,
+        loginModel: MenuHelperLoginModel(revealPasswordTitle: .MenuHelperReveal,
+                                         hidePasswordTitle: .MenuHelperHide,
+                                         copyItemTitle: .MenuHelperCopy,
+                                         openAndFillTitle: .MenuHelperOpenAndFill),
+        urlBarModel: MenuHelperURLBarModel(pasteAndGoTitle: .MenuHelperPasteAndGo)
+    )
     private lazy var metricKitWrapper = MetricKitWrapper()
     private let wallpaperMetadataQueue = DispatchQueue(label: "com.moz.wallpaperVerification.queue")
 
@@ -92,6 +108,10 @@ class AppDelegate: UIResponder,
         appLaunchUtil = AppLaunchUtil(profile: profile)
         appLaunchUtil?.setUpPreLaunchDependencies()
 
+        // FXIOS-17319 Temporary, needs to run after telemetry setup. Remove along with the extension below
+        // once we have enough telemetry data.
+        AppDelegate.clearStaleSkipSessionRestoreSetting()
+
         // Set up a web server that serves us static content.
         // Do this early so that it is ready when the UI is presented.
         webServerUtil = WebServerUtil(readerModeHandler: ReaderModeHandlers(), profile: profile)
@@ -126,10 +146,7 @@ class AppDelegate: UIResponder,
         backgroundWorkUtility = BackgroundFetchAndProcessingUtility()
         backgroundWorkUtility?.registerUtility(BackgroundSyncUtility(profile: profile, application: application))
         backgroundWorkUtility?.registerUtility(BackgroundNotificationSurfaceUtility())
-
-        if let firefoxSuggest = profile.firefoxSuggest {
-            suggestBackgroundUtility = BackgroundFirefoxSuggestIngestUtility(firefoxSuggest: firefoxSuggest)
-        }
+        suggestBackgroundUtility = BackgroundFirefoxSuggestIngestUtility(firefoxSuggest: profile.firefoxSuggest)
 
         metricKitWrapper.beginObservingMXPayloads()
 
@@ -141,6 +158,10 @@ class AppDelegate: UIResponder,
 
         widgetManager = TopSitesWidgetManager(topSitesProvider: topSitesProvider)
 
+        if featureFlagsProvider.isEnabled(.backgroundAudio) {
+            BackgroundAudioHelper.shared.configure(prefs: profile.prefs)
+        }
+
         addObservers()
 
         /// Prewarm translation resources off the main thread
@@ -150,6 +171,17 @@ class AppDelegate: UIResponder,
             Task(priority: .utility) {
                 await ASTranslationModelsFetcher().prewarmResourcesForStartup()
             }
+        }
+
+        startVPNAtLaunch()
+
+        ResetTipsSetting.resetDatastoreIfNeeded(prefs: profile.prefs)
+        do {
+            try Tips.configure()
+        } catch {
+            logger.log("Failed to configure TipKit: \(error.localizedDescription)",
+                       level: .warning,
+                       category: .lifecycle)
         }
 
         logger.log("didFinishLaunchingWithOptions end",
@@ -175,13 +207,21 @@ class AppDelegate: UIResponder,
             profile.removeAccount()
         }
 
+        installationTelemetryService.update()
+
         profile.syncManager?.applicationDidBecomeActive()
         webServerUtil?.setUpWebServer()
+        dispatchVPNAction(.appDidBecomeActive)
 
         // Process any pending app extension telemetry events (e.g., from Share Extension)
         TelemetryWrapper.shared.processPendingAppExtensionTelemetry(profile: profile)
 
         TelemetryWrapper.recordEvent(category: .action, method: .foreground, object: .app)
+
+        refreshVPNUsageIfResetDue()
+
+        ConversionActivityLogger().recordActiveToday()
+        ConversionEventTracker().recordActivityEvents()
 
         // update top sites widget
         updateTopSitesWidget()
@@ -195,6 +235,7 @@ class AppDelegate: UIResponder,
             profile?.pollCommands(forcePoll: false)
         }
 
+        verifyAutopushSubscriptions()
         prefetchMerinoStories()
         updateWallpaperMetadata()
         loadBackgroundTabs()
@@ -217,20 +258,41 @@ class AppDelegate: UIResponder,
         TelemetryWrapper.recordEvent(category: .action, method: .background, object: .app)
 
         profile.syncManager?.applicationDidEnterBackground()
+        dispatchVPNAction(.appDidEnterBackground)
 
         let singleShotTimer = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
         // 2 seconds is ample for a localhost request to be completed by GCDWebServer.
         // <500ms is expected on newer devices.
         singleShotTimer.schedule(deadline: .now() + 2.0, repeating: .never)
-        singleShotTimer.setEventHandler {
-            WebServer.sharedInstance.server.stop()
+        singleShotTimer.setEventHandler { [weak self] in
+            guard let self else { return }
             self.shutdownWebServer = nil
+            // Stop the server off the main thread so a slow shutdown can't trip the watchdog.
+            // Hold a background task so iOS lets the stop finish while we're backgrounded, and
+            // end it both when the stop completes and if the OS deadline expires first.
+            // End any task still outstanding from a previous, slow shutdown so we don't clobber
+            // and leak its identifier.
+            self.endWebServerShutdownTask()
+            self.webServerShutdownTaskID = application.beginBackgroundTask(
+                withName: Self.webServerShutdownTaskName) { [weak self] in
+                self?.endWebServerShutdownTask()
+            }
+            WebServer.sharedInstance.stop { [weak self] in
+                Task { @MainActor in self?.endWebServerShutdownTask() }
+            }
         }
         singleShotTimer.resume()
         shutdownWebServer = singleShotTimer
         backgroundWorkUtility?.scheduleOnAppBackground()
 
         logger.log("applicationDidEnterBackground end", level: .info, category: .lifecycle)
+    }
+
+    @MainActor
+    private func endWebServerShutdownTask() {
+        guard webServerShutdownTaskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(webServerShutdownTaskID)
+        webServerShutdownTaskID = .invalid
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
@@ -268,6 +330,29 @@ class AppDelegate: UIResponder,
             ensureMainThread { [weak self] in
                 self?.isLoadingBackgroundTabs = false
                 self?.backgroundTabLoader.loadBackgroundTabs()
+            }
+        }
+    }
+
+    private func verifyAutopushSubscriptions() {
+        guard Autopush.shouldVerifySubscriptions(prefs: profile.prefs) else { return }
+
+        Task { [profile] in
+            do {
+                let autopush = try await Autopush(files: profile.files)
+                let newSubscriptions = try await autopush.verifyActiveSubscriptions(prefs: profile.prefs)
+                if let fxaSubscription = newSubscriptions[RustFirefoxAccounts.pushScope] {
+                    RustFirefoxAccounts.shared.pushNotifications.updatePushRegistration(
+                        subscriptionResponse: fxaSubscription
+                    )
+                }
+            } catch let error {
+                logger.log(
+                    "Failed to verify push subscriptions",
+                    level: .warning,
+                    category: .setup,
+                    description: error.localizedDescription
+                )
             }
         }
     }
@@ -319,6 +404,31 @@ class AppDelegate: UIResponder,
             let wallpaperManager = WallpaperManager()
             wallpaperManager.checkForUpdates()
         }
+    }
+
+    /// Reconnects the VPN if it was on when the app was closed, otherwise makes sure it doesn't connect.
+    /// `.vpnReconnect` is only started when reconnecting, so tab restore and deeplinks wait on it only then.
+    private func startVPNAtLaunch() {
+        let userPreferences: UserFeaturePreferring = AppContainer.shared.resolve()
+
+        guard featureFlagsProvider.isEnabled(.vpnFeature),
+              featureFlagsProvider.isEnabled(.vpnReconnectAtLaunch),
+              userPreferences.getPreferenceFor(.vpnFeature) else {
+            dispatchVPNAction(.resetVPNAtLaunch)
+            return
+        }
+        AppEventQueue.started(.vpnReconnect)
+        dispatchVPNAction(.reconnectAtLaunch)
+    }
+
+    private func dispatchVPNAction(_ action: VPNModernAction) {
+        guard featureFlagsProvider.isEnabled(.vpnFeature) else { return }
+        store.dispatch(action, forWindowUUID: .unavailable)
+    }
+
+    private func refreshVPNUsageIfResetDue() {
+        guard featureFlagsProvider.isEnabled(.vpnFeature) else { return }
+        store.dispatch(VPNModernAction.refreshUsageIfResetDue, forWindowUUID: .unavailable)
     }
 
     private func fixSimulatorDevBuild(_ application: UIApplication) {
@@ -383,9 +493,14 @@ extension AppDelegate {
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
 
-        guard builder.system == .main else { return }
-
-        menuBuilderHelper?.mainMenu(for: builder)
+        switch builder.system {
+        case .main:
+            menuBuilderHelper?.mainMenu(for: builder)
+        case .context:
+            editMenuHelper.buildMenu(with: builder)
+        default:
+            break
+        }
     }
 }
 
@@ -408,5 +523,76 @@ extension AppDelegate {
         configuration.delegateClass = connectingSceneSession.configuration.delegateClass
 
         return configuration
+    }
+}
+
+// MARK: - Stale skip session restore setting
+
+// FXIOS-17319 Temporary: this whole extension, its call in `willFinishLaunchingWithOptions`, its tests and the
+// `stale_tab_skip_session_restore_cleared` metric will be removed once we have enough telemetry data.
+extension AppDelegate {
+    /// Key once set by the "Skip Session Restore" toggle of the debug settings bundle. App Store builds briefly
+    /// exposed that toggle, and a stale `true` made every launch skip restoring the user's tabs.
+    nonisolated static let staleSkipSessionRestoreKey = "SettingsBundleSkipSessionRestore"
+
+    /// FXIOS-17319 Temporary: the setting no longer affects tab restore. This records how many users still have it
+    /// enabled, to confirm it caused the skipped restore tab losses, and removes the leftover value.
+    /// - Parameters:
+    ///   - userDefaults: The defaults the value is read from and removed from.
+    ///   - appDomain: The name of the app's persistent domain, normally the bundle identifier.
+    ///   - tabLossTelemetry: Records the event when an enabled value is found.
+    nonisolated static func clearStaleSkipSessionRestoreSetting(
+        userDefaults: UserDefaults = .standard,
+        appDomain: String? = Bundle.main.bundleIdentifier,
+        tabLossTelemetry: TabLossTelemetryRecording = TabLossTelemetry()
+    ) {
+        guard userDefaults.object(forKey: staleSkipSessionRestoreKey) != nil else { return }
+
+        if userDefaults.bool(forKey: staleSkipSessionRestoreKey) {
+            tabLossTelemetry.recordStaleSkipSessionRestoreCleared(
+                diagnostics: staleSkipSessionRestoreDiagnostics(userDefaults: userDefaults, appDomain: appDomain)
+            )
+        }
+        userDefaults.removeObject(forKey: staleSkipSessionRestoreKey)
+    }
+
+    /// Describes the raw stored type and value of `staleSkipSessionRestoreKey`, and which `UserDefaults` domains
+    /// contain it, e.g. "type: bool, val: 1, dom: app".
+    nonisolated static func staleSkipSessionRestoreDiagnostics(
+        userDefaults: UserDefaults,
+        appDomain: String?
+    ) -> String {
+        let rawValue = userDefaults.object(forKey: staleSkipSessionRestoreKey)
+        let candidateDomains: [(name: String, contents: [String: Any]?)] = [
+            ("app", appDomain.flatMap { userDefaults.persistentDomain(forName: $0) }),
+            ("argument", userDefaults.volatileDomain(forName: UserDefaults.argumentDomain)),
+            ("global", userDefaults.persistentDomain(forName: UserDefaults.globalDomain)),
+            ("registration", userDefaults.volatileDomain(forName: UserDefaults.registrationDomain))
+        ]
+
+        let domains = candidateDomains
+            .filter { $0.contents?[staleSkipSessionRestoreKey] != nil }
+            .map(\.name)
+        let domainsDescription = domains.isEmpty ? "none" : domains.joined(separator: ",")
+
+        return "type: \(typeDescription(of: rawValue)), val: \(rawValue.map { "\($0)" } ?? "nil"), "
+            + "dom: \(domainsDescription)"
+    }
+
+    nonisolated private static func typeDescription(of value: Any?) -> String {
+        switch value {
+        case nil:
+            return "nil"
+        case let number as NSNumber where CFGetTypeID(number) == CFBooleanGetTypeID():
+            return "bool"
+        case is NSNumber:
+            return "number"
+        case is String:
+            return "string"
+        case is Data:
+            return "data"
+        case let other?:
+            return String(describing: type(of: other))
+        }
     }
 }

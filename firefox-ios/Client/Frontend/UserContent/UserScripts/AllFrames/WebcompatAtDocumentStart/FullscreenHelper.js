@@ -43,32 +43,37 @@ if (!isFullScreenEnabled && isFullscreenVideosSupported && !/mobile/i.test(navig
     });
 }
 
-/// When desktop mode is on, creating a `<video>` without `playsinline/webkit-playsinline`
+/// creating a `<video>` without `playsinline/webkit-playsinline`
 /// that also has `autoplay` will cause it to play fullscreen by default.
-/// This is potentially an issue since real desktop browsers don't do this by default but in our case
-/// we are still on a phone so the native full screen player takes over.
 /// In order to prevent this we monkey-patch `document.createElement` to add
-/// `playsinline` to every newly created `<video>` element when desktop mode is enabled.
+/// `playsinline` to every newly created `<video>` element.
 /// This is a good default because it makes videos less intrusive.
 /// Calling `requestFullscreen()` on the video element still works as expected and
 /// the user can still enter full screen by interacting with the video controls.
 /// FXIOS-12482 has more details on this issue.
-if (!/mobile/i.test(navigator.userAgent)) {
-  const forceInline = (video) => {
-    const inlineAttributes = ["playsinline", "webkit-playsinline"];
-    inlineAttributes.forEach((attr) => {
-      if (!video.hasAttribute(attr)) {
-        video.setAttribute(attr, "");
-      }
-    });
-  };
 
-  const originalCreateElement = document.createElement;
-  document.createElement = function (tag) {
-    const el = originalCreateElement.call(this, tag);
-    if (el.localName === "video") {
-      forceInline(el);
-    }
-    return el;
-  };
-}
+const forceInline = (video) => {
+  if (!["playsinline", "webkit-playsinline"].some((attr) => video.hasAttribute(attr))) {
+    video.setAttribute("playsinline", "");
+  }
+};
+
+const originalCreateElement = document.createElement;
+document.createElement = function (tag) {
+  const el = originalCreateElement.call(this, tag);
+  if (el.localName === "video") {
+    forceInline(el);
+  }
+  return el;
+};
+
+/// Any `autoplay` video on the page without `playsinline` is also forced inline.
+/// FXIOS-15411 explains why this is needed with our autoplay policies driven by prefs.
+
+const playInline = () => {
+  document.querySelectorAll("video[autoplay]").forEach((el) => {
+    forceInline(el);
+  });
+};
+
+window.addEventListener('DOMContentLoaded', playInline);

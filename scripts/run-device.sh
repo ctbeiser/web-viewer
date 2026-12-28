@@ -39,7 +39,7 @@ print_devices() {
   done
 }
 
-echo "Finding paired iPhones available over Wi-Fi..."
+echo "Finding paired iPhones available over USB or Wi-Fi..."
 xcrun devicectl ${devicectl_arguments[@]+"${devicectl_arguments[@]}"} \
   list devices --json-output "$devices_json" >/dev/null
 
@@ -66,7 +66,11 @@ for ((index = 0; index < device_count; index++)); do
         "$reality" != "physical" ||
         "$device_type" != "iPhone" ||
         "$boot_state" != "booted" ||
-        "$pairing_state" != "paired" ||
+        "$pairing_state" != "paired" ]]; then
+    continue
+  fi
+
+  if [[ "$transport_type" != "wired" &&
         "$transport_type" != "localNetwork" ]]; then
     continue
   fi
@@ -77,8 +81,8 @@ for ((index = 0; index < device_count; index++)); do
 done
 
 if [[ ${#device_identifiers[@]} -eq 0 ]]; then
-  echo "error: No paired iPhone is currently available over Wi-Fi." >&2
-  echo "Unlock the iPhone, enable Developer Mode, and pair it with Xcode over USB once with Connect via Network enabled." >&2
+  echo "error: No paired iPhone is currently available over USB or Wi-Fi." >&2
+  echo "Unlock the iPhone, enable Developer Mode, and connect it over USB or enable Connect via Network in Xcode." >&2
   exit 1
 fi
 
@@ -100,14 +104,14 @@ if [[ -n "$requested_device" ]]; then
   done
 
   if [[ -z "$selected_index" ]]; then
-    echo "error: DEVICE_ID does not match an available wireless iPhone: $requested_device" >&2
+    echo "error: DEVICE_ID does not match an available iPhone: $requested_device" >&2
     print_devices
     exit 1
   fi
 elif [[ ${#device_identifiers[@]} -eq 1 ]]; then
   selected_index=0
 else
-  echo "error: More than one wireless iPhone is available; set DEVICE_ID to choose one." >&2
+  echo "error: More than one iPhone is available; set DEVICE_ID to choose one." >&2
   print_devices
   exit 1
 fi
@@ -136,7 +140,7 @@ fi
 echo "Verifying the app signature..."
 /usr/bin/codesign --verify --deep --strict "$app_path"
 
-echo "Installing $full_product_name on $device_name over Wi-Fi..."
+echo "Installing $full_product_name on $device_name..."
 xcrun devicectl ${devicectl_arguments[@]+"${devicectl_arguments[@]}"} \
   device install app --device "$device_identifier" "$app_path"
 

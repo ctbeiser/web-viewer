@@ -33,10 +33,16 @@ protocol MainMenuCoordinatorDelegate: AnyObject {
     func presentSiteProtections()
 
     @MainActor
-    func showPrintSheet()
+    func presentReportBrokenSite(url: URL?)
 
     @MainActor
-    func showReaderMode()
+    func presentAdBlockerSettings()
+
+    @MainActor
+    func presentVPNSettings()
+
+    @MainActor
+    func showPrintSheet()
 
     /// Open the share sheet to share the currently selected `Tab`.
     @MainActor
@@ -128,8 +134,11 @@ class MainMenuCoordinator: BaseCoordinator {
             navigationHandler?.showSettings(at: .password)
 
         case .readerView:
-            // TODO: FXIOS-15099 Refactor showReaderMode with NavigationBrowserAction
-            navigationHandler?.showReaderMode()
+            store.dispatch(NavigationBrowserAction(
+                navigationDestination: NavigationDestination(.readerMode),
+                windowUUID: windowUUID,
+                actionType: NavigationBrowserActionType.tapOnReaderMode
+            ))
 
         case .settings:
             navigationHandler?.showSettings(at: .general)
@@ -145,6 +154,9 @@ class MainMenuCoordinator: BaseCoordinator {
         case .printSheet:
             navigationHandler?.showPrintSheet()
 
+        case .reportBrokenSite:
+            navigationHandler?.presentReportBrokenSite(url: destination.url)
+
         case .shareSheet:
             navigationHandler?.showShareSheetForCurrentlySelectedTab()
 
@@ -156,6 +168,12 @@ class MainMenuCoordinator: BaseCoordinator {
 
         case .siteProtections:
             navigationHandler?.presentSiteProtections()
+
+        case .adBlocker:
+            navigationHandler?.presentAdBlockerSettings()
+
+        case .vpn:
+            navigationHandler?.presentVPNSettings()
 
         case .defaultBrowser:
             DefaultApplicationHelper().openSettings()

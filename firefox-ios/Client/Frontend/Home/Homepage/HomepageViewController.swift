@@ -19,7 +19,7 @@ final class HomepageViewController: UIViewController,
                                     FeatureFlaggable,
                                     StoreSubscriber {
     // MARK: - Typealiases
-    typealias SubscriberStateType = HomepageState
+    typealias SubscriberStateType = HomepageLens
 
     // MARK: - ContentContainable variables
     var contentType: ContentType = .homepage
@@ -54,11 +54,18 @@ final class HomepageViewController: UIViewController,
 
     private let jumpBackInContextualHintViewController: ContextualHintViewController
     private let syncTabContextualHintViewController: ContextualHintViewController
-    private var homepageState: HomepageState
+    private var homepageLens: HomepageLens
     private var lastContentOffsetY: CGFloat = 0
     private var didFinishFirstLayout = false
     private var wallpaperTopConstraint: NSLayoutConstraint?
     private var wallpaperHeightConstraint: NSLayoutConstraint?
+    private lazy var embeddedAddressBarView: EmbeddedAddressBarView = .build { view in
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        view.layer.zPosition = 1
+        view.accessibilityIdentifier = a11y.EmbeddedAddressBar.view
+    }
+    private var embeddedAddressBarViewTopCellConstraint: NSLayoutConstraint?
     private var collectionViewTopContentInset: CGFloat = 0
 
     private var currentHomepageTabState: HomepageTabState {
@@ -74,7 +81,17 @@ final class HomepageViewController: UIViewController,
         return view.frame.size.width
     }
 
+    private lazy var nativeMenuHelper = HomeNativeMenuHelper(
+        windowUUID: windowUUID,
+        toastContainer: toastContainer,
+        profile: profile,
+        bookmarksHandlerDelegate: bookmarksHandlerDelegate
+    )
+
+    private weak var bookmarksHandlerDelegate: BookmarksHandlerDelegate?
+
     // MARK: - Private constants
+    private let profile: Profile
     private let tabManager: TabManager
     private let homepageTabStateStore: HomepageTabStateStoring
     private let overlayManager: OverlayModeManager
@@ -97,11 +114,13 @@ final class HomepageViewController: UIViewController,
          toastContainer: UIView,
          notificationCenter: NotificationProtocol = NotificationCenter.default,
          logger: Logger = DefaultLogger.shared,
-         throttler: MainThreadThrottlerProtocol = MainThreadThrottler(seconds: 0.5)
+         throttler: MainThreadThrottlerProtocol = MainThreadThrottler(seconds: 0.5),
+         bookmarksHandlerDelegate: BookmarksHandlerDelegate? = nil,
     ) {
         self.windowUUID = windowUUID
         self.themeManager = themeManager
         self.notificationCenter = notificationCenter
+        self.profile = profile
         self.tabManager = tabManager
         self.homepageTabStateStore = homepageTabStateStore
         self.overlayManager = overlayManager
@@ -109,6 +128,7 @@ final class HomepageViewController: UIViewController,
         self.toastContainer = toastContainer
         self.logger = logger
         self.trackingImpressionsThrottler = throttler
+        self.bookmarksHandlerDelegate = bookmarksHandlerDelegate
 
         // FXIOS-11490: This should be refactored when we refactor CFR to adhere to Redux
         let jumpBackInContextualViewProvider = ContextualHintViewProvider(
@@ -129,7 +149,7 @@ final class HomepageViewController: UIViewController,
             windowUUID: windowUUID
         )
 
-        homepageState = HomepageState(windowUUID: windowUUID)
+        homepageLens = HomepageLens(windowUUID: windowUUID)
         super.init(nibName: nil, bundle: nil)
 
         subscribeToRedux()
@@ -142,7 +162,7 @@ final class HomepageViewController: UIViewController,
     deinit {
         // TODO: FXIOS-13097 This is a work around until we can leverage isolated deinits
         guard Thread.isMainThread else {
-            assertionFailure("AddressBarPanGestureHandler was not deallocated on the main thread. Observer was not removed")
+            assertionFailure("TabSwipeGestureHandler was not deallocated on the main thread. Observer was not removed")
             return
         }
 
@@ -159,6 +179,14 @@ final class HomepageViewController: UIViewController,
     // MARK: - View lifecycle
     override func viewDidLoad() {
         super.viewDidLoad()
+        let traits: [UITrait] = [
+            UITraitHorizontalSizeClass.self,
+            UITraitVerticalSizeClass.self,
+            UITraitPreferredContentSizeCategory.self
+        ]
+        registerForTraitChanges(traits) { (self: Self, previousTraitCollection: UITraitCollection) in
+            self.handleTraitChange(previousTraitCollection: previousTraitCollection)
+        }
         configureWallpaperView()
         configureCollectionView()
         setupLayout()
@@ -182,7 +210,6 @@ final class HomepageViewController: UIViewController,
         Experiments.events.recordEvent(BehavioralTargetingEvent.homepageViewed)
         store.dispatch(
             HomepageAction(
-                showiPadSetup: shouldUseiPadSetup(),
                 windowUUID: windowUUID,
                 actionType: HomepageActionType.viewWillAppear
             )
@@ -204,8 +231,17 @@ final class HomepageViewController: UIViewController,
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
 
+        store.dispatch(
+            HomepageAction(
+                windowUUID: windowUUID,
+                actionType: HomepageActionType.viewWillDisappear
+            )
+        )
         stopCFRsTimer()
         saveVerticalScrollOffset()
+        // Close an open context menu while its cell is still in the window, so the dismissal animation
+        // doesn't target a view that is no longer in the hierarchy.
+        collectionView?.contextMenuInteraction?.dismissMenu()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -215,6 +251,9 @@ final class HomepageViewController: UIViewController,
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        updateWallpaperConstraints(
+            availableWallpaperHeight: homepageLens.homepageState.wallpaperState.availableWallpaperHeight
+        )
 
         /// FXIOS-13970: Legacy homepage layout was appearing blank on iOS 15. The root cause was from applying the diffable
         /// data source snapshot before the view had finished it's first layout pass, causing the snapshot to be ignored.
@@ -224,7 +263,6 @@ final class HomepageViewController: UIViewController,
             store.dispatch(
                 HomepageAction(
                     numberOfTopSitesPerRow: numberOfTilesPerRow(for: availableWidth),
-                    showiPadSetup: shouldUseiPadSetup(),
                     windowUUID: windowUUID,
                     actionType: HomepageActionType.initialize
                 )
@@ -232,7 +270,7 @@ final class HomepageViewController: UIViewController,
         }
 
         let numberOfTilesPerRow = numberOfTilesPerRow(for: availableWidth)
-        guard homepageState.topSitesState.numberOfTilesPerRow != numberOfTilesPerRow else {
+        guard homepageLens.homepageState.topSitesState.numberOfTilesPerRow != numberOfTilesPerRow else {
             return
         }
 
@@ -255,6 +293,11 @@ final class HomepageViewController: UIViewController,
                 actionType: HomepageActionType.viewWillTransition
             )
         )
+
+        // Center Search: Update visibility on imperative (non-Redux) device rotations
+        coordinator.animate(alongsideTransition: { [self] context in
+            self.updateEmbeddedSearchBarVisibility(givenViewSize: size)
+        }, completion: nil)
     }
 
     // Called when the homepage is displayed to make sure it's vertical scroll position is persisted.
@@ -348,7 +391,7 @@ final class HomepageViewController: UIViewController,
         updateNewsTransitionHeaderProgress()
 
         // We only handle status bar overlay alpha if there's a wallpaper applied on the homepage
-        if homepageState.wallpaperState.wallpaperConfiguration.hasImage {
+        if homepageLens.homepageState.wallpaperState.wallpaperConfiguration.hasImage {
             let theme = themeManager.getCurrentTheme(for: windowUUID)
             statusBarScrollDelegate?.scrollViewDidScroll(
                 scrollView,
@@ -378,8 +421,7 @@ final class HomepageViewController: UIViewController,
 
     private func handleToolbarStateOnScroll() {
         // When the user scrolls the homepage (not overlaid on a webpage when searching) we cancel edit mode
-        let action = ToolbarAction(windowUUID: windowUUID, actionType: ToolbarActionType.cancelEditOnHomepage)
-        store.dispatch(action)
+        store.dispatch(ToolbarModernAction.cancelEdit(url: nil), forWindowUUID: windowUUID)
     }
 
     /// Calculates the number of tiles that can fit in a single row based on the available width.
@@ -389,13 +431,12 @@ final class HomepageViewController: UIViewController,
     /// - Parameter availableWidth: The total width available for displaying the tiles, determined by the view's size.
     /// - Returns: The number of tiles that can fit in a single row within the available width.
     private func numberOfTilesPerRow(for availableWidth: CGFloat) -> Int {
-        let tiles = HomepageDimensionCalculator.numberOfTopSitesPerRow(
+        return HomepageDimensionCalculator.numberOfTopSitesPerRow(
             availableWidth: availableWidth,
             leadingInset: HomepageSectionLayoutProvider.UX.leadingInset(
                 traitCollection: traitCollection
             )
         )
-        return tiles
     }
 
     private func getJumpBackInDisplayConfig() -> JumpBackInSectionLayoutConfiguration {
@@ -416,7 +457,7 @@ final class HomepageViewController: UIViewController,
         let uuid = windowUUID
         store.subscribe(self, transform: {
             return $0.select({ appState in
-                return HomepageState(
+                return HomepageLens(
                     appState: appState,
                     uuid: uuid
                 )
@@ -424,14 +465,51 @@ final class HomepageViewController: UIViewController,
         })
     }
 
-    func newState(state: HomepageState) {
-        wallpaperView.wallpaperState = state.wallpaperState
+    func newState(state: HomepageLens) {
+        let previousLens = self.homepageLens
+        self.homepageLens = state
 
-        // TODO: - FXIOS-13346 / FXIOS-13343 - fix collection view being reloaded all the time also when data don't change
-        // this is a quick workaround to avoid blocking the main thread by calling apply snapshot many times.
-        if homepageState != state {
-            let animatingDifferences = state.availableContentHeight == homepageState.availableContentHeight
-            self.homepageState = state
+        wallpaperView.wallpaperState = state.homepageState.wallpaperState
+
+        // A wallpaper config, if present, overrides default theme configurations
+        embeddedAddressBarView.configure(
+            withWallpaperTextColor: state.homepageState.wallpaperState.wallpaperConfiguration.textColor
+        )
+
+        // Center Search: Update the embedded search bar's visibility, if needed
+        updateEmbeddedSearchBarVisibility(givenViewSize: self.view.bounds.size)
+
+        // Center Search: Start part one of the animation to move the Center Search proxy bar up to swap with the real
+        // address bar at the top of the screen.
+        if state.homepageState.searchBarState.startAnimatingEmbeddedSearchBarToTop {
+            // TODO: FXIOS-16914 One-shot. Trigger animation to move the proxy bar to the top (with translation).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: {
+                // TODO: FXIOS-16914 After animation completes, fire this action.
+                store.dispatch(
+                    HomepageModernAction.didFinishTranslatingEmbeddedCenterSearchBarToTop,
+                    forWindowUUID: self.windowUUID
+                )
+            })
+        }
+
+        // Center Search: Start part two of the animation to move the Center Search proxy bar up to swap with the real
+        // address bar at the top of the screen. This animation corresponds with a symmetric animation in the BVC.
+        if state.homepageState.searchBarState.startAnimatingEmbeddedToRealAddressBarSwap {
+            // TODO: FXIOS-16914 One-shot. Trigger animation to show the real address bar (with cross fade?).
+            // BVC already handles firing the "completed" event for the end of this animation; both BVC and Homepage part
+            // two animations should be the same duration, but if not, whichever animation is longest should fire the
+            // completed event.
+        }
+
+        /// Only refresh the snapshot if the `HomepageState` changed. Avoid reloads for unrelated Redux state updates outside
+        /// the `HomepageLens` (these can be triggered by changes in other Redux states, e.g. `ToolbarState`).
+        ///
+        /// Note: The homepage sections also change depending the `shouldEmbedCenterSearch` lens property outside the
+        /// `HomepageState`, so we check for changes there as well.
+        if previousLens.homepageState != state.homepageState
+           || previousLens.shouldEmbedCenterSearch != state.shouldEmbedCenterSearch {
+            let animatingDifferences = state.homepageState.wallpaperState.availableContentHeight
+                                       == homepageLens.homepageState.wallpaperState.availableContentHeight
 
             refreshHomepageDataSourceSnapshot(
                 animatingDifferences: animatingDifferences
@@ -439,11 +517,11 @@ final class HomepageViewController: UIViewController,
                 self?.collectionView?.layoutIfNeeded()
                 self?.updateNewsTransitionHeaderProgress()
             }
-            updateWallpaperConstraints(availableWallpaperHeight: state.availableWallpaperHeight)
+            updateWallpaperConstraints(availableWallpaperHeight: state.homepageState.wallpaperState.availableWallpaperHeight)
         }
 
         // FXIOS-11523 - Trigger impression when user opens homepage view new tab + scroll to top
-        if state.shouldTriggerImpression {
+        if state.homepageState.telemetryState.shouldTriggerImpression {
             resetTrackedObjects()
             trackVisibleItemImpressions()
         }
@@ -462,6 +540,7 @@ final class HomepageViewController: UIViewController,
     func applyTheme() {
         let theme = themeManager.getCurrentTheme(for: windowUUID)
         view.backgroundColor = theme.colors.layer1
+        embeddedAddressBarView.applyTheme(theme: theme)
     }
 
     // MARK: - Layout
@@ -470,7 +549,7 @@ final class HomepageViewController: UIViewController,
         view.addSubview(wallpaperView)
 
         let heightConstraint = wallpaperView.heightAnchor.constraint(
-            equalToConstant: homepageState.availableWallpaperHeight
+            equalToConstant: homepageLens.homepageState.wallpaperState.availableWallpaperHeight
         )
         let topConstraint = wallpaperView.topAnchor.constraint(equalTo: view.topAnchor)
 
@@ -487,6 +566,20 @@ final class HomepageViewController: UIViewController,
         view.sendSubviewToBack(wallpaperView)
     }
 
+    func updateEmbeddedSearchBarVisibility(givenViewSize viewSize: CGSize) {
+        let shouldEmbedCenterSearch = homepageLens.shouldEmbedCenterSearch
+
+        // Ideally this would live in the Lens via `CenterSearchEmbedBuilder`, but since we have imperative device rotations
+        // (i.e. no Redux events signalling orientation changes), this is a compromise for an app that's not fully on Redux.
+        let isOrientationCompatible = CenterSearchEmbedBuilder.isOrientationCompatibleWithCenterSearch(givenSize: viewSize)
+
+        let isShowingCenterSearch = shouldEmbedCenterSearch
+                                    && isOrientationCompatible
+
+        embeddedAddressBarView.isHidden = !isShowingCenterSearch
+        embeddedAddressBarView.accessibilityElementsHidden = !isShowingCenterSearch
+    }
+
     private func updateWallpaperConstraints(availableWallpaperHeight: CGFloat) {
         guard let window = view.window else {
             wallpaperHeightConstraint?.constant = availableWallpaperHeight
@@ -497,7 +590,10 @@ final class HomepageViewController: UIViewController,
         // Shift up by the homepage view's window offset so wallpaper stays anchored to window top.
         let viewTopOffset = view.convert(CGPoint.zero, to: window).y
         // Height is authoritative from state and already includes the window-relative content offset.
-        wallpaperHeightConstraint?.constant = availableWallpaperHeight
+        // With custom wallpapers enabled, the wallpaper expands to the full window height for a better UX.
+        wallpaperHeightConstraint?.constant = featureFlagsProvider.isEnabled(.customWallpapers)
+            ? window.bounds.height
+            : availableWallpaperHeight
         wallpaperTopConstraint?.constant = -viewTopOffset
     }
 
@@ -519,10 +615,38 @@ final class HomepageViewController: UIViewController,
             collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+
+        view.addSubview(embeddedAddressBarView)
+
+        NSLayoutConstraint.activate(
+            [
+                embeddedAddressBarView.leadingAnchor.constraint(
+                    equalTo: view.safeAreaLayoutGuide.leadingAnchor,
+                    constant: HomepageSectionLayoutProvider.UX.standardInset
+                ),
+                view.safeAreaLayoutGuide.trailingAnchor.constraint(
+                    equalTo: embeddedAddressBarView.trailingAnchor,
+                    constant: HomepageSectionLayoutProvider.UX.standardInset
+                ),
+                embeddedAddressBarView.topAnchor.constraint(
+                    greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor
+                )
+            ]
+        )
+    }
+
+    private func constrainEmbeddedAddressBar(toSearchBarCell cell: SearchBarCell) {
+        guard embeddedAddressBarView.superview != nil else { return }
+        embeddedAddressBarViewTopCellConstraint?.isActive = false
+
+        let constraint = embeddedAddressBarView.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+        constraint.priority = UILayoutPriority(999)
+        embeddedAddressBarViewTopCellConstraint = constraint
+        constraint.isActive = true
     }
 
     private func configureCollectionView() {
-        let collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: createLayout())
+        let collectionView = HomepageCollectionView(frame: view.bounds, collectionViewLayout: createLayout())
 
         HomepageItem.cellTypes.forEach {
             collectionView.register($0, forCellWithReuseIdentifier: $0.cellIdentifier)
@@ -539,7 +663,6 @@ final class HomepageViewController: UIViewController,
 
         collectionView.keyboardDismissMode = .onDrag
         collectionView.contentInsetAdjustmentBehavior = .never
-        collectionView.addGestureRecognizer(longPressRecognizer)
         collectionView.showsVerticalScrollIndicator = false
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
@@ -564,7 +687,7 @@ final class HomepageViewController: UIViewController,
     }
 
     private func createLayout() -> UICollectionViewCompositionalLayout {
-        let layout = UICollectionViewCompositionalLayout { [weak self, sectionProvider] (sectionIndex, environment)
+        return UICollectionViewCompositionalLayout { [weak self, sectionProvider] (sectionIndex, environment)
             -> NSCollectionLayoutSection? in
             guard let section = self?.dataSource?.snapshot().sectionIdentifiers[safe: sectionIndex] else {
                 self?.logger.log(
@@ -581,13 +704,11 @@ final class HomepageViewController: UIViewController,
                 return sectionProvider.makeEmptyLayoutSection()
             }
 
-            let layoutSection = sectionProvider.createLayoutSection(
+            return sectionProvider.createLayoutSection(
                 for: section,
                 with: environment
             )
-            return layoutSection
         }
-        return layout
     }
 
     private func configureDataSource() {
@@ -616,19 +737,29 @@ final class HomepageViewController: UIViewController,
         at indexPath: IndexPath
     ) -> UICollectionViewCell {
         switch item {
-        case .header(let state, let logoTextColor):
+        case .header(let state, let logoTextColor, let showiPadSetup):
             return configuredCell(cellType: HomepageHeaderCell.self, at: indexPath) { cell in
-                cell.configure(headerState: state, logoTextColor: logoTextColor) { [weak self] in
-                    self?.dispatchNavigationBrowserAction(
-                        with: NavigationDestination(.quickAnswers),
-                        actionType: NavigationBrowserActionType.tapOnQuickAnswersButton
-                    )
-                }
+                cell.configure(
+                    headerState: state,
+                    showiPadSetup: showiPadSetup,
+                    logoTextColor: logoTextColor,
+                    tipPresenter: self
+                )
                 cell.applyTheme(theme: currentTheme)
             }
         case .privacyNotice:
-            return configuredCell(cellType: PrivacyNoticeCell.self, at: indexPath) { cell in
-                configurePrivacyNoticeCell(cell: cell)
+            if featureFlagsProvider.isEnabled(.touNotificationRedesign) {
+                return configuredCell(cellType: PrivacyNoticeCell.self, at: indexPath) { cell in
+                    configurePrivacyNoticeCell(cell: cell)
+                }
+            } else {
+                return configuredCell(cellType: LegacyPrivacyNoticeCell.self, at: indexPath) { cell in
+                    configureLegacyPrivacyNoticeCell(cell: cell)
+                }
+            }
+        case .notificationCard:
+            return configuredCell(cellType: NotificationCardCell.self, at: indexPath) { cell in
+                configureNotificationCardCell(cell: cell)
             }
         case .messageCard(let config):
             return configuredCell(cellType: HomepageMessageCardCell.self, at: indexPath) { cell in
@@ -646,9 +777,14 @@ final class HomepageViewController: UIViewController,
             return configuredCell(cellType: EmptyTopSiteCell.self, at: indexPath) { cell in
                 cell.applyTheme(theme: currentTheme)
             }
+        case .webWidget:
+            return configuredCell(cellType: WebWidgetCell.self, at: indexPath) { cell in
+                cell.applyTheme(theme: currentTheme)
+            }
         case .searchBar:
             return configuredCell(cellType: SearchBarCell.self, at: indexPath) { cell in
                 cell.applyTheme(theme: currentTheme)
+                constrainEmbeddedAddressBar(toSearchBarCell: cell)
             }
         case .jumpBackIn(let tab):
             return configuredCell(cellType: JumpBackInCell.self, at: indexPath) { cell in
@@ -656,26 +792,25 @@ final class HomepageViewController: UIViewController,
             }
         case .jumpBackInSyncedTab(let config):
             return configureSyncedTabCell(config, item: item, at: indexPath)
+        case .trackerBlockerModule(let count):
+            return configuredCell(
+                cellType: TrackerBlockerModuleCell.self,
+                at: indexPath
+            ) { cell in
+                cell.configure(
+                    count: count,
+                    theme: currentTheme,
+                    onTap: { [weak self] in
+                        self?.navigateToTrackerBlocker()
+                    }
+                )
+            }
         case .bookmark(let item):
             return configuredCell(cellType: BookmarksCell.self, at: indexPath) { cell in
                 cell.configure(config: item, theme: currentTheme)
             }
         case .merino(let story, _):
             return configureMerinoCell(story, at: indexPath)
-        case .worldcupCard:
-            return configuredCell(cellType: WorldCupCell.self, at: indexPath) { cell in
-                cell.configure(
-                    with: homepageState.worldcupState,
-                    theme: currentTheme,
-                    onHeightChange: { [weak self] height in
-                        self?.sectionProvider.setWorldCupCellHeight(height)
-                        self?.relayoutForCellHeightChange()
-                    },
-                    isCardImpression: { [weak self] in
-                        return !(self?.alreadyTrackedSections.contains(.worldcup) ?? true)
-                    }
-                )
-            }
         case .spacer:
             return configuredCell(cellType: HomepageSpacerCell.self, at: indexPath) { _ in }
         }
@@ -693,12 +828,6 @@ final class HomepageViewController: UIViewController,
         return cell
     }
 
-    private func relayoutForCellHeightChange() {
-        DispatchQueue.main.async {
-            self.refreshHomepageDataSourceSnapshot()
-        }
-    }
-
     private func configurePrivacyNoticeCell(cell: PrivacyNoticeCell) {
         cell.configure(theme: currentTheme,
                        closeButtonAction: { [weak self] in
@@ -708,6 +837,28 @@ final class HomepageViewController: UIViewController,
                            self?.dispatchPrivacyNoticeLinkTapped(url: url)
                        }
         )
+    }
+
+    private func configureLegacyPrivacyNoticeCell(cell: LegacyPrivacyNoticeCell) {
+        cell.configure(theme: currentTheme,
+                       closeButtonAction: { [weak self] in
+                           self?.dispatchPrivacyNoticeCloseButtonTapped()
+                       },
+                       linkAction: { [weak self] url in
+                           self?.dispatchPrivacyNoticeLinkTapped(url: url)
+                       }
+        )
+    }
+
+    private func configureNotificationCardCell(cell: NotificationCardCell) {
+        cell.configure(windowUUID: windowUUID,
+                       themeManager: themeManager,
+                       enableButtonAction: { [weak self] in
+                           self?.dispatchNotificationCardEnableButtonTapped()
+                       },
+                       closeButtonAction: { [weak self] in
+                           self?.dispatchNotificationCardCloseButtonTapped()
+                       })
     }
 
     private func configureSyncedTabCell(
@@ -762,7 +913,7 @@ final class HomepageViewController: UIViewController,
             }
 
             if case .pocket = section,
-               MerinoState.Constants.sectionHeaderConfiguration.style == .newsAffordance {
+               SectionHeaderConfiguration.merino.style == .newsAffordance {
                 guard let newsTransitionHeaderCell = collectionView.dequeueSupplementary(
                     of: kind,
                     cellType: NewsTransitionHeaderCell.self,
@@ -798,18 +949,22 @@ final class HomepageViewController: UIViewController,
     ) -> NewsTransitionHeaderCell {
         let transitionEnabled = isNewsTransitionEnabled()
         newsTransitionHeaderCell.configure(
-            sectionHeaderConfiguration: MerinoState.Constants.sectionHeaderConfiguration,
-            textColor: homepageState.wallpaperState.wallpaperConfiguration.textColor,
+            sectionHeaderConfiguration: SectionHeaderConfiguration.merino,
+            textColor: homepageLens.homepageState.wallpaperState.wallpaperConfiguration.textColor,
             theme: currentTheme,
             transitionEnabled: transitionEnabled,
-            categories: homepageState.merinoState.availableCategories,
+            categories: homepageLens.homepageState.merinoState.availableCategories,
             selectedNewsfeedCategoryID: currentHomepageTabState.selectedNewsfeedCategoryID,
             newsfeedCategoryPickerOffsetX: currentHomepageTabState.newsfeedCategoryPickerOffsetX,
-            onCategoryPickerScroll: updateNewsfeedCategoryPickerOffsetX,
+            onCategoryPickerScroll: { [weak self] offsetX in
+                self?.updateNewsfeedCategoryPickerOffsetX(offsetX)
+            },
             onNewsAffordanceTap: { [weak self] in
                 self?.scrollNewsfeedToTop(onlyIfScrolledPastHeader: false, animated: true)
             },
-            onSelection: updatedSelectedNewsfeedCategory
+            onSelection: { [weak self] selectedNewsfeedCategoryID in
+                self?.updatedSelectedNewsfeedCategory(selectedNewsfeedCategoryID: selectedNewsfeedCategoryID)
+            }
         )
         newsTransitionHeaderCell.setTransitionProgress(newsTransitionProgress())
         return newsTransitionHeaderCell
@@ -822,7 +977,7 @@ final class HomepageViewController: UIViewController,
         switch section {
         case .topSites(let textColor, _, _):
             sectionLabelCell.configure(
-                sectionHeaderConfiguration: TopSitesSectionState.Constants.sectionHeaderConfiguration,
+                sectionHeaderConfiguration: SectionHeaderConfiguration.topSites,
                 moreButtonAction: { [weak self] _ in
                     self?.navigateToShortcutsLibrary()
                 },
@@ -832,7 +987,7 @@ final class HomepageViewController: UIViewController,
             return sectionLabelCell
         case .jumpBackIn(let textColor, _):
             sectionLabelCell.configure(
-                sectionHeaderConfiguration: JumpBackInSectionState.Constants.sectionHeaderConfiguration,
+                sectionHeaderConfiguration: SectionHeaderConfiguration.jumpBackIn,
                 moreButtonAction: { [weak self] _ in
                     self?.navigateToTabTray(with: .tabs)
                 },
@@ -843,7 +998,7 @@ final class HomepageViewController: UIViewController,
             return sectionLabelCell
         case .bookmarks(let textColor):
             sectionLabelCell.configure(
-                sectionHeaderConfiguration: BookmarksSectionState.Constants.sectionHeaderConfiguration,
+                sectionHeaderConfiguration: SectionHeaderConfiguration.bookmarks,
                 moreButtonAction: { [weak self] _ in
                     self?.navigateToBookmarksPanel()
                 },
@@ -853,7 +1008,7 @@ final class HomepageViewController: UIViewController,
             return sectionLabelCell
         case .pocket(let textColor):
             sectionLabelCell.configure(
-                sectionHeaderConfiguration: MerinoState.Constants.sectionHeaderConfiguration,
+                sectionHeaderConfiguration: SectionHeaderConfiguration.merino,
                 textColor: textColor,
                 theme: currentTheme
             )
@@ -873,12 +1028,26 @@ final class HomepageViewController: UIViewController,
         guard let headerView = getNewsTransitionHeader()  else { return }
         headerView.setTransitionEnabled(transitionEnabled)
         headerView.setTransitionProgress(transitionProgress)
+        headerView.setEmbeddedAddressBarOffset(
+            embeddedAddressBarOverlap(with: headerView)
+        )
+    }
+
+    private func embeddedAddressBarOverlap(with headerView: UIView) -> CGFloat {
+        // Center Search can affect the visibility of `embeddedAddressBarView`, so check its computed visibility here first
+        guard !embeddedAddressBarView.isHidden,
+              embeddedAddressBarView.superview != nil
+        else { return 0 }
+
+        let barBottom = embeddedAddressBarView.convert(embeddedAddressBarView.bounds, to: view).maxY
+        let headerTop = headerView.convert(headerView.bounds, to: view).minY
+        return min(max(barBottom - headerTop, 0), embeddedAddressBarView.bounds.height)
     }
 
     /// Returns whether there is enough room at the bottom of the unscrolled homepage for the header to transition.
     /// This is determined by the existence of the spacer with a meaningful height
     private func isNewsTransitionEnabled() -> Bool {
-        guard MerinoState.Constants.sectionHeaderConfiguration.style == .newsAffordance,
+        guard SectionHeaderConfiguration.merino.style == .newsAffordance,
               let collectionView,
               let spacerSectionIndex = dataSource?.snapshot().sectionIdentifiers.firstIndex(where: {
                   if case .spacer = $0 {
@@ -927,27 +1096,27 @@ final class HomepageViewController: UIViewController,
         return renderer.image { context in
             themeManager.getCurrentTheme(for: windowUUID).colors.layer1.setFill()
             context.fill(CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height))
-            // Draw the wallpaper separately, so the potential safe area coordinates is filled with the
-            // wallpaper
-            wallpaperView.drawHierarchy(
-                in: CGRect(
-                    x: 0,
-                    y: 0,
-                    width: bounds.width,
-                    height: bounds.height
-                ),
-                afterScreenUpdates: false
+            let viewOrigin = CGPoint(x: bounds.origin.x, y: -bounds.origin.y)
+            let wallpaperFrame = wallpaperView.frame.offsetBy(dx: viewOrigin.x, dy: viewOrigin.y)
+            // Draw the wallpaper separately with the same geometry as on screen, so it matches the live homepage
+            // during tab transitions. The image keeps going below its frame to fill the space under the homepage.
+            wallpaperView.drawWallpaper(
+                aspectFilling: wallpaperFrame,
+                clippedTo: CGRect(
+                    x: wallpaperFrame.minX,
+                    y: wallpaperFrame.minY,
+                    width: wallpaperFrame.width,
+                    height: max(wallpaperFrame.height, bounds.height - wallpaperFrame.minY)
+                )
             )
 
-            view.drawHierarchy(
-                in: CGRect(
-                    x: bounds.origin.x,
-                    y: -bounds.origin.y,
-                    width: bounds.width,
-                    height: collectionView?.frame.height ?? 0.0
-                ),
-                afterScreenUpdates: false
-            )
+            // Skip the wallpaper view so it isn't drawn a second time with different geometry
+            for subview in view.subviews where subview !== wallpaperView && !subview.isHidden && subview.alpha > 0 {
+                subview.drawHierarchy(
+                    in: subview.frame.offsetBy(dx: viewOrigin.x, dy: viewOrigin.y),
+                    afterScreenUpdates: false
+                )
+            }
         }
     }
 
@@ -955,10 +1124,8 @@ final class HomepageViewController: UIViewController,
         return screenshot(bounds: view.bounds)
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-
-        if traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory {
+    func handleTraitChange(previousTraitCollection: UITraitCollection) {
+        if traitCollection.preferredContentSizeCategory != previousTraitCollection.preferredContentSizeCategory {
             // Wait for a layout pass so the header has its correct height before determining
             // whether the transition should be enabled.
             DispatchQueue.main.async { [weak self] in
@@ -968,7 +1135,6 @@ final class HomepageViewController: UIViewController,
 
         store.dispatch(
             HomepageAction(
-                showiPadSetup: shouldUseiPadSetup(),
                 windowUUID: windowUUID,
                 actionType: HomepageActionType.traitCollectionDidChange
             )
@@ -985,35 +1151,11 @@ final class HomepageViewController: UIViewController,
     }
 
     @objc
-    private func dismissKeyboard() {
-        let action = ToolbarAction(windowUUID: windowUUID, actionType: ToolbarActionType.cancelEdit)
-        store.dispatch(action)
-    }
+    func dismissKeyboard() {
+        // Leaving overlay mode also removes the homepage when it is shown over a website
+        guard overlayManager.inOverlayMode else { return }
 
-    // MARK: Long Press (Photon Action Sheet)
-    private lazy var longPressRecognizer: UILongPressGestureRecognizer = {
-        return UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress))
-    }()
-
-    @objc
-    private func handleLongPress(_ longPressGestureRecognizer: UILongPressGestureRecognizer) {
-        guard longPressGestureRecognizer.state == .began else { return }
-        let point = longPressGestureRecognizer.location(in: collectionView)
-        guard let indexPath = collectionView?.indexPathForItem(at: point),
-              let item = dataSource?.itemIdentifier(for: indexPath),
-              let section = dataSource?.sectionIdentifier(for: indexPath.section),
-              let sourceView = collectionView?.cellForItem(at: indexPath)
-        else {
-            self.logger.log(
-                "Context menu handling skipped: No valid indexPath, item, section or sourceView found at \(point)",
-                level: .debug,
-                category: .homepage
-            )
-            return
-        }
-        if section.canHandleLongPress && item.canHandleLongPress {
-            navigateToContextMenu(for: item, sourceView: sourceView)
-        }
+        overlayManager.cancelEditing(shouldCancelLoading: false)
     }
 
     private func navigateToPocketLearnMore() {
@@ -1026,22 +1168,6 @@ final class HomepageViewController: UIViewController,
                 ),
                 windowUUID: self.windowUUID,
                 actionType: NavigationBrowserActionType.tapOnLink
-            )
-        )
-    }
-
-    private func navigateToContextMenu(for item: HomepageItem, sourceView: UIView? = nil) {
-        let configuration = ContextMenuConfiguration(
-            site: getSiteForContextMenu(for: item),
-            menuType: MenuType(homepageItem: item),
-            sourceView: sourceView,
-            toastContainer: toastContainer
-        )
-        store.dispatch(
-            NavigationBrowserAction(
-                navigationDestination: NavigationDestination(.contextMenu, contextMenuConfiguration: configuration),
-                windowUUID: windowUUID,
-                actionType: NavigationBrowserActionType.longPressOnCell
             )
         )
     }
@@ -1061,6 +1187,14 @@ final class HomepageViewController: UIViewController,
             selectNewTab: true
         )
         self.dispatchNavigationBrowserAction(with: destination, actionType: NavigationBrowserActionType.tapOnCell)
+    }
+
+    private func navigateToTrackerBlocker() {
+        guard featureFlagsProvider.isEnabled(.privacyDashboard) else { return }
+        dispatchNavigationBrowserAction(
+            with: NavigationDestination(.trackerBlockerSheet),
+            actionType: NavigationBrowserActionType.tapOnCell
+        )
     }
 
     private func navigateToBookmarksPanel() {
@@ -1094,7 +1228,10 @@ final class HomepageViewController: UIViewController,
     }
 
     private func dispatchOpenPocketAction(at index: Int, actionType: ActionType) {
-        let config = OpenPocketTelemetryConfig(isZeroSearch: homepageState.isZeroSearch, position: index)
+        let config = OpenPocketTelemetryConfig(
+            isZeroSearch: homepageLens.homepageState.telemetryState.isZeroSearch,
+            position: index
+        )
         store.dispatch(
             MerinoAction(
                 telemetryConfig: config,
@@ -1106,7 +1243,7 @@ final class HomepageViewController: UIViewController,
 
     private func dispatchTopSitesAction(at index: Int, config: TopSiteConfiguration, actionType: ActionType) {
         let config = TopSitesTelemetryConfig(
-            isZeroSearch: homepageState.isZeroSearch,
+            isZeroSearch: homepageLens.homepageState.telemetryState.isZeroSearch,
             position: index,
             topSiteConfiguration: config
         )
@@ -1124,6 +1261,24 @@ final class HomepageViewController: UIViewController,
             HomepageAction(
                 windowUUID: self.windowUUID,
                 actionType: HomepageActionType.privacyNoticeCloseButtonTapped
+            )
+        )
+    }
+
+    private func dispatchNotificationCardEnableButtonTapped() {
+        store.dispatch(
+            HomepageAction(
+                windowUUID: self.windowUUID,
+                actionType: HomepageActionType.notificationCardEnableButtonTapped
+            )
+        )
+    }
+
+    private func dispatchNotificationCardCloseButtonTapped() {
+        store.dispatch(
+            HomepageAction(
+                windowUUID: self.windowUUID,
+                actionType: HomepageActionType.notificationCardCloseButtonTapped
             )
         )
     }
@@ -1160,10 +1315,18 @@ final class HomepageViewController: UIViewController,
 
     private func refreshHomepageDataSourceSnapshot(animatingDifferences: Bool = true,
                                                    completion: (() -> Void)? = nil) {
+        // Ideally this would live in the Lens via `CenterSearchEmbedBuilder`, but since we have imperative device rotations
+        // (i.e. no Redux events signalling orientation changes), this is a compromise for an app that's not fully on Redux.
+        let isOrientationCompatible = CenterSearchEmbedBuilder.isOrientationCompatibleWithCenterSearch(
+            givenSize: self.view.bounds.size
+        )
+
         dataSource?.updateSnapshot(
-            state: homepageState,
+            lens: homepageLens,
+            isOrientationCompatibleWithCenterSearch: isOrientationCompatible,
             selectedNewsfeedCategoryID: currentHomepageTabState.selectedNewsfeedCategoryID,
             jumpBackInDisplayConfig: getJumpBackInDisplayConfig(),
+            showiPadSetup: shouldUseiPadSetup(),
             animatingDifferences: animatingDifferences
         ) {
             completion?()
@@ -1240,23 +1403,6 @@ final class HomepageViewController: UIViewController,
         ) as? NewsTransitionHeaderCell
     }
 
-    private func getSiteForContextMenu(for item: HomepageItem) -> Site? {
-        switch item {
-        case .topSite(let state, _):
-            return state.site
-        case .jumpBackIn(let config):
-            return Site.createBasicSite(url: config.siteURL, title: config.titleText)
-        case .jumpBackInSyncedTab(let config):
-            return Site.createBasicSite(url: config.url.absoluteString, title: config.titleText)
-        case .bookmark(let state):
-            return Site.createBasicSite(url: state.site.url, title: state.site.title)
-        case .merino(let state, _):
-            return Site.createBasicSite(url: state.url?.absoluteString ?? "", title: state.title)
-        default:
-            return nil
-        }
-    }
-
     // MARK: - UICollectionViewDelegate
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard let item = dataSource?.itemIdentifier(for: indexPath) else {
@@ -1286,15 +1432,21 @@ final class HomepageViewController: UIViewController,
             )
         case .searchBar:
             dispatchDidSelectCardItemAction(with: item)
-            dispatchNavigationBrowserAction(
-                with: NavigationDestination(.homepageZeroSearch),
-                actionType: NavigationBrowserActionType.tapOnHomepageSearchBar
-            )
+            // Center Search: Start animating the proxy center search bar up to replace the real address bar.
+             store.dispatch(HomepageModernAction.didTapEmbeddedCenterSearchBar, forWindowUUID: windowUUID)
         case .jumpBackIn(let config):
+            guard let tab = tabManager.getTabForUUID(uuid: config.tabUUID) else {
+                logger.log(
+                    "Jump Back In tab \(config.tabUUID) selected but no longer exists",
+                    level: .warning,
+                    category: .homepage
+                )
+                return
+            }
             dispatchDidSelectCardItemAction(with: item)
             store.dispatch(
                 JumpBackInAction(
-                    tab: config.tab,
+                    tab: tab,
                     windowUUID: self.windowUUID,
                     actionType: JumpBackInActionType.tapOnCell
                 )
@@ -1322,9 +1474,88 @@ final class HomepageViewController: UIViewController,
         }
     }
 
+    func collectionView(_ collectionView: UICollectionView,
+                        contextMenuConfiguration configuration: UIContextMenuConfiguration,
+                        highlightPreviewForItemAt indexPath: IndexPath) -> UITargetedPreview? {
+        return targetedPreview(for: indexPath)
+    }
+
+    func collectionView(_ collectionView: UICollectionView,
+                        contextMenuConfiguration configuration: UIContextMenuConfiguration,
+                        dismissalPreviewForItemAt indexPath: IndexPath) -> UITargetedPreview? {
+        return targetedPreview(for: indexPath)
+    }
+
+    private func targetedPreview(for indexPath: IndexPath) -> UITargetedPreview? {
+        let cell = collectionView?.cellForItem(at: indexPath)
+        let view: UIView
+        let path: UIBezierPath
+
+        switch cell {
+        case let topSiteCell as TopSiteCell:
+            view = topSiteCell.rootContainer
+            path = topSiteCell.contextMenuPreviewPath
+        case let jumpBackInCell as JumpBackInCell:
+            view = jumpBackInCell.contentView
+            path = jumpBackInCell.contextMenuPreviewPath
+        case let bookmarksCell as BookmarksCell:
+            view = bookmarksCell.contentView
+            path = bookmarksCell.contextMenuPreviewPath
+        case let storyCell as StoryCell:
+            view = storyCell.contentView
+            path = storyCell.contextMenuPreviewPath
+        default:
+            return nil
+        }
+
+        // `UITargetedPreview(view:)` throws if the view isn't in a window.
+        guard view.window != nil else { return nil }
+        let parameters = UIPreviewParameters()
+        parameters.visiblePath = path
+        parameters.shadowPath = UIBezierPath()
+        return UITargetedPreview(view: view, parameters: parameters)
+    }
+
+    func collectionView(_ collectionView: UICollectionView,
+                        contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+                        point: CGPoint) -> UIContextMenuConfiguration? {
+        guard let indexPath = indexPaths.first else {
+            guard featureFlagsProvider.isEnabled(.customWallpapers) else { return nil }
+            let menu = nativeMenuHelper.emptySpaceMenu()
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
+        }
+
+        guard let dataSource,
+              let section = dataSource.sectionIdentifier(for: indexPath.section),
+              section.canHandleLongPress,
+              let item = dataSource.itemIdentifier(for: indexPath),
+              item.canHandleLongPress,
+              let menu = nativeMenuHelper.menu(for: item, sourceView: collectionView.cellForItem(at: indexPath))
+        else { return nil }
+
+        return UIContextMenuConfiguration(identifier: indexPath as NSCopying, previewProvider: nil) { _ in menu }
+    }
+
     private func presentAddShortcutAlert() {
-        let alert = UIAlertController.addShortcutAlert()
+        let alert = UIAlertController.addShortcutAlert { [weak self] url in
+            self?.addPinnedShortcut(url: url)
+        }
         present(alert, animated: true)
+    }
+
+    private func addPinnedShortcut(url: URL) {
+        let site = Site.createBasicSite(
+            url: url.absoluteString,
+            title: url.shortDisplayString.capitalized
+        )
+        profile.pinnedSites.addPinnedTopSite(site)
+        store.dispatch(
+            TopSitesAction(
+                shortcutPinnedSource: .homescreenButton,
+                windowUUID: windowUUID,
+                actionType: TopSitesActionType.shortcutPinned
+            )
+        )
     }
 
     /// Sends telemetry data associated with tapping on a card item. The jump back in synced card item
@@ -1421,7 +1652,10 @@ final class HomepageViewController: UIViewController,
 
     private func prepareJumpBackInContextualHint(onView headerView: LabelButtonHeaderCell) {
         guard jumpBackInContextualHintViewController.shouldPresentHint(),
-              dataSource?.snapshot().sectionIdentifiers.contains(.messageCard) == nil
+              dataSource?.snapshot().sectionIdentifiers.contains(where: {
+                  if case .messageCard = $0 { return true }
+                  return false
+              }) == nil
         else { return }
 
         jumpBackInContextualHintViewController.configure(
@@ -1453,7 +1687,7 @@ final class HomepageViewController: UIViewController,
     }
 
     private var canContextHintBePresented: Bool {
-        return presentedViewController == nil && homepageState.isZeroSearch
+        return presentedViewController == nil && homepageLens.homepageState.telemetryState.isZeroSearch
     }
 
     @objc
@@ -1483,5 +1717,17 @@ final class HomepageViewController: UIViewController,
 
         let location = touch.location(in: collectionView)
         return collectionView.indexPathForItem(at: location) == nil
+    }
+}
+
+/// Uses the window's horizontal safe area insets so the layout doesn't change while the homepage is
+/// translated horizontally (FXIOS-17138).
+private final class HomepageCollectionView: UICollectionView {
+    override var safeAreaInsets: UIEdgeInsets {
+        var insets = super.safeAreaInsets
+        guard let window else { return insets }
+        insets.left = window.safeAreaInsets.left
+        insets.right = window.safeAreaInsets.right
+        return insets
     }
 }

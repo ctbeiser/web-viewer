@@ -67,7 +67,7 @@ final class TabTrayStateTests: XCTestCase {
                                  enableDeleteTabsButton: false)
 
         let action = getAction(for: .didLoadTabTray, with: model)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.selectedPanel, .privateTabs)
         XCTAssertTrue(newState.isPrivateMode)
@@ -91,7 +91,7 @@ final class TabTrayStateTests: XCTestCase {
                                  enableDeleteTabsButton: false)
 
         let action = getAction(for: .didLoadTabTray, with: model)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.selectedPanel, .syncedTabs)
         XCTAssertFalse(newState.isPrivateMode)
@@ -105,7 +105,7 @@ final class TabTrayStateTests: XCTestCase {
 
         let action = TabTrayAction(windowUUID: .XCTestDefaultUUID,
                                    actionType: TabTrayActionType.didLoadTabTray)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         // Should return defaultState when tabTrayModel is nil
         XCTAssertEqual(newState, TabTrayState.defaultState(from: initialState))
@@ -124,7 +124,7 @@ final class TabTrayStateTests: XCTestCase {
         let action = TabTrayAction(panelType: .privateTabs,
                                    windowUUID: .XCTestDefaultUUID,
                                    actionType: TabTrayActionType.changePanel)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.selectedPanel, .privateTabs)
         XCTAssertTrue(newState.isPrivateMode)
@@ -141,7 +141,7 @@ final class TabTrayStateTests: XCTestCase {
         let action = TabTrayAction(panelType: .syncedTabs,
                                    windowUUID: .XCTestDefaultUUID,
                                    actionType: TabTrayActionType.changePanel)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.selectedPanel, .syncedTabs)
         XCTAssertFalse(newState.isPrivateMode)
@@ -154,7 +154,7 @@ final class TabTrayStateTests: XCTestCase {
 
         let action = TabTrayAction(windowUUID: .XCTestDefaultUUID,
                                    actionType: TabTrayActionType.changePanel)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState, TabTrayState.defaultState(from: initialState))
     }
@@ -170,7 +170,7 @@ final class TabTrayStateTests: XCTestCase {
 
         let action = TabTrayAction(windowUUID: .XCTestDefaultUUID,
                                    actionType: TabTrayActionType.dismissTabTray)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertTrue(newState.shouldDismiss)
     }
@@ -185,7 +185,7 @@ final class TabTrayStateTests: XCTestCase {
         let action = TabTrayAction(hasSyncableAccount: true,
                                    windowUUID: .XCTestDefaultUUID,
                                    actionType: TabTrayActionType.firefoxAccountChanged)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertTrue(newState.hasSyncableAccount)
     }
@@ -211,7 +211,7 @@ final class TabTrayStateTests: XCTestCase {
         let action = TabPanelMiddlewareAction(tabDisplayModel: displayModel,
                                               windowUUID: .XCTestDefaultUUID,
                                               actionType: TabPanelMiddlewareActionType.didChangeTabPanel)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.normalTabsCount, "5")
         XCTAssertEqual(newState.privateTabsCount, "1")
@@ -240,7 +240,7 @@ final class TabTrayStateTests: XCTestCase {
         let action = TabPanelMiddlewareAction(tabDisplayModel: displayModel,
                                               windowUUID: .XCTestDefaultUUID,
                                               actionType: TabPanelMiddlewareActionType.refreshTabs)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.privateTabsCount, "2")
         XCTAssertEqual(newState.normalTabsCount, "0")
@@ -264,7 +264,7 @@ final class TabTrayStateTests: XCTestCase {
         let action = TabPanelMiddlewareAction(tabDisplayModel: displayModel,
                                               windowUUID: .XCTestDefaultUUID,
                                               actionType: TabPanelMiddlewareActionType.refreshTabs)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertEqual(newState.normalTabsCount, "10") // Should update for normal tabs
         XCTAssertEqual(newState.privateTabsCount, "3")
@@ -282,41 +282,30 @@ final class TabTrayStateTests: XCTestCase {
         let action = TabPanelViewAction(panelType: .tabs,
                                         windowUUID: .XCTestDefaultUUID,
                                         actionType: TabPanelViewActionType.closeAllTabs)
-        let newState = reducer(initialState, action)
+        let newState = reducer.legacyReducer(initialState, action)
 
         XCTAssertTrue(newState.showCloseConfirmation)
     }
 
     // MARK: - Computed Properties
     func test_navigationTitle_forTabsPanel() {
-        let state = TabTrayState(windowUUID: .XCTestDefaultUUID,
-                                 isPrivateMode: false,
-                                 selectedPanel: .tabs,
-                                 normalTabsCount: "5",
-                                 privateTabsCount: "0",
-                                 hasSyncableAccount: false)
+        let state = TabTrayState(windowUUID: .XCTestDefaultUUID, panelType: .tabs)
+            .copy(normalTabsCount: "5")
 
         XCTAssertEqual(state.navigationTitle, TabTrayPanelType.tabs.navTitle)
     }
 
     func test_navigationTitle_forPrivateTabsPanel() {
-        let state = TabTrayState(windowUUID: .XCTestDefaultUUID,
-                                 isPrivateMode: true,
-                                 selectedPanel: .privateTabs,
-                                 normalTabsCount: "0",
-                                 privateTabsCount: "3",
-                                 hasSyncableAccount: false)
+        let state = TabTrayState(windowUUID: .XCTestDefaultUUID, panelType: .privateTabs)
+            .copy(privateTabsCount: "3")
 
         XCTAssertEqual(state.navigationTitle, TabTrayPanelType.privateTabs.navTitle)
     }
 
     func test_navigationTitle_forSyncedTabsPanel() {
-        let state = TabTrayState(windowUUID: .XCTestDefaultUUID,
-                                 isPrivateMode: false,
-                                 selectedPanel: .syncedTabs,
-                                 normalTabsCount: "5",
-                                 privateTabsCount: "0",
-                                 hasSyncableAccount: true)
+        let state = TabTrayState(windowUUID: .XCTestDefaultUUID, panelType: .syncedTabs)
+            .copy(normalTabsCount: "5")
+            .copy(hasSyncableAccount: true)
 
         XCTAssertEqual(state.navigationTitle, TabTrayPanelType.syncedTabs.navTitle)
     }

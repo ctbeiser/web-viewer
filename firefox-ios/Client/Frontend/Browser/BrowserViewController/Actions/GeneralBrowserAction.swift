@@ -12,11 +12,11 @@ struct GeneralBrowserAction: Action {
     let windowUUID: WindowUUID
     let actionType: ActionType
     let selectedTabURL: URL?
+    let destinationURL: URL?
     let isPrivateBrowsing: Bool?
     let toastType: ToastType?
     let showOverlay: Bool?
     let buttonTapped: UIButton?
-    let isNativeErrorPage: Bool?
     let frameContext: PasswordGeneratorFrameContext?
     let summarizerConfig: SummarizerConfig?
     let summarizerTrigger: SummarizerTrigger
@@ -24,11 +24,11 @@ struct GeneralBrowserAction: Action {
     let isPageTranslated: Bool
     let translatedToLanguage: String?
     init(selectedTabURL: URL? = nil,
+         destinationURL: URL? = nil,
          isPrivateBrowsing: Bool? = nil,
          toastType: ToastType? = nil,
          showOverlay: Bool? = nil,
          buttonTapped: UIButton? = nil,
-         isNativeErrorPage: Bool? = nil,
          frameContext: PasswordGeneratorFrameContext? = nil,
          summarizerConfig: SummarizerConfig? = nil,
          summarizerTrigger: SummarizerTrigger = .shakeGesture,
@@ -40,11 +40,11 @@ struct GeneralBrowserAction: Action {
         self.windowUUID = windowUUID
         self.actionType = actionType
         self.selectedTabURL = selectedTabURL
+        self.destinationURL = destinationURL
         self.isPrivateBrowsing = isPrivateBrowsing
         self.toastType = toastType
         self.buttonTapped = buttonTapped
         self.showOverlay = showOverlay
-        self.isNativeErrorPage = isNativeErrorPage
         self.frameContext = frameContext
         self.summarizerConfig = summarizerConfig
         self.summarizerTrigger = summarizerTrigger
@@ -65,28 +65,24 @@ enum GeneralBrowserActionType: ActionType {
     case showTabTray
     case showBackForwardList
     case showTrackingProtectionDetails
-    case showTabsLongPressActions
-    case showReloadLongPressAction
     case showMenu
-    case showLocationViewLongPressActionSheet
     case showSummarizer
     case stopLoadingWebsite
     case reloadWebsite
     case reloadWebsiteNoCache
+    case loadWaybackURL
     case showShare
-    case showReaderMode
-    case startAtHome
     case addNewTab
-    case showNewTabLongPressActions
     case addToReadingListLongPressAction
     case showPasswordGenerator
     case didSelectedTabChangeToHomepage
     case enteredZeroSearchScreen
-    case didUnhideToolbar
     case didCloseTabFromToolbar
     case didTapReaderModeBarSummarizerButton
     case shakeMotionEnded
     case showTranslationLanguagePicker
+    case showGoogleLensPhotoPicker
+    case showGoogleLensCamera
 }
 
 struct GeneralBrowserMiddlewareAction: Action {
@@ -108,6 +104,5 @@ struct GeneralBrowserMiddlewareAction: Action {
 
 enum GeneralBrowserMiddlewareActionType: ActionType {
     case browserDidLoad
-    case toolbarPositionChanged
     case websiteDidScroll
 }

@@ -13,6 +13,12 @@ import WebEngine
 
 // MARK: - WKUIDelegate
 extension BrowserViewController: WKUIDelegate {
+    static let telURLAllowedCharacters = CharacterSet(charactersIn: "0123456789+-.()#*,;")
+
+    // Characters left unescaped when rebuilding the URL; everything else is percent-encoded.
+    static let callingSchemeTargetAllowedCharacters = CharacterSet.alphanumerics
+        .union(CharacterSet(charactersIn: "-._~@+"))
+
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
@@ -33,6 +39,10 @@ extension BrowserViewController: WKUIDelegate {
 
             if url.scheme == "whatsapp" && UIApplication.shared.canOpenURL(url) {
                 UIApplication.shared.open(url, options: [:])
+            } else if url.scheme == "mailto" {
+                handleMailToNavigation(url: url)
+            } else if ["sms", "tel", "facetime", "facetime-audio"].contains(url.scheme) {
+                handleSpecialSchemeNavigation(url: url, tab: parentTab)
             }
 
             return nil
@@ -92,7 +102,7 @@ extension BrowserViewController: WKUIDelegate {
                 alertController.delegate = self
                 present(alertController, animated: true)
             }
-        } else if let promptingTab = tabManager[webView] {
+        } else if let promptingTab = tabManager[webView], !alertCouldFreezeSelectedTab(webView) {
             logger.log("JavaScript \(messageAlert.type.rawValue) panel is queued.", level: .info, category: .webview)
 
             await withCheckedContinuation { (continuation: CheckedContinuation<Void?, Never>) in
@@ -121,7 +131,7 @@ extension BrowserViewController: WKUIDelegate {
                 alertController.delegate = self
                 present(alertController, animated: true)
             }
-        } else if let promptingTab = tabManager[webView] {
+        } else if let promptingTab = tabManager[webView], !alertCouldFreezeSelectedTab(webView) {
             logger.log("JavaScript \(confirmAlert.type.rawValue) panel is queued.", level: .info, category: .webview)
 
             return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
@@ -129,9 +139,15 @@ extension BrowserViewController: WKUIDelegate {
                 promptingTab.queueJavascriptAlertPrompt(confirmAlert)
             }
         } else {
-            logger.log("JavaScript \(confirmAlert.type.rawValue) not shown. This shouldn't happen.",
-                       level: .warning,
-                       category: .webview)
+            if alertCouldFreezeSelectedTab(webView) {
+                // Alert is from tab sharing the visible tab's WebContent process (window.open
+                // popup); we drop it rather than block, which would freeze the visible tab
+                // and allow for potential spoofing.
+            } else {
+                logger.log("JavaScript \(confirmAlert.type.rawValue) not shown. This shouldn't happen.",
+                           level: .warning,
+                           category: .webview)
+            }
             return false
         }
     }
@@ -156,7 +172,7 @@ extension BrowserViewController: WKUIDelegate {
                 alertController.delegate = self
                 present(alertController, animated: true)
             }
-        } else if let promptingTab = tabManager[webView] {
+        } else if let promptingTab = tabManager[webView], !alertCouldFreezeSelectedTab(webView) {
             logger.log("JavaScript \(textInputAlert.type.rawValue) panel is queued.", level: .info, category: .webview)
 
             return await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
@@ -164,9 +180,15 @@ extension BrowserViewController: WKUIDelegate {
                 promptingTab.queueJavascriptAlertPrompt(textInputAlert)
             }
         } else {
-            logger.log("JavaScript \(textInputAlert.type.rawValue) not shown. This shouldn't happen.",
-                       level: .warning,
-                       category: .webview)
+            if alertCouldFreezeSelectedTab(webView) {
+                // Alert is from tab sharing the visible tab's WebContent process (window.open
+                // popup); we drop it rather than block, which would freeze the visible tab
+                // and allow for potential spoofing.
+            } else {
+                logger.log("JavaScript \(textInputAlert.type.rawValue) not shown. This shouldn't happen.",
+                           level: .warning,
+                           category: .webview)
+            }
             return nil
         }
     }
@@ -175,7 +197,7 @@ extension BrowserViewController: WKUIDelegate {
         Task { @MainActor in
             if let tab = tabManager[webView] {
                 // Need to wait here in case we're waiting for a pending `window.open()`.
-                try await Task.sleep(nanoseconds: NSEC_PER_MSEC * 100)
+                try? await Task.sleep(nanoseconds: NSEC_PER_MSEC * 100)
                 tabsPanelTelemetry.tabClosed(mode: tab.isPrivate ? .private : .normal)
                 tabManager.removeTab(tab.tabUUID)
             }
@@ -187,28 +209,90 @@ extension BrowserViewController: WKUIDelegate {
         contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
         completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void
     ) {
-        guard let url = elementInfo.linkURL,
-              let currentTab = tabManager.selectedTab,
-              let contextHelper = currentTab.getContentScript(
-                name: ContextMenuHelper.name()
-              ) as? ContextMenuHelper,
-              let elements = contextHelper.elements
-        else {
+        guard let url = elementInfo.linkURL, let currentTab = tabManager.selectedTab else {
+            pendingContextMenuTelemetry = nil
             completionHandler(nil)
             return
         }
+        let contextHelper = currentTab.getContentScript(name: ContextMenuHelper.name()) as? ContextMenuHelper
+        let elements = Self.resolveContextMenuElements(for: url, from: contextHelper)
+
         completionHandler(contextMenuConfiguration(for: url, webView: webView, elements: elements))
-        ContextMenuTelemetry().shown(origin: elements.image != nil ? .imageLink : .webLink)
+
+        let origin: ContextMenuTelemetry.OriginExtra = elements.image != nil ? .imageLink : .webLink
+        pendingContextMenuTelemetry = (url: url, origin: origin)
+        contextMenuTelemetry.shown(origin: origin)
     }
 
     func webView(_ webView: WKWebView, contextMenuDidEndForElement elementInfo: WKContextMenuElementInfo) {
-        guard let currentTab = tabManager.selectedTab,
-              let contextHelper = currentTab.getContentScript(
-                name: ContextMenuHelper.name()
-              ) as? ContextMenuHelper,
-              let elements = contextHelper.elements
-        else { return }
-        ContextMenuTelemetry().dismissed(origin: elements.image != nil ? .imageLink : .webLink)
+        guard let url = elementInfo.linkURL else { return }
+        contextMenuDidEnd(for: url)
+    }
+
+    /// Split out from the delegate method above because `WKContextMenuElementInfo` declares its
+    /// initializer unavailable, so it can't be constructed to unit test the delegate method directly.
+    func contextMenuDidEnd(for url: URL) {
+        // Both sides come straight from WebKit's own `elementInfo.linkURL`, so a stale slot left by a
+        // long press whose dismiss never fired is only ever consumed by the matching gesture's dismiss.
+        if let pending = pendingContextMenuTelemetry, pending.url == url {
+            contextMenuTelemetry.dismissed(origin: pending.origin)
+        }
+        pendingContextMenuTelemetry = nil
+
+        guard let currentTab = tabManager.selectedTab else { return }
+        let contextHelper = currentTab.getContentScript(name: ContextMenuHelper.name()) as? ContextMenuHelper
+        if Self.shouldResetContextMenuElements(afterDismissing: url, contextHelper: contextHelper) {
+            contextHelper?.reset()
+        }
+    }
+
+    /// WebKit's native long-press gesture that triggers this delegate isn't synchronized with the page's
+    /// `touchstart`/`mousedown` listener that reports link/image details across the JS bridge, so that data
+    /// can still be missing, or belong to a previous long press, once WebKit asks for a menu. `elementInfo.linkURL`
+    /// comes straight from WebKit and is always current, so it's used as-is; the JS-sourced data is only trusted
+    /// when its link matches, and otherwise a native-only fallback keeps the custom menu (and its actions like
+    /// "Open in Private Tab") from being replaced with WebKit's default one. See FXIOS-14918.
+    ///
+    /// The fallback title uses `normalizedHost`, not `normalizedHostWithLRI`: this title can flow into
+    /// "Bookmark Link" as the saved bookmark's title, and `normalizedHostWithLRI`'s bidi isolate marks
+    /// are only meant for on-screen display, not for persisting into stored data.
+    static func resolveContextMenuElements(
+        for url: URL,
+        from contextHelper: ContextMenuHelper?
+    ) -> ContextMenuHelper.Elements {
+        matchingContextHelperElements(contextHelper, url)
+            ?? ContextMenuHelper.Elements(link: url, image: nil, title: url.normalizedHost, alt: nil)
+    }
+
+    /// Whether `contextHelper.elements` still belongs to the long press that's being dismissed. WebKit's
+    /// dismiss callback for an earlier long press can fire after a later long press has already reported
+    /// its own elements over the JS bridge; resetting unconditionally would discard that newer data. See FXIOS-14918.
+    static func shouldResetContextMenuElements(afterDismissing url: URL, contextHelper: ContextMenuHelper?) -> Bool {
+        matchingContextHelperElements(contextHelper, url) != nil
+    }
+
+    /// The JS bridge builds its link by percent-encoding the raw string it reads from the page, while WebKit
+    /// builds `elementInfo.linkURL` natively; for an internationalized domain the two land on different but
+    /// equivalent encodings (Unicode vs. Punycode host), so a raw `URL` equality check treats them as a mismatch.
+    /// Round-tripping the host through `URLComponents` normalizes both to the same Punycode form before comparing.
+    private static func matchingContextHelperElements(
+        _ contextHelper: ContextMenuHelper?,
+        _ url: URL
+    ) -> ContextMenuHelper.Elements? {
+        guard let elements = contextHelper?.elements,
+              let jsLink = elements.link,
+              normalizedForHostComparison(jsLink) == normalizedForHostComparison(url)
+        else { return nil }
+        return elements
+    }
+
+    private static func normalizedForHostComparison(_ url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        guard let host = components.host else { return components.url }
+        var hostOnly = URLComponents()
+        hostOnly.host = host
+        components.host = hostOnly.url?.host ?? host
+        return components.url
     }
 
     func webView(
@@ -265,18 +349,13 @@ extension BrowserViewController: WKUIDelegate {
     }
 
     private func contextMenuPreviewProvider(for url: URL, webView: WKWebView) -> UIContextMenuContentPreviewProvider? {
-        let provider: UIContextMenuContentPreviewProvider = {
+        return {
             guard self.profile.prefs.boolForKey(PrefsKeys.ContextMenuShowLinkPreviews) ?? true else { return nil }
 
             let previewViewController = ContextMenuPreviewViewController()
             previewViewController.view.isUserInteractionEnabled = false
 
-            let configuration = webView.configuration
-            // Ensures the preview doesn't autoplay media [FXIOS-15375]
-            configuration.allowsInlineMediaPlayback = false
-            configuration.allowsPictureInPictureMediaPlayback = false
-            configuration.mediaTypesRequiringUserActionForPlayback = .all
-            configuration.allowsAirPlayForMediaPlayback = false
+            let configuration = Self.linkPreviewConfiguration(from: webView)
             let clonedWebView = WKWebView(frame: webView.frame, configuration: configuration)
 
             previewViewController.view.addSubview(clonedWebView)
@@ -286,7 +365,22 @@ extension BrowserViewController: WKUIDelegate {
 
             return previewViewController
         }
-        return provider
+    }
+
+    /// Builds the configuration for the link preview web view from the tab's web view.
+    static func linkPreviewConfiguration(from webView: WKWebView) -> WKWebViewConfiguration {
+        let configuration = webView.configuration
+        // WebKit writes the media settings below into the shared preferences when creating a web view,
+        // which would leak them into every tab using the same preferences. The new preferences must keep
+        // the tabs' restrictions, notably WebTransport being off, since it bypasses the VPN relay proxy.
+        let blockPopups = !configuration.preferences.javaScriptCanOpenWindowsAutomatically
+        configuration.preferences = DefaultWKEngineConfigurationProvider().makePreferences(blockPopups: blockPopups)
+        // Ensures the preview doesn't autoplay media [FXIOS-15375]
+        configuration.allowsInlineMediaPlayback = false
+        configuration.allowsPictureInPictureMediaPlayback = false
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.allowsAirPlayForMediaPlayback = false
+        return configuration
     }
 
     func addTab(rURL: URL, isPrivate: Bool, currentTab: Tab) {
@@ -367,10 +461,11 @@ extension BrowserViewController: WKUIDelegate {
             actionBuilder.addOpenInNewPrivateTab(url: url, currentTab: currentTab, addTab: addTab)
         }
 
-        let isBookmarkedSite = profile.places
-            .isBookmarked(url: url.absoluteString)
-            .value
-            .successValue ?? false
+        // The context menu is built synchronously on the main thread, so we cap the bookmark
+        // lookup with a short timeout instead of blocking indefinitely on a contended Places
+        // DB (which could trip the watchdog). On timeout we default to "not bookmarked".
+        let isBookmarkedSite = profile.places.isBookmarked(url: url.absoluteString)
+                               .value(timeout: .milliseconds(100))?.successValue ?? false
         if isBookmarkedSite {
             actionBuilder.addRemoveBookmarkLink(urlString: url.absoluteString,
                                                 title: title,
@@ -393,6 +488,10 @@ extension BrowserViewController: WKUIDelegate {
                                contentContainer: contentContainer)
 
         if let url = image {
+            if isGoogleLensActionAvailable() {
+                actionBuilder.addSearchWithGoogleLens(url: url, searchGoogleLens: searchGoogleLens(forImageURL:))
+            }
+
             actionBuilder.addSaveImage(url: url,
                                        getImageData: getImageData,
                                        writeToPhotoAlbum: writeToPhotoAlbum)
@@ -403,6 +502,46 @@ extension BrowserViewController: WKUIDelegate {
         }
 
         return actionBuilder.build()
+    }
+
+    private func isGoogleLensActionAvailable() -> Bool {
+        guard featureFlagsProvider.isEnabled(.googleLens),
+              userPreferences.getPreferenceFor(.googleLens),
+              let defaultEngine = searchEnginesManager.defaultEngine,
+              !defaultEngine.isCustomEngine
+        else { return false }
+
+        return defaultEngine.isGoogleEngine
+    }
+
+    private func searchGoogleLens(forImageURL url: URL) {
+        let telemetry = googleLensTelemetry
+        let source: GoogleLensTelemetry.Source = .contextMenu
+        let timerId = telemetry.startSearchTimer(source: source)
+        getImageData(url,
+                     success: { [weak self] data in
+            guard let image = UIImage(data: data), let navigationHandler = self?.navigationHandler else {
+                telemetry.cancelSearchTimer(source: source, timerId: timerId)
+                return
+            }
+            navigationHandler.searchGoogleLens(with: image,
+                                               source: source,
+                                               searchTimerId: timerId)
+        }, failure: {
+            telemetry.cancelSearchTimer(source: source, timerId: timerId)
+        })
+    }
+
+    /// Reports the completion of an in-flight Google Lens image search (see `googleLensSearches`)
+    /// once its results page finishes loading or fails, then clears the tracked state.
+    private func recordGoogleLensSearchCompletedIfNeeded(for tab: Tab?, succeeded: Bool) {
+        guard let tab, let search = googleLensSearches.removeValue(forKey: tab.tabUUID) else { return }
+        if let timerId = search.searchTimerId {
+            googleLensTelemetry.stopSearchTimer(source: search.source, timerId: timerId)
+        }
+        googleLensTelemetry.searchCompleted(source: search.source,
+                                            succeeded: succeeded,
+                                            httpStatusCode: search.httpStatusCode)
     }
 
     func assignWebView(_ webView: WKWebView?) {
@@ -444,10 +583,9 @@ extension BrowserViewController: WKNavigationDelegate {
             // Only automatically attempt to reload the crashed
             // tab three times before giving up.
             if tab.consecutiveCrashes < 3 {
-                logger.log("The webview has crashed, trying to reload.",
+                logger.log("The webview has crashed, trying to reload. Attempt number: \(tab.consecutiveCrashes)",
                            level: .warning,
-                           category: .webview,
-                           extra: ["Attempt number": "\(tab.consecutiveCrashes)"])
+                           category: .webview)
 
                 tabsTelemetry.trackConsecutiveCrashTelemetry(attemptNumber: tab.consecutiveCrashes)
 
@@ -524,7 +662,7 @@ extension BrowserViewController: WKNavigationDelegate {
         // First special case are some schemes that are about Calling. We prompt the user to confirm this action. This
         // gives us the exact same behaviour as Safari.
         if ["sms", "tel", "facetime", "facetime-audio"].contains(url.scheme) {
-            handleSpecialSchemeNavigation(url: url)
+            handleSpecialSchemeNavigation(url: url, tab: tab)
             decisionHandler(.cancel)
             return
         }
@@ -534,21 +672,13 @@ extension BrowserViewController: WKNavigationDelegate {
             return
         }
 
-        // Disabled due to https://bugzilla.mozilla.org/show_bug.cgi?id=1588928
-//                if url.scheme == "javascript", navigationAction.request.isPrivileged {
-//                    decisionHandler(.cancel)
-//                    if let javaScriptString = url.absoluteString.replaceFirstOccurrence(
-//                        of: "javascript:",
-//                        with: ""
-//                    ).removingPercentEncoding {
-//                        webView.evaluateJavaScript(javaScriptString)
-//                    }
-//                    return
-//                }
+        let shouldBlockExternalApps = profile.prefs.boolForKey(PrefsKeys.BlockOpeningExternalApps) ?? false
 
         if isStoreURL(url) {
             decisionHandler(.cancel)
-            handleStoreURLNavigation(url: url)
+            if !shouldBlockExternalApps {
+                handleStoreURLNavigation(url: url)
+            }
             return
         }
 
@@ -584,8 +714,6 @@ extension BrowserViewController: WKNavigationDelegate {
             return
         }
 
-        let shouldBlockExternalApps = profile.prefs.boolForKey(PrefsKeys.BlockOpeningExternalApps) ?? false
-
         // This is the normal case, opening a http or https url, which we handle by loading them in this WKWebView.
         // We always allow this. Additionally, data URIs are also handled just like normal web pages.
         if let scheme = url.scheme, ["http", "https", "blob", "file"].contains(scheme) {
@@ -602,6 +730,11 @@ extension BrowserViewController: WKNavigationDelegate {
 
         if let scheme = url.scheme, !scheme.contains("firefox"), !shouldBlockExternalApps, !tab.isPrivate {
             handleCustomSchemeURLNavigation(url: url, navigationAction: navigationAction)
+        }
+
+        if url.scheme == ReaderModeSchemeHandler.scheme {
+            decisionHandler(.allow)
+            return
         }
 
         decisionHandler(.cancel)
@@ -626,8 +759,7 @@ extension BrowserViewController: WKNavigationDelegate {
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
         if navigationAction.navigationType != .backForward,
-           navigationAction.isInternalUnprivileged,
-           !url.isReaderModeURL {
+           navigationAction.isInternalUnprivileged {
             logger.log("Denying unprivileged request: \(navigationAction.request)",
                        level: .warning,
                        category: .webview)
@@ -638,14 +770,83 @@ extension BrowserViewController: WKNavigationDelegate {
         decisionHandler(.allow)
     }
 
-    private func handleSpecialSchemeNavigation(url: URL) {
+    private func handleSpecialSchemeNavigation(url: URL, tab: Tab) {
+        guard tab.popupThrottler.canShowAlert(type: .externalScheme) else { return }
+        tab.popupThrottler.willShowAlert(type: .externalScheme)
+
+        // When the scheme is opened from a window.open() popup, we move to its opener. Otherwise we
+        // move to the tab that initiated it. tab.requiredPopupConfiguration is only set if it
+        // was opened with window.open()
+        let originatingTab = (tab.requiredPopupConfiguration != nil ? tab.parent : nil) ?? tab
+        if tabManager.selectedTab !== originatingTab {
+            tabManager.selectTab(originatingTab)
+        }
+
         if url.scheme == "sms" { // All the other types show a native prompt
             showExternalAlert(withText: .ExternalSmsLinkConfirmation) { _ in
                 UIApplication.shared.open(url, options: [:])
             }
         } else {
-            UIApplication.shared.open(url, options: [:])
+            // tel, facetime, and facetime-audio open a native prompt. Strip the url down to a
+            // valid phone number (or email for FaceTime) first. We do this
+            // to avoid phishing scams or other modifications to the system prompt,
+            // see https://bugzilla.mozilla.org/show_bug.cgi?id=1328815
+            guard let sanitizedURL = sanitizedCallingSchemeURL(url) else {
+                logger.log("Blocked calling-scheme URL with no valid target after sanitization",
+                           level: .warning,
+                           category: .webview)
+                return
+            }
+            UIApplication.shared.open(sanitizedURL, options: [:])
         }
+    }
+
+    private func sanitizedCallingSchemeURL(_ url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(),
+              ["tel", "facetime", "facetime-audio"].contains(scheme)
+        else { return nil }
+
+        // strips the scheme, colon, and any leading slashes
+        var rawTarget = String(url.absoluteString.dropFirst(scheme.count + 1))
+        for _ in 0...1 where rawTarget.hasPrefix("/") {
+            rawTarget = String(rawTarget.dropFirst(1))
+        }
+        let decodedTarget = rawTarget.removingPercentEncoding ?? rawTarget
+
+        // Prefer an email for FaceTime targets containing an "@". If there's an "@" but no valid email,
+        // fall back to a phone number. Everything else is treated as a phone number.
+        // We rebuild the url from whatever we find
+        let matches = TextContentDetector.getTextContent(decodedTarget)
+        let email = (scheme != "tel" && decodedTarget.contains("@")) ? firstEmail(in: matches) : nil
+        let target = email ?? firstPhoneNumber(in: matches, fallback: decodedTarget)
+
+        guard let target,
+              let encodedTarget = target.addingPercentEncoding(
+                withAllowedCharacters: Self.callingSchemeTargetAllowedCharacters),
+              let sanitizedURL = URL(string: "\(scheme):\(encodedTarget)")
+        else { return nil }
+
+        return sanitizedURL
+    }
+
+    // Returns the first email address in the detected matches, or nil if none
+    private func firstEmail(in matches: [NSTextCheckingResult]?) -> String? {
+        guard let mailtoURL = matches?.first(where: { $0.url?.scheme?.lowercased() == "mailto" })?.url
+        else { return nil }
+        return String(mailtoURL.absoluteString.dropFirst("mailto:".count))
+    }
+
+    // Returns the first detected phone number. If no phone numbers are detected, we strip <fallback>
+    // of all non-phonenumber characters, returns nil if nothing remains
+    private func firstPhoneNumber(in matches: [NSTextCheckingResult]?, fallback: String) -> String? {
+        if let detected = matches?.first(where: { $0.resultType == .phoneNumber })?.phoneNumber {
+            return detected
+        }
+
+        let stripped = String(String.UnicodeScalarView(
+            fallback.unicodeScalars.filter { Self.telURLAllowedCharacters.contains($0) }
+        ))
+        return stripped.isEmpty ? nil : stripped
     }
 
     private func handleStoreURLNavigation(url: URL) {
@@ -733,12 +934,8 @@ extension BrowserViewController: WKNavigationDelegate {
             return
         }
 
-        // Blob URLs are downloaded via DownloadHelper.js where we check if we need to handle any special cases like:
-        // - If the blob response has a .pkpass MIME type (FXIOS-11684)
-        // - The <a> tag pressed has a "download" attribute, indicating a file download (FXIOS-11125)
-        // Once inspected, if there are no special cases to handle, we will then navigate to the blob URL's location
-        // via JS since we are cancelling the navigation here
-        if url.scheme == "blob" && navigationAction.navigationType != .other {
+        // Read blob data in the web view, including passes opened by JavaScript navigation.
+        if url.scheme == "blob" {
             _ = DownloadContentScript.requestBlobDownload(url: url, tab: tab)
             decisionHandler(.cancel)
             return
@@ -787,8 +984,18 @@ extension BrowserViewController: WKNavigationDelegate {
         let response = navigationResponse.response
         let responseURL = response.url
 
-        tabManager[webView]?.mimeType = response.mimeType
-        notificationCenter.post(name: .TabMimeTypeDidSet, withUserInfo: windowUUID.userInfo)
+        if navigationResponse.isForMainFrame {
+            tabManager[webView]?.mimeType = response.mimeType
+        }
+
+        // Check for google lens web navigation response to record http status code extra
+        if let tab = tabManager[webView],
+           googleLensSearches[tab.tabUUID] != nil,
+           navigationResponse.isForMainFrame,
+           let httpResponse = response as? HTTPURLResponse,
+           responseURL?.host?.contains("google.com") == true {
+            googleLensSearches[tab.tabUUID]?.httpStatusCode = httpResponse.statusCode
+        }
 
         var request: URLRequest?
         if let url = responseURL {
@@ -834,12 +1041,12 @@ extension BrowserViewController: WKNavigationDelegate {
             // We don't have a temporary document, fallthrough
         }
 
-        /// FIXME(FXIOS-11543): Before FXIOS-11256 all calendar type requests were forwarded to SFSafariViewController.
-        /// This, however, led to the app crashing sometimes since SFSafariViewController only expects http(s) urls.
-        /// In order to handle blob urls as well we need to use EventKitUI and parse the calendars ourselves.
+        // FIXME(FXIOS-11543): Before FXIOS-11256 all calendar type requests were forwarded to SFSafariViewController.
+        // This, however, led to the app crashing sometimes since SFSafariViewController only expects http(s) urls.
+        // In order to handle blob urls as well we need to use EventKitUI and parse the calendars ourselves.
         if let url = responseURL,
            ["http", "https"].contains(url.scheme),
-           tabManager[webView]?.mimeType == MIMEType.Calendar {
+           response.mimeType == MIMEType.Calendar {
             let alertMessage: String
             if let baseDomain = url.baseDomain {
                 alertMessage = String(format: .Alerts.AddToCalendar.Body, baseDomain)
@@ -862,6 +1069,10 @@ extension BrowserViewController: WKNavigationDelegate {
             return .cancel
         }
 
+        if presentConfigurationProfileAlertIfNeeded(for: response) {
+            return .cancel
+        }
+
         // Check if this response should be downloaded
         if let downloadHelper = DownloadHelper(request: request, response: response, cookieStore: cookieStore),
             downloadHelper.shouldDownloadFile(canShowInWebView: canShowInWebView,
@@ -879,15 +1090,24 @@ extension BrowserViewController: WKNavigationDelegate {
         // we may end up overriding the "Share Page With..." action to share a temp file that is not
         // representative of the contents of the web view.
         if navigationResponse.isForMainFrame, let tab = tabManager[webView] {
-            if response.mimeType == MIMEType.PDF, let request {
+            let webViewDocFetchEnabled = featureFlagsProvider.isEnabled(.webViewDocumentFetchRefactor)
+            if response.mimeType == MIMEType.PDF, let request, !webViewDocFetchEnabled {
                 if !tab.shouldDownloadDocument(request) {
                     return .allow
                 }
                 handlePDFDownloadRequest(request: request, tab: tab, filename: response.suggestedFilename)
                 return .cancel
             }
-            if response.mimeType != MIMEType.HTML, let request {
-                tab.temporaryDocument = DefaultTemporaryDocument(preflightResponse: response, request: request)
+            if response.mimeType != MIMEType.HTML {
+                if webViewDocFetchEnabled {
+                    // WebView fetch reads the document directly from the view, so no request is required.
+                    tab.temporaryDocument = DefaultTemporaryDocument(preflightResponse: response)
+                } else if let request {
+                    tab.temporaryDocument = DefaultTemporaryDocument(preflightResponse: response,
+                                                                     request: request)
+                } else {
+                    tab.temporaryDocument = nil
+                }
             } else {
                 tab.temporaryDocument = nil
             }
@@ -898,6 +1118,38 @@ extension BrowserViewController: WKNavigationDelegate {
         // If none of our helpers are responsible for handling this response,
         // just let the webview handle it as normal.
         return .allow
+    }
+
+    /// iOS can only install configuration profiles downloaded by Safari, so for http(s) profile responses this shows
+    /// an alert offering to open the profile URL in `SFSafariViewController`, which hands the profile to the system.
+    /// Returns `true` if the response is a configuration profile and the alert was shown.
+    func presentConfigurationProfileAlertIfNeeded(for response: URLResponse) -> Bool {
+        guard featureFlagsProvider.isEnabled(.configurationProfile),
+              response.mimeType == MIMEType.ConfigurationProfile,
+              let url = response.url,
+              url.isWebPage(includeDataURIs: false)
+        else { return false }
+
+        let alertMessage: String
+        if let baseDomain = url.baseDomain {
+            alertMessage = String(format: .Alerts.ConfigurationProfile.Body, baseDomain)
+        } else {
+            alertMessage = .Alerts.ConfigurationProfile.BodyDefault
+        }
+
+        let alert = UIAlertController(title: .Alerts.ConfigurationProfile.Title,
+                                      message: alertMessage,
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: .Alerts.ConfigurationProfile.CancelButton, style: .default))
+        alert.addAction(UIAlertAction(title: .Alerts.ConfigurationProfile.ContinueButton,
+                                      style: .default,
+                                      handler: { _ in
+            let safariVC = SFSafariViewController(url: url)
+            safariVC.modalPresentationStyle = .fullScreen
+            self.present(safariVC, animated: true, completion: nil)
+        }))
+        present(alert, animated: true)
+        return true
     }
 
     /// Handle a PDF download request by forwarding it to the provided `Tab`.
@@ -912,11 +1164,17 @@ extension BrowserViewController: WKNavigationDelegate {
         }
 
         tab.getSessionCookies { [weak tab, weak self] cookies in
+            let credential: URLCredential? = {
+                // Avoid passing a stale credential from a previously-authenticated host
+                guard let stored = tab?.httpAuthCredential, stored.host == request.url?.host else { return nil }
+                return stored.credential
+            }()
             let tempPDF = DefaultTemporaryDocument(
                 filename: filename,
                 request: request,
                 mimeType: MIMEType.PDF,
-                cookies: cookies
+                cookies: cookies,
+                credential: credential
             )
             tempPDF.onDownloadProgressUpdate = { progress in
                 self?.handleDownloadProgressUpdate(progress: progress, tab: tab)
@@ -958,29 +1216,11 @@ extension BrowserViewController: WKNavigationDelegate {
 
     private func handleDownloadError(tab: Tab?, request: URLRequest, error: (any Error)?) {
         navigationHandler?.removeDocumentLoading()
-        logger.log("Failed to download Document",
+        logger.log("Failed to download Document: \(error?.localizedDescription ?? "Unknown error")",
                    level: .warning,
-                   category: .webview,
-                   extra: [
-                    "error": error?.localizedDescription ?? "",
-                    "url": request.url?.absoluteString ?? "Unknown URL"])
-        guard let error, let webView = tab?.webView else { return }
-        showErrorPage(webView: webView, error: error)
-    }
-
-    private func showErrorPage(webView: WKWebView, error: Error) {
-        guard let url = webView.url else { return }
-        let nsError = error as NSError
-        if isNativeErrorPageEnabled {
-            store.dispatch(NativeErrorPageAction(
-                networkError: nsError,
-                windowUUID: windowUUID,
-                actionType: NativeErrorPageActionType.receivedError
-            ))
-            webView.load(PrivilegedRequest(url: url) as URLRequest)
-        } else {
-            ErrorPageHelper(certStore: profile.certStore).loadPage(nsError, forUrl: url, inWebView: webView)
-        }
+                   category: .webview)
+        guard let error, let webView = tab?.webView, let url = webView.url else { return }
+        showErrorPage(for: error as NSError, url: url, in: webView)
     }
 
     func handleDownloadFiles(downloadHelper: DownloadHelper) {
@@ -993,10 +1233,10 @@ extension BrowserViewController: WKNavigationDelegate {
         }
 
         // Open our helper and cancel this response from the webview.
-        if let downloadViewModel = downloadHelper.downloadViewModel(windowUUID: windowUUID,
-                                                                    okAction: downloadAction) {
-            presentSheetWith(viewModel: downloadViewModel, on: self, from: addressToolbarContainer)
+        guard let alert = downloadHelper.downloadAlert(windowUUID: windowUUID, okAction: downloadAction) else {
+            return
         }
+        present(alert, animated: true)
     }
 
     /// Tells the delegate that an error occurred during navigation.
@@ -1005,6 +1245,9 @@ extension BrowserViewController: WKNavigationDelegate {
         didFail navigation: WKNavigation?,
         withError error: Error
     ) {
+        // The navigation won't present; make sure content hidden on a cross-origin popup commit is
+        // not left stuck hidden.
+        webView.isHidden = false
         logger.log("Error occurred during navigation.",
                    level: .warning,
                    category: .webview)
@@ -1015,6 +1258,7 @@ extension BrowserViewController: WKNavigationDelegate {
                                             value: .webviewFail)
 
         webviewTelemetry.cancel()
+        recordGoogleLensSearchCompletedIfNeeded(for: tabManager[webView], succeeded: false)
     }
 
     /// Invoked when an error occurs while starting to load data for the main frame.
@@ -1023,6 +1267,9 @@ extension BrowserViewController: WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation?,
         withError error: Error
     ) {
+        // The navigation won't present; make sure content hidden on a cross-origin popup commit is
+        // not left stuck hidden.
+        webView.isHidden = false
         logger.log("Error occurred during the early navigation process.",
                    level: .warning,
                    category: .webview)
@@ -1033,6 +1280,7 @@ extension BrowserViewController: WKNavigationDelegate {
                                             value: .webviewFailProvisional)
 
         webviewTelemetry.cancel()
+        recordGoogleLensSearchCompletedIfNeeded(for: tabManager[webView], succeeded: false)
 
         // Ignore the "Frame load interrupted" error that is triggered when we cancel a request
         // to open an external application and hand it over to UIApplication.openURL(). The result
@@ -1047,70 +1295,48 @@ extension BrowserViewController: WKNavigationDelegate {
 
         if error.code == Int(CFNetworkErrors.cfurlErrorCancelled.rawValue) {
             if let tab = tabManager[webView], tab === tabManager.selectedTab {
-                let action = ToolbarAction(
-                    url: tab.url?.displayURL,
-                    isPrivate: tab.isPrivate,
-                    canGoBack: tab.canGoBack,
-                    canGoForward: tab.canGoForward,
-                    windowUUID: windowUUID,
-                    actionType: ToolbarActionType.urlDidChange
-                )
-                store.dispatch(action)
-                let middlewareAction = ToolbarMiddlewareAction(
-                    scrollOffset: scrollController.contentOffset,
-                    windowUUID: windowUUID,
-                    actionType: ToolbarMiddlewareActionType.urlDidChange
-                )
-                store.dispatch(middlewareAction)
+                let configuration = URLDidChangeConfiguration(url: tab.url?.displayURL,
+                                                              isPrivate: tab.isPrivate,
+                                                              canGoBack: tab.canGoBack,
+                                                              canGoForward: tab.canGoForward,
+                                                              scrollOffset: scrollController.contentOffset)
+                store.dispatch(ToolbarModernAction.urlDidChange(configuration: configuration), forWindowUUID: windowUUID)
             }
             return
         }
 
-        if let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL {
-            guard var errorPageURLComponents = URLComponents(
-                string: "\(InternalURL.baseUrl)/\(ErrorPageHandler.path)") else {
-                ErrorPageHelper(certStore: profile.certStore).loadPage(error, forUrl: url, inWebView: webView)
-                return
-            }
+        guard let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL else { return }
+        showErrorPage(for: error, url: url, in: webView)
+    }
 
-            errorPageURLComponents.queryItems = NativeErrorPageHelper.buildErrorPageQueryItems(
-                for: error,
-                url: url
-            )
+   private func showErrorPage(for error: NSError, url: URL, in webView: WKWebView) {
+        guard featureFlagsProvider.isEnabled(.nativeErrorPage) else {
+            ErrorPageHelper(certStore: profile.certStore).loadPage(error, forUrl: url, inWebView: webView)
+            return
+        }
 
-            if let errorPageURL = errorPageURLComponents.url {
-                let noInternetErrorCode = Int(
-                    CFNetworkErrors.cfurlErrorNotConnectedToInternet.rawValue
-                )
-                let isNoInternetError = isNICErrorPageEnabled && error.code == noInternetErrorCode
-                let isCertificateError = NativeErrorPageHelper.shouldShowNativeBadCertDomainErrorPage(
-                    for: error,
-                    isOtherErrorPagesEnabled: isBadCertDomainErrorPageEnabled
-                )
+        let classifier = NativeErrorPageClassifier(
+            isWaybackEnabled: featureFlagsProvider.isEnabled(.waybackMachine),
+            isVPNEnabled: userPreferences.getPreferenceFor(.vpnFeature)
+        )
 
-                if isNoInternetError || isCertificateError {
-                    if isCertificateError {
-                        NativeErrorPageHelper.logCertificateErrorDetails(
-                            error: error,
-                            url: url,
-                            errorPageURL: errorPageURL,
-                            logger: logger
-                        )
-                    }
-                    // TODO: FXIOS-15800 Move error type determination to NativeErrorPageMiddleware
-                    let action = NativeErrorPageAction(
-                        networkError: error,
-                        windowUUID: windowUUID,
-                        actionType: NativeErrorPageActionType.receivedError
-                    )
-                    store.dispatch(action)
-                    webView.load(PrivilegedRequest(url: errorPageURL) as URLRequest)
-                } else {
-                    ErrorPageHelper(certStore: profile.certStore).loadPage(error, forUrl: url, inWebView: webView)
-                }
-            } else {
-                ErrorPageHelper(certStore: profile.certStore).loadPage(error, forUrl: url, inWebView: webView)
-            }
+        let type = classifier.type(for: error, host: url.host)
+
+        guard let errorPage = NativeErrorPageURL(error: error, type: type, originalURL: url) else {
+            logger.log("Failed to build native error page URL (This should NEVER happen)",
+                       level: .warning,
+                       category: .webview)
+            return
+        }
+
+        // Already on an error page for this site so swap it in place instead of adding a new entry
+        if let currentURL = webView.url,
+           InternalURL(currentURL)?.originalURLFromErrorPage == errorPage.originalURL,
+           let authorizedURL = InternalURL.authorize(url: errorPage.url) {
+            webView.replaceLocation(with: authorizedURL)
+        // Not already on an error page for this site so new entry
+        } else {
+            webView.load(PrivilegedRequest(url: errorPage.url) as URLRequest)
         }
     }
 
@@ -1154,6 +1380,7 @@ extension BrowserViewController: WKNavigationDelegate {
                     loginsHelper: loginsHelper,
                 )
 
+                tab.httpAuthCredential = (challenge.protectionSpace.host, loginEntry.credentials)
                 return (.useCredential, loginEntry.credentials)
             } catch {
                 // For example, an error is thrown when the user taps "Cancel" on the authentication prompt
@@ -1176,7 +1403,12 @@ extension BrowserViewController: WKNavigationDelegate {
 
         searchTelemetry.trackTabAndTopSiteSAP(tab, webView: webView)
         webviewTelemetry.start()
+        let previousURL = tab.url
         tab.url = webView.url
+        hideStaleContentOnCrossOriginPopupCommit(for: tab, previousURL: previousURL)
+        if let contextHelper = tab.getContentScript(name: ContextMenuHelper.name()) as? ContextMenuHelper {
+            contextHelper.reset()
+        }
         if let handler = tab.onNextCommit {
             tab.onNextCommit = nil
             handler()
@@ -1217,7 +1449,10 @@ extension BrowserViewController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+        // Reveal content hidden on a cross-origin popup commit now that the page has presented.
+        webView.isHidden = false
         webviewTelemetry.stop()
+        recordGoogleLensSearchCompletedIfNeeded(for: tabManager[webView], succeeded: true)
 
         if let url = webView.url, InternalURL(url) == nil {
             if let title = webView.title,
@@ -1262,8 +1497,46 @@ extension BrowserViewController: WKNavigationDelegate {
     }
 }
 
+// MARK: - Javascript alert utilities
+extension BrowserViewController {
+    /// Whether blocking a JS dialog from `webView`'s tab could freeze the visible tab's
+    /// rendering. An enqueued alert suspends its tab's JS thread; if that process is shared
+    /// with the selected tab, the visible page stops updating while a committed URL is
+    /// already shown, which can lead to spoofing. Independent tabs run separately and so
+    /// their alerts can still be queued safely.
+    func alertCouldFreezeSelectedTab(_ webView: WKWebView) -> Bool {
+        guard let requestingTab = tabManager[webView],
+              let selectedTab = tabManager.selectedTab,
+              requestingTab !== selectedTab
+        else { return false }
+
+        return sharesPopupProcessGroup(requestingTab, selectedTab)
+            || sharesPopupProcessGroup(selectedTab, requestingTab)
+    }
+
+    private func sharesPopupProcessGroup(_ ancestor: Tab, _ descendant: Tab) -> Bool {
+        var current: Tab? = descendant
+        while let tab = current, tab.requiredPopupConfiguration != nil, let parent = tab.parent {
+            if parent === ancestor { return true }
+            current = parent
+        }
+        return false
+    }
+}
+
 // MARK: - Private
 private extension BrowserViewController {
+    /// Makes sure a popup never shows one page while the address bar says a different site.
+    /// When a `window.open` popup switches to another site, we hide its content and show it again only
+    /// after the new page has actually loaded (see `didFinish`, `didFail`, `didFailProvisionalNavigation`).
+    /// Limited to `window.open` popups via `requiredPopupConfiguration` (which is only set for those, not
+    /// for "open in new tab"), so normal browsing and user-opened tabs are unaffected.
+    func hideStaleContentOnCrossOriginPopupCommit(for tab: Tab, previousURL: URL?) {
+        guard tab.requiredPopupConfiguration != nil, let committedURL = tab.url, let previousURL,
+              committedURL.origin != previousURL.origin else { return }
+        tab.webView?.isHidden = true
+    }
+
     // Handle Universal link for Firefox wallpaper setting
     func isFirefoxUniversalWallpaperSetting(_ url: URL) -> Bool {
         guard let scheme = url.scheme,
@@ -1277,10 +1550,12 @@ private extension BrowserViewController {
     }
 
     // Handle MarketPlaceKitNavigation
-    // Allow only explicit user tap on a top level link
     private func shouldAllowMarketplaceKitNavigation(navigationType: WKNavigationType,
-                                                     isMainFrame: Bool) -> Bool {
-        return navigationType == .linkActivated && isMainFrame
+                                                     isMainFrame: Bool,
+                                                     url: URL? = nil) -> Bool {
+        guard isMainFrame else { return false }
+        // .linkActivated = real tap; .other = JS-initiated / redirect (altstore.io uses this).
+        return navigationType == .linkActivated || navigationType == .other
     }
 
     // Recognize a iTunes Store URL. These all trigger the native apps. Note that appstore.com and phobos.apple.com

@@ -12,6 +12,9 @@ final class DefaultThemeManagerTests: XCTestCase {
     // MARK: - Variables
 
     private var userDefaults: MockUserDefaults!
+    private var windowScene: UIWindowScene? {
+        return UIApplication.shared.connectedScenes.first as? UIWindowScene
+    }
 
     // MARK: - Test lifecycle
     override func setUp() async throws {
@@ -132,6 +135,63 @@ final class DefaultThemeManagerTests: XCTestCase {
         sut.setSystemTheme(isOn: true)
 
         XCTAssertEqual(sut.getCurrentTheme(for: windowUUID).type, expectedResult)
+    }
+
+    func testDTM_systemAppearanceDidChange_withSystemThemeOn_reappliesThemeToThatWindowOnly() throws {
+        let notificationCenter = MockNotificationCenter()
+        let sut = createSubject(with: userDefaults, notificationCenter: notificationCenter)
+        sut.setWindow(UIWindow(windowScene: try XCTUnwrap(windowScene)), for: WindowUUID())
+        sut.setSystemTheme(isOn: true)
+        notificationCenter.postCallCount = 0
+
+        sut.systemAppearanceDidChange(for: windowUUID)
+
+        XCTAssertEqual(notificationCenter.postCallCount, 1)
+        XCTAssertEqual(notificationCenter.savePostName, .ThemeDidChange)
+        let userInfo = try XCTUnwrap(notificationCenter.saveUserInfo as? [AnyHashable: Any])
+        XCTAssertEqual(userInfo[WindowUUID.userInfoKey] as? WindowUUID, windowUUID)
+    }
+
+    func testDTM_systemAppearanceDidChange_withSystemThemeOff_doesNotReapplyTheme() {
+        let notificationCenter = MockNotificationCenter()
+        let sut = createSubject(with: userDefaults, notificationCenter: notificationCenter)
+        sut.setSystemTheme(isOn: false)
+        notificationCenter.postCallCount = 0
+
+        sut.systemAppearanceDidChange(for: windowUUID)
+
+        XCTAssertEqual(notificationCenter.postCallCount, 0)
+    }
+
+    func testDTM_systemAppearanceDidChange_forUnknownWindow_doesNotReapplyTheme() {
+        let notificationCenter = MockNotificationCenter()
+        let sut = createSubject(with: userDefaults, notificationCenter: notificationCenter)
+        sut.setSystemTheme(isOn: true)
+        notificationCenter.postCallCount = 0
+
+        sut.systemAppearanceDidChange(for: WindowUUID())
+
+        XCTAssertEqual(notificationCenter.postCallCount, 0)
+    }
+
+    func testDTM_sceneInterfaceStyleChanges_withSystemThemeOn_appliesNewSystemTheme() throws {
+        let windowScene = try XCTUnwrap(windowScene)
+        let notificationCenter = MockNotificationCenter()
+        let sut = createSubject(with: userDefaults, notificationCenter: notificationCenter)
+        sut.setSystemTheme(isOn: true)
+        let themeDidChange = expectation(description: "Theme is reapplied after the scene style changes")
+        notificationCenter.postCalled = { name in
+            if name == .ThemeDidChange { themeDidChange.fulfill() }
+        }
+        addTeardownBlock { @MainActor in
+            windowScene.traitOverrides.remove(UITraitUserInterfaceStyle.self)
+        }
+
+        let isSystemDark = windowScene.traitCollection.userInterfaceStyle == .dark
+        windowScene.traitOverrides.userInterfaceStyle = isSystemDark ? .light : .dark
+
+        wait(for: [themeDidChange], timeout: 2)
+        XCTAssertEqual(sut.getCurrentTheme(for: windowUUID).type, isSystemDark ? .light : .dark)
     }
 
     // MARK: - Private theme tests
@@ -262,15 +322,84 @@ final class DefaultThemeManagerTests: XCTestCase {
         XCTAssertEqual(sut.getCurrentTheme(for: windowUUID).type, expectedThemeInSystemMode)
     }
 
+    func testDTM_autoBrightnessOn_withoutWindow_returnsManualTheme() {
+        let sut = DefaultThemeManager(userDefaults: userDefaults, sharedContainerIdentifier: "")
+        trackForMemoryLeaks(sut)
+
+        sut.setSystemTheme(isOn: false)
+        sut.setAutomaticBrightness(isOn: true)
+        sut.setManualTheme(to: .dark)
+
+        XCTAssertEqual(sut.resolvedTheme(with: false).type, .dark)
+    }
+
+    func testDTM_novaDesignOn_returnsNovaLightThemeForLightMode() {
+        let sut = createSubject(with: userDefaults, isNovaDesignOn: true)
+
+        XCTAssertTrue(sut.getCurrentTheme(for: windowUUID) is NovaLightTheme)
+        XCTAssertEqual(sut.getCurrentTheme(for: windowUUID).colors.layer1, NovaColors.Gray5)
+    }
+
+    func testDTM_novaDesignOn_returnsNovaDarkThemeForDarkMode() {
+        let sut = createSubject(with: userDefaults, isNovaDesignOn: true)
+        sut.setSystemTheme(isOn: false)
+        sut.setManualTheme(to: .dark)
+
+        XCTAssertTrue(sut.getCurrentTheme(for: windowUUID) is NovaDarkTheme)
+        XCTAssertEqual(sut.getCurrentTheme(for: windowUUID).colors.layer1, NovaColors.Gray75)
+    }
+
+    func testDTM_novaDesignOn_returnsNovaPrivateThemeForPrivateMode() {
+        let sut = createSubject(with: userDefaults, isNovaDesignOn: true)
+        sut.setPrivateTheme(isOn: true, for: windowUUID)
+
+        XCTAssertTrue(sut.getCurrentTheme(for: windowUUID) is NovaPrivateTheme)
+        XCTAssertEqual(sut.getCurrentTheme(for: windowUUID).colors.layer1, NovaColors.VioletDesaturated90)
+    }
+
+    func testDTM_novaDesignOff_returnsLegacyLightThemeForLightMode() {
+        let sut = createSubject(with: userDefaults, isNovaDesignOn: false)
+
+        XCTAssertTrue(sut.getCurrentTheme(for: windowUUID) is LightTheme)
+        XCTAssertEqual(sut.getCurrentTheme(for: windowUUID).colors.layer1, LightTheme().colors.layer1)
+    }
+
+    // MARK: - Private theme override
+
+    func testDTM_privateThemeOverrideOff_legacyInPrivateMode_keepsPrivateTheme() {
+        let sut = createSubject(with: userDefaults)
+        sut.setSystemTheme(isOn: false)
+        sut.setManualTheme(to: .light)
+        sut.setPrivateTheme(isOn: true, for: windowUUID)
+
+        XCTAssertTrue(sut.resolveTheme(for: windowUUID, privateOverride: false) is PrivateModeTheme)
+    }
+
+    func testDTM_privateThemeOverrideOn_inPrivateMode_forcingRegularTheme_returnsRegularTheme() {
+        let sut = createSubject(with: userDefaults, isNovaDesignOn: true, isPrivateThemeOverrideOn: true)
+        sut.setSystemTheme(isOn: false)
+        sut.setManualTheme(to: .light)
+        sut.setPrivateTheme(isOn: true, for: windowUUID)
+
+        XCTAssertTrue(sut.resolveTheme(for: windowUUID, privateOverride: false) is NovaLightTheme)
+    }
+
     // MARK: - Helper methods
 
     private func createSubject(with userDefaults: UserDefaultsInterface,
+                               notificationCenter: NotificationProtocol = NotificationCenter.default,
+                               isNovaDesignOn: Bool = false,
+                               isPrivateThemeOverrideOn: Bool = false,
                                file: StaticString = #filePath,
                                line: UInt = #line) -> DefaultThemeManager {
         let subject = DefaultThemeManager(
             userDefaults: userDefaults,
-            sharedContainerIdentifier: "")
-        subject.setWindow(UIWindow(frame: .zero), for: windowUUID)
+            notificationCenter: notificationCenter,
+            sharedContainerIdentifier: "",
+            isNovaDesignOnClosure: { isNovaDesignOn },
+            isPrivateThemeOverrideEnabledClosure: { isPrivateThemeOverrideOn }
+        )
+        subject.setWindow(UIWindow(windowScene: windowScene!), for: windowUUID)
         trackForMemoryLeaks(subject, file: file, line: line)
 
         return subject
@@ -282,7 +411,7 @@ final class DefaultThemeManagerTests: XCTestCase {
     ) {
         sut.setSystemTheme(isOn: false)
         sut.setAutomaticBrightness(isOn: true)
-        UIScreen.main.brightness = 0.5
+        windowScene?.screen.brightness = 0.5
         sut.setAutomaticBrightnessValue(Float(threshold))
     }
 }

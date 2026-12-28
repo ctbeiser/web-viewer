@@ -4,14 +4,17 @@
 
 import Common
 import Redux
-import Account
 import Shared
+
+import class Account.RustFirefoxAccounts
 
 @MainActor
 final class MainMenuMiddleware {
     private enum TelemetryAction {
         static let addToShortcuts = "add_to_shortcuts"
         static let bookmarks = "bookmarks"
+        static let adBlocker = "ad_blocker"
+        static let vpn = "vpn"
         static let bookmarkThisPage = "bookmark_this_page"
         static let defaultBrowserSettings = "default_browser_settings"
         static let downloads = "downloads"
@@ -24,6 +27,7 @@ final class MainMenuMiddleware {
         static let readerView = "reader_view"
         static let print = "print"
         static let removeFromShortcuts = "remove_from_shortcuts"
+        static let reportBrokenSite = "report_broken_site"
         static let saveAsPDF = "save_as_PDF"
         static let settings = "settings"
         static let share = "share"
@@ -38,13 +42,23 @@ final class MainMenuMiddleware {
 
     private let logger: Logger
     private let telemetry: MainMenuTelemetry
+    private let webCompatTelemetry: WebCompatReporterTelemetry
 
-    init(telemetry: MainMenuTelemetry = MainMenuTelemetry(), logger: Logger = DefaultLogger.shared) {
+    init(telemetry: MainMenuTelemetry = MainMenuTelemetry(),
+         webCompatTelemetry: WebCompatReporterTelemetry = WebCompatReporterTelemetry(),
+         logger: Logger = DefaultLogger.shared) {
         self.telemetry = telemetry
+        self.webCompatTelemetry = webCompatTelemetry
         self.logger = logger
     }
 
-    lazy var mainMenuProvider: Middleware<AppState> = { state, action in
+    lazy var mainMenuProvider: Middleware<AppState> = (legacyProvider, modernProvider)
+
+    lazy var modernProvider: MiddlewareClosure<AppState> = { [self] state, action, windowUUID in
+        // Does not test any modern actions
+    }
+
+    lazy var legacyProvider: LegacyMiddlewareClosure<AppState> = { [self] state, action in
         guard let action = action as? MainMenuAction else { return }
         let isHomepage = action.telemetryInfo?.isHomepage ?? false
         self.handleMainMenuActions(action: action, isHomepage: isHomepage)
@@ -159,32 +173,6 @@ final class MainMenuMiddleware {
         telemetry.mainMenuOptionTapped(with: isHomepage, and: option)
     }
 
-    private func getAccountData() -> AccountData? {
-        let rustAccount = RustFirefoxAccounts.shared
-        let needsReAuth = rustAccount.accountNeedsReauth()
-
-        guard let userProfile = rustAccount.userProfile else { return nil }
-
-        let title: String = {
-            if needsReAuth { return .MainMenu.Account.SyncErrorTitle }
-            return userProfile.displayName ?? userProfile.email
-        }()
-
-        let subtitle: String? = needsReAuth ? .MainMenu.Account.SyncErrorDescription : nil
-        let warningIcon: String? = needsReAuth ? StandardImageIdentifiers.Large.warningFill : nil
-
-        var iconURL: URL?
-        if let str = rustAccount.userProfile?.avatarUrl,
-           let url = URL(string: str) {
-            iconURL = url
-        }
-
-        return AccountData(title: title,
-                           subtitle: subtitle,
-                           warningIcon: warningIcon,
-                           iconURL: iconURL)
-    }
-
     private func handleTelemetryFor(for navigationDestination: MainMenuNavigationDestination,
                                     isHomepage: Bool,
                                     and urlToVisit: URL?) {
@@ -213,6 +201,10 @@ final class MainMenuMiddleware {
         case .printSheet:
             telemetry.mainMenuOptionTapped(with: isHomepage, and: TelemetryAction.print)
 
+        case .reportBrokenSite:
+            telemetry.mainMenuOptionTapped(with: isHomepage, and: TelemetryAction.reportBrokenSite)
+            webCompatTelemetry.opened(source: .hamburgerMenu)
+
         case .shareSheet:
             telemetry.mainMenuOptionTapped(with: isHomepage, and: TelemetryAction.share)
 
@@ -230,6 +222,12 @@ final class MainMenuMiddleware {
 
         case .siteProtections:
             self.telemetry.mainMenuOptionTapped(with: isHomepage, and: TelemetryAction.siteProtections)
+
+        case .adBlocker:
+            self.telemetry.mainMenuOptionTapped(with: isHomepage, and: TelemetryAction.adBlocker)
+
+        case .vpn:
+            self.telemetry.mainMenuOptionTapped(with: isHomepage, and: TelemetryAction.vpn)
 
         case .defaultBrowser:
             self.telemetry.mainMenuOptionTapped(with: isHomepage, and: TelemetryAction.defaultBrowserSettings)

@@ -6,7 +6,7 @@ import Shared
 import Common
 
 class StartAtHomeHelper: UserFeaturePreferenceProvider {
-    private struct Constants {
+    private enum Constants {
         static let hoursToTriggerStartAtHome = 4
         static let secondsToTriggerStartAtHome = 5
         static let secondsPerHour = 3600
@@ -15,23 +15,25 @@ class StartAtHomeHelper: UserFeaturePreferenceProvider {
     private var isRestoringTabs: Bool
     // Override only for UI tests to test `shouldSkipStartHome` logic
     private var isRunningUITest: Bool
+    private var isStartAtHomeEnabledForTests: Bool
     private let prefs: Prefs
     var launchSessionProvider: LaunchSessionProviderProtocol
 
     init(appSessionManager: AppSessionProvider = AppContainer.shared.resolve(),
          prefs: Prefs,
          isRestoringTabs: Bool,
-         isRunningUITest: Bool = AppConstants.isRunningUITests
+         isRunningUITest: Bool = AppConstants.isRunningUITests,
+         isStartAtHomeEnabledForTests: Bool = AppConstants.isStartAtHomeEnabledForTests
     ) {
         self.launchSessionProvider = appSessionManager.launchSessionProvider
         self.prefs = prefs
         self.isRestoringTabs = isRestoringTabs
         self.isRunningUITest = isRunningUITest
+        self.isStartAtHomeEnabledForTests = isStartAtHomeEnabledForTests
     }
 
     var shouldSkipStartHome: Bool {
-        return isRunningUITest ||
-        DebugSettingsBundleOptions.skipSessionRestore ||
+        return (isRunningUITest && !isStartAtHomeEnabledForTests) ||
         isRestoringTabs ||
         launchSessionProvider.openedFromExternalSource
     }
@@ -39,7 +41,7 @@ class StartAtHomeHelper: UserFeaturePreferenceProvider {
     var startAtHomeSetting: StartAtHomeSetting {
         get {
             let pref = userPreferences.startAtHomeSetting
-            return StartAtHomeSetting(rawValue: pref.rawValue) ?? .afterFourHours
+            return StartAtHomeSetting(rawValue: pref.rawValue) ?? .disabled
         }
         set { prefs.setString(newValue.rawValue, forKey: PrefsKeys.FeatureFlags.StartAtHome) }
     }

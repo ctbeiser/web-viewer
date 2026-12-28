@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import SnapKit
-
 extension BrowserViewController: TabScrollHandler.Delegate,
                                  ToolbarAnimator.Delegate,
                                  ToolbarViewProtocol {
@@ -17,23 +15,21 @@ extension BrowserViewController: TabScrollHandler.Delegate,
         updateToolbarContext()
         toolbarAnimator?.showToolbar()
         updateToolbarTranslucency()
+        updateStatusBarVisibility()
     }
 
     func hideToolbar() {
         updateToolbarContext()
         toolbarAnimator?.hideToolbar()
         updateToolbarTranslucency()
+        updateStatusBarVisibility()
     }
 
     func dispatchScrollAlphaChange(alpha: CGFloat) {
         if shouldSendAlphaChangeAction {
-            store.dispatch(
-                ToolbarAction(
-                    scrollAlpha: Float(alpha),
-                    windowUUID: windowUUID,
-                    actionType: ToolbarActionType.scrollAlphaNeedsUpdate
-                )
-            )
+            let shouldBeMinimized = alpha.isZero
+            store.dispatch(ToolbarModernAction.userDidScroll(minimizeAddressBar: shouldBeMinimized),
+                           forWindowUUID: windowUUID)
         }
     }
 
@@ -76,10 +72,13 @@ extension BrowserViewController: TabScrollHandler.Delegate,
         }
 
         // Minimal address bar: keep a small strip visible so the domain remains readable
-        // while scrolled. Applies only when the nav toolbar (iPhone portrait) or iPad layout is visible
+        // while scrolled. Applies only when the nav toolbar (iPhone portrait), iPad layout or, for a folded
+        // Duo, the system status bar is on the side of the screen. On an expanded Duo the tab strip
+        // below the address bar collapses, so its height is left out.
         let isNavToolbarVisible = ToolbarHelper().shouldShowNavigationToolbar(for: view.traitCollection)
-        if isiPad || isNavToolbarVisible {
-            return -headerHeight + UX.minimalHeaderOffset
+        let traits = view.traitCollection
+        if isiPad || isNavToolbarVisible || traits.hasVerticalSystemBar || traits.duoExpanded {
+            return -(headerHeight - header.scrollCollapsibleHeight) + UX.minimalHeaderOffset
         }
 
         // scroll the given the header height
@@ -111,11 +110,10 @@ extension BrowserViewController: TabScrollHandler.Delegate,
         // Devices with home indicator (newer iPhones) vs physical home button (older iPhones).
         let hasHomeIndicator = safeAreaInsets?.bottom ?? .zero > 0
         let topInset = safeAreaInsets?.top ?? .zero
-        let containerHeightAdjusted: CGFloat = if #available(iOS 26.0, *) {
+        return if #available(iOS 26.0, *) {
             .zero
         } else {
             hasHomeIndicator ? .zero : containerHeight - topInset
         }
-        return containerHeightAdjusted
     }
 }

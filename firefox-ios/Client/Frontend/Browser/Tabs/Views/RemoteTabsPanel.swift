@@ -21,7 +21,7 @@ protocol RemoteTabsClientAndTabsDataSourceDelegate: AnyObject {
     func remoteTabsClientAndTabsDataSourceDidSelectURL(_ url: URL, visitType: VisitType)
 }
 
-class RemoteTabsPanel: UIViewController,
+final class RemoteTabsPanel: UIViewController,
                        Themeable,
                        RemoteTabsClientAndTabsDataSourceDelegate,
                        RemoteTabsEmptyViewDelegate,
@@ -79,7 +79,7 @@ class RemoteTabsPanel: UIViewController,
     deinit {
         // TODO: FXIOS-13097 This is a work around until we can leverage isolated deinits
         guard Thread.isMainThread else {
-            assertionFailure("AddressBarPanGestureHandler was not deallocated on the main thread. Observer was not removed")
+            assertionFailure("TabSwipeGestureHandler was not deallocated on the main thread. Observer was not removed")
             return
         }
 
@@ -156,10 +156,10 @@ class RemoteTabsPanel: UIViewController,
 
     func applyTheme() {
         let theme = retrieveTheme()
-        view.backgroundColor = theme.colors.layer4
-        tabsDisplayViewController.tableView.backgroundColor = theme.colors.layer3
+        view.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer4
+        tabsDisplayViewController.tableView.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
         tabsDisplayViewController.tableView.separatorColor = theme.colors.borderPrimary
-        statusBarBackground.backgroundColor = theme.colors.layer3
+        statusBarBackground.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
     }
 
     var shouldUsePrivateOverride: Bool {
@@ -167,6 +167,11 @@ class RemoteTabsPanel: UIViewController,
     }
 
     var shouldBeInPrivateTheme: Bool {
+        return false
+    }
+
+    /// This override predates the Nova implementation and must remain unchanged.
+    var isSubjectToNovaPrivateOverride: Bool {
         return false
     }
 
@@ -181,10 +186,10 @@ class RemoteTabsPanel: UIViewController,
     }
 
     func applyTheme(_ theme: Theme) {
-        view.backgroundColor = theme.colors.layer4
-        tabsDisplayViewController.tableView.backgroundColor = theme.colors.layer3
+        view.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer4
+        tabsDisplayViewController.tableView.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
         tabsDisplayViewController.tableView.separatorColor = theme.colors.borderPrimary
-        statusBarBackground.backgroundColor = theme.colors.layer3
+        statusBarBackground.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
     }
 
     // MARK: - Redux
@@ -237,6 +242,10 @@ class RemoteTabsPanel: UIViewController,
     }
 
     // MARK: - RemotePanelDelegate
+    func remotePanelDidRequestToRefreshTabs() {
+        refreshTabs()
+    }
+
     func remotePanelDidRequestToSignIn() {
         remoteTabsDelegate?.presentFirefoxAccountSignIn()
     }
@@ -291,7 +300,7 @@ class RemoteTabsPanel: UIViewController,
             }
         case .ProfileDidFinishSyncing:
             ensureMainThread {
-                self.refreshTabs()
+                self.refreshTabs(useCache: true)
             }
         default: return
         }

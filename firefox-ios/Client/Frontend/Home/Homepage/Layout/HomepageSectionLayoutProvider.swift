@@ -4,13 +4,12 @@
 
 import Foundation
 import Common
-import Storage
 import UIKit
 
 /// Holds section layout logic for the new homepage as part of the rebuild project
 @MainActor
 final class HomepageSectionLayoutProvider: FeatureFlaggable {
-    struct UX {
+    enum UX {
         static let topSpacing: CGFloat = 40
         static let standardInset: CGFloat = 16
         static let headerSectionSpacing: CGFloat = 16
@@ -32,23 +31,21 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
             return traitCollection.horizontalSizeClass == .regular ? iPadInset : standardInset
         }
 
-        struct HeaderConstants {
-            static let bottomSpacing: CGFloat = 30
+        enum CenterSearchBarConstants {
+            static let spacingBelowHeader: CGFloat = 24
+            static let spacingBelowMessageCard: CGFloat = 32
+            static let spacingAboveShortcuts: CGFloat = 32
         }
 
-        struct PrivacyNoticeConstants {
+        enum PrivacyNoticeConstants {
             static let bottomInsets: CGFloat = 24
         }
 
-        struct MessageCardConstants {
+        enum MessageCardConstants {
             static let height: CGFloat = 180
         }
 
-        struct WorldcupConstants {
-            static let maxWidth: CGFloat = 500
-        }
-
-        struct PocketConstants {
+        enum PocketConstants {
             static let preferredCellSize = CGSize(width: 361, height: 282)
             static let minimumCellWidth: CGFloat = 320
             static let minimumCellsPerRow = 1
@@ -77,7 +74,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
             }
         }
 
-        struct JumpBackInConstants {
+        enum JumpBackInConstants {
             static let itemHeight: CGFloat = 112
             static let syncedItemHeight: CGFloat = 232
             static let syncedItemCompactHeight: CGFloat = 182
@@ -102,7 +99,12 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
             }
         }
 
-        struct BookmarksConstants {
+        enum TrackerBlockerModuleConstants {
+            /// The section grows past this when the pill needs more room, e.g. with larger dynamic type
+            static let minimumHeight: CGFloat = 50
+        }
+
+        enum BookmarksConstants {
             static let cellWidth: CGFloat = 134
         }
     }
@@ -116,18 +118,9 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
     /// of the inputs differ between layout passes.
     private var measurementsCache = HomepageLayoutMeasurementCache()
 
-    /// Most recent height reported by a live `WorldCupCell`. Used for the spacer calculation so that
-    /// the stories section lands exactly above the fold once the cell has measured itself.
-    private var lastKnownWorldCupCellHeight: CGFloat?
-
     init(windowUUID: WindowUUID, logger: Logger = DefaultLogger.shared) {
         self.windowUUID = windowUUID
         self.logger = logger
-    }
-
-    /// Called by the homepage when a `WorldCupCell` finishes laying out and reports its true height.
-    func setWorldCupCellHeight(_ height: CGFloat) {
-        lastKnownWorldCupCellHeight = height
     }
 
     func createLayoutSection(
@@ -136,23 +129,29 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
     ) -> NSCollectionLayoutSection {
         let traitCollection = environment.traitCollection
         switch section {
-        case .header:
-            return createHeaderSectionLayout(for: environment)
+        case .header(let config):
+            return createHeaderSectionLayout(for: environment, config: config)
         case .privacyNotice:
             return createSingleItemSectionLayout(
                 for: traitCollection,
                 bottomInsets: UX.PrivacyNoticeConstants.bottomInsets
             )
-        case .searchBar:
+        case .centerSearchBar(let config):
             return createSingleItemSectionLayout(
                 for: traitCollection,
-                topInsets: UX.standardInset,
-                bottomInsets: UX.HeaderConstants.bottomSpacing
+                topInsets: centerSearchBarTopInset(config: config),
+                bottomInsets: UX.CenterSearchBarConstants.spacingAboveShortcuts
             )
-        case .messageCard:
+        case .messageCard(let config):
             return createSingleItemSectionLayout(
                 for: traitCollection,
                 itemHeight: UX.MessageCardConstants.height,
+                bottomInsets: config.isShowingCenterSearchBar ? 0 : UX.spacingBetweenSections
+            )
+        case .notificationCard:
+            return createSingleItemSectionLayout(
+                for: traitCollection,
+                topInsets: UX.standardInset,
                 bottomInsets: UX.spacingBetweenSections
             )
         case .topSites(_, let numberOfTilesPerRow, let shouldShowSectionHeader):
@@ -166,14 +165,16 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
                 for: traitCollection,
                 config: configuration
             )
+        case .webWidget:
+            return createWebWidgetSectionLayout(for: environment)
+        case .trackerBlockerModule:
+            return createTrackerBlockerModuleSectionLayout(for: environment)
         case .pocket:
             return createStoriesSectionLayout(for: environment)
         case .bookmarks:
             return createBookmarksSectionLayout(for: environment)
-        case .worldcup:
-            return createWorldcupSectionLayout(for: environment)
-        case .spacer:
-            return createSpacerSectionLayout(for: environment)
+        case .spacer(let config):
+            return createSpacerSectionLayout(for: environment, config: config)
         }
     }
 
@@ -190,7 +191,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
 
         let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
                                                heightDimension: .estimated(itemHeight))
-        let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitem: item, count: 1)
+        let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, repeatingSubitem: item, count: 1)
 
         let section = NSCollectionLayoutSection(group: group)
 
@@ -205,41 +206,9 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         return section
     }
 
-    private func createWorldcupSectionLayout(
-        for environment: NSCollectionLayoutEnvironment
-    ) -> NSCollectionLayoutSection {
-        let traitCollection = environment.traitCollection
-        let containerWidth = environment.container.contentSize.width
-        let itemHeight = lastKnownWorldCupCellHeight ?? UX.MessageCardConstants.height
-
-        let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                              heightDimension: .estimated(itemHeight))
-        let item = NSCollectionLayoutItem(layoutSize: itemSize)
-        let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                               heightDimension: .estimated(itemHeight))
-        let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitem: item, count: 1)
-        let section = NSCollectionLayoutSection(group: group)
-
-        let maxWidth = UX.WorldcupConstants.maxWidth
-        let horizontalInset: CGFloat
-        if containerWidth > maxWidth {
-            // Centre the cell when the container is wider than the max width
-            horizontalInset = (containerWidth - maxWidth) / 2
-        } else {
-            horizontalInset = UX.leadingInset(traitCollection: traitCollection)
-        }
-
-        section.contentInsets = NSDirectionalEdgeInsets(
-            top: 0,
-            leading: horizontalInset,
-            bottom: UX.spacingBetweenSections,
-            trailing: horizontalInset)
-
-        return section
-    }
-
     private func createHeaderSectionLayout(
-        for environment: NSCollectionLayoutEnvironment
+        for environment: NSCollectionLayoutEnvironment,
+        config: HomepageDiffableDataSource.CenterSearchBarLayoutConfiguration
     ) -> NSCollectionLayoutSection {
         let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
                                               heightDimension: .estimated(UX.standardSingleItemHeight))
@@ -248,7 +217,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
 
         let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
                                                heightDimension: .estimated(UX.standardSingleItemHeight))
-        let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitem: item, count: 1)
+        let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, repeatingSubitem: item, count: 1)
 
         let section = NSCollectionLayoutSection(group: group)
 
@@ -260,7 +229,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         section.contentInsets = NSDirectionalEdgeInsets(
             top: UX.topSpacing,
             leading: horizontalInset,
-            bottom: UX.spacingBetweenSections,
+            bottom: headerBottomInset(config: config),
             trailing: horizontalInset)
 
         return section
@@ -269,30 +238,20 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
     private func createStoriesSectionLayout(
         for environment: NSCollectionLayoutEnvironment
     ) -> NSCollectionLayoutSection {
-        let itemSize: NSCollectionLayoutSize
         let traitCollection = environment.traitCollection
-        let sectionHeaderConfiguration = MerinoState.Constants.sectionHeaderConfiguration
+        let sectionHeaderConfiguration = SectionHeaderConfiguration.merino
 
         let containerWidth = environment.container.effectiveContentSize.width
         let horizontalInset = UX.leadingInset(traitCollection: traitCollection)
         let cellCount = HomepageDimensionCalculator.numberOfCellsThatFit(in: containerWidth,
                                                                          horizontalInset: horizontalInset)
 
-        // For iOS 17+ we use uniform height across cells in the same group (row) which is the height of the tallest cell
+        // We use uniform height across cells in the same group (row) which is the height of the tallest cell
         // in the group.
-        // For iOS 16 and earlier, we allow the cell to grow as big as it needs to show it's content, often resulting in
-        // groups of cells with uneven heights
-        if #available(iOS 17.0, *) {
-            itemSize = NSCollectionLayoutSize(
-                widthDimension: .fractionalWidth(1.0),
-                heightDimension: .uniformAcrossSiblings(estimate: UX.PocketConstants.preferredCellSize.height)
-            )
-        } else {
-            itemSize = NSCollectionLayoutSize(
-                widthDimension: .fractionalWidth(1.0),
-                heightDimension: .estimated(UX.PocketConstants.preferredCellSize.height)
-            )
-        }
+        let itemSize = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1.0),
+            heightDimension: .uniformAcrossSiblings(estimate: UX.PocketConstants.preferredCellSize.height)
+        )
 
         let item = NSCollectionLayoutItem(layoutSize: itemSize)
 
@@ -303,7 +262,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
 
         let group = NSCollectionLayoutGroup.horizontal(
             layoutSize: groupSize,
-            subitem: item,
+            repeatingSubitem: item,
             count: cellCount
         )
         group.interItemSpacing = NSCollectionLayoutSpacing.fixed(UX.PocketConstants.interItemSpacing)
@@ -486,6 +445,61 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         return section
     }
 
+    private func createTrackerBlockerModuleSectionLayout(
+        for environment: NSCollectionLayoutEnvironment
+    ) -> NSCollectionLayoutSection {
+        let itemSize = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1),
+            heightDimension: .absolute(getTrackerBlockerModuleCellHeight(environment: environment))
+        )
+        let item = NSCollectionLayoutItem(layoutSize: itemSize)
+        let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, repeatingSubitem: item, count: 1)
+        let section = NSCollectionLayoutSection(group: group)
+
+        let leadingInset = UX.leadingInset(traitCollection: environment.traitCollection)
+        section.contentInsets = NSDirectionalEdgeInsets(
+            top: 0,
+            leading: leadingInset,
+            bottom: UX.spacingBetweenSections,
+            trailing: leadingInset
+        )
+
+        return section
+    }
+
+    private func createWebWidgetSectionLayout(
+        for environment: NSCollectionLayoutEnvironment
+    ) -> NSCollectionLayoutSection {
+        let itemSize = NSCollectionLayoutSize(
+            widthDimension: .fractionalWidth(1),
+            heightDimension: .absolute(WebWidgetCell.UX.defaultHeight)
+        )
+        let item = NSCollectionLayoutItem(layoutSize: itemSize)
+        let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, repeatingSubitem: item, count: 1)
+        let section = NSCollectionLayoutSection(group: group)
+
+        let horizontalInset = webWidgetHorizontalInset(
+            containerWidth: environment.container.contentSize.width,
+            traitCollection: environment.traitCollection
+        )
+        section.contentInsets = NSDirectionalEdgeInsets(
+            top: 0,
+            leading: horizontalInset,
+            bottom: UX.spacingBetweenSections,
+            trailing: horizontalInset
+        )
+
+        return section
+    }
+
+    /// Centers the web widget once the container is wider than the widget's maximum width.
+    private func webWidgetHorizontalInset(containerWidth: CGFloat, traitCollection: UITraitCollection) -> CGFloat {
+        let leadingInset = UX.leadingInset(traitCollection: traitCollection)
+        let maxWidth = WebWidgetCell.UX.maxWidth
+        guard containerWidth - leadingInset * 2 > maxWidth else { return leadingInset }
+        return (containerWidth - maxWidth) / 2
+    }
+
     private func createBookmarksSectionLayout(for environment: NSCollectionLayoutEnvironment) -> NSCollectionLayoutSection {
         let cellWidth = UX.BookmarksConstants.cellWidth
 
@@ -535,10 +549,13 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
     // content, headers/footers, vertical item/group/section spacing, and vertical item/group/section insets.
     // It's important to update this calculation whenever a change is made to any of the calculated sections that would
     // result in it having a different height (eg changes to top/bottom insets).
-    private func createSpacerSectionLayout(for environment: NSCollectionLayoutEnvironment) -> NSCollectionLayoutSection {
-        let rawSpacerHeight = getRawSpacerHeight(environment: environment)
+    private func createSpacerSectionLayout(
+        for environment: NSCollectionLayoutEnvironment,
+        config: HomepageDiffableDataSource.CenterSearchBarLayoutConfiguration
+    ) -> NSCollectionLayoutSection {
+        let rawSpacerHeight = getRawSpacerHeight(environment: environment, config: config)
 
-        let merinoHeaderConfiguration = MerinoState.Constants.sectionHeaderConfiguration
+        let merinoHeaderConfiguration = SectionHeaderConfiguration.merino
         let headerHeight = getStoriesHeaderHeight(sectionHeaderConfiguration: merinoHeaderConfiguration,
                                                   environment: environment)
 
@@ -586,7 +603,10 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         return NSCollectionLayoutSection(group: emptyGroup)
     }
 
-    private func getHeaderLogoHeight(environment: NSCollectionLayoutEnvironment) -> CGFloat {
+    private func getHeaderLogoHeight(
+        environment: NSCollectionLayoutEnvironment,
+        config: HomepageDiffableDataSource.CenterSearchBarLayoutConfiguration
+    ) -> CGFloat {
         guard let state = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID) else {
             return 0
         }
@@ -599,19 +619,41 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         // Match createHeaderSectionLayout so spacer calculations include the logo header's top spacing.
         totalHeight += UX.topSpacing
         totalHeight += HomepageDimensionCalculator.fittingHeight(for: headerLogoCell, width: containerWidth)
-        totalHeight += UX.spacingBetweenSections
+        totalHeight += headerBottomInset(config: config)
         return totalHeight
+    }
+
+    private func headerBottomInset(config: HomepageDiffableDataSource.CenterSearchBarLayoutConfiguration) -> CGFloat {
+        return config.isCenterSearchBarDirectlyBelowHeader
+            ? UX.CenterSearchBarConstants.spacingBelowHeader
+            : UX.spacingBetweenSections
+    }
+
+    private func centerSearchBarTopInset(
+        config: HomepageDiffableDataSource.CenterSearchBarLayoutConfiguration
+    ) -> CGFloat {
+        if config.isCenterSearchBarDirectlyBelowHeader {
+            return 0
+        } else if config.isShowingMessageCard {
+            return UX.CenterSearchBarConstants.spacingBelowMessageCard
+        } else {
+            return UX.standardInset
+        }
     }
 
     private func getPrivacyNoticeSectionHeight(environment: NSCollectionLayoutEnvironment) -> CGFloat {
         // Ensures we should be showing the privacy notice
         guard let state = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID),
-              state.shouldShowPrivacyNotice else { return 0 }
+              state.privacyNoticeState.shouldShowPrivacyNotice else { return 0 }
 
         var totalHeight: CGFloat = 0
         let containerWidth = normalizedDimension(environment.container.contentSize.width)
 
-        let privacyNoticeCell = PrivacyNoticeCell()
+        let privacyNoticeCell = if featureFlagsProvider.isEnabled(.touNotificationRedesign) {
+            PrivacyNoticeCell()
+        } else {
+            LegacyPrivacyNoticeCell()
+        }
         totalHeight += HomepageDimensionCalculator.fittingHeight(for: privacyNoticeCell, width: containerWidth)
         totalHeight += UX.PrivacyNoticeConstants.bottomInsets
         return totalHeight
@@ -629,7 +671,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
             topSites: topSitesState.topSitesData,
             numberOfRows: topSitesState.numberOfRows,
             numberOfTilesPerRow: topSitesState.numberOfTilesPerRow,
-            headerState: TopSitesSectionState.Constants.sectionHeaderConfiguration,
+            headerState: SectionHeaderConfiguration.topSites,
             containerWidth: containerWidth,
             isLandscape: UIDevice.current.orientation.isLandscape,
             shouldShowSection: topSitesState.shouldShowSection,
@@ -664,7 +706,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         // Add header height
         if topSitesState.shouldShowSectionHeader {
             totalHeight += getHeaderHeight(
-                sectionHeaderConfiguration: TopSitesSectionState.Constants.sectionHeaderConfiguration,
+                sectionHeaderConfiguration: SectionHeaderConfiguration.topSites,
                 environment: environment
             )
         }
@@ -729,7 +771,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
             syncedTabConfig: jumpBackInState.mostRecentSyncedTab,
             maxNumberOfLocalTabs: jumpBackInConfig.getMaxNumberOfLocalTabsLayout,
             numberOfLocalTabsToShow: numberOfLocalTabsToShow,
-            headerState: JumpBackInSectionState.Constants.sectionHeaderConfiguration,
+            headerState: SectionHeaderConfiguration.jumpBackIn,
             containerWidth: containerWidth,
             shouldShowSection: jumpBackInState.shouldShowSection,
             contentSizeCategory: environment.traitCollection.preferredContentSizeCategory
@@ -774,7 +816,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
 
         // Add header height
         totalHeight += getHeaderHeight(
-            sectionHeaderConfiguration: JumpBackInSectionState.Constants.sectionHeaderConfiguration,
+            sectionHeaderConfiguration: SectionHeaderConfiguration.jumpBackIn,
             environment: environment
         )
 
@@ -795,17 +837,30 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         return bookmarksMeasurement.totalHeight
     }
 
-    /// Creates a "dummy" search bar section and returns its height
-    private func getSearchBarSectionHeight(environment: NSCollectionLayoutEnvironment) -> CGFloat {
-        guard let state = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID) else {
-            return 0
-        }
+    private func getWebWidgetSectionHeight() -> CGFloat {
+        guard let state = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID),
+              state.webWidgetState.shouldShowSection else { return 0 }
 
-        let searchState = state.searchState
-        let containerWidth = normalizedDimension(environment.container.contentSize.width)
-        let measurementKey = HomepageLayoutMeasurementCache.SearchBarMeasurement.Key(
-            shouldShowSearchBar: searchState.shouldShowSearchBar,
-            containerWidth: containerWidth,
+        return WebWidgetCell.UX.defaultHeight + UX.spacingBetweenSections
+    }
+
+    private func getTrackerBlockerModuleSectionHeight(environment: NSCollectionLayoutEnvironment) -> CGFloat {
+        guard let state = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID),
+              state.trackerBlockerModuleState.shouldShowSection else { return 0 }
+
+        return getTrackerBlockerModuleCellHeight(environment: environment) + UX.spacingBetweenSections
+    }
+
+    /// Creates a "dummy" tracker blocker pill cell and returns the height it needs, so that the pill doesn't
+    /// overlap the following section when dynamic type makes it taller than the minimum height.
+    private func getTrackerBlockerModuleCellHeight(environment: NSCollectionLayoutEnvironment) -> CGFloat {
+        let blockedTrackerCount = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID)?
+            .trackerBlockerModuleState.blockedTrackerCount ?? 0
+        let leadingInset = UX.leadingInset(traitCollection: environment.traitCollection)
+        let cellWidth = normalizedDimension(max(0, environment.container.contentSize.width - leadingInset * 2))
+        let measurementKey = HomepageLayoutMeasurementCache.TrackerBlockerModuleMeasurement.Key(
+            blockedTrackerCount: blockedTrackerCount,
+            cellWidth: cellWidth,
             contentSizeCategory: environment.traitCollection.preferredContentSizeCategory
         )
 
@@ -814,9 +869,35 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
             return cachedHeight
         }
 
-        guard searchState.shouldShowSearchBar else {
-            measurementsCache.setHeight(0, for: measurementKey)
+        let cell = TrackerBlockerModuleCell()
+        cell.configure(count: blockedTrackerCount, theme: LightTheme(), onTap: nil)
+        let fittingHeight = HomepageDimensionCalculator.fittingHeight(for: cell, width: cellWidth)
+        let height = max(fittingHeight, UX.TrackerBlockerModuleConstants.minimumHeight)
+
+        measurementsCache.setHeight(height, for: measurementKey)
+
+        return height
+    }
+
+    /// Creates a "dummy" center search bar section and returns its height
+    private func getCenterSearchBarSectionHeight(
+        environment: NSCollectionLayoutEnvironment,
+        config: HomepageDiffableDataSource.CenterSearchBarLayoutConfiguration
+    ) -> CGFloat {
+        guard config.isShowingCenterSearchBar else {
             return 0
+        }
+
+        let containerWidth = normalizedDimension(environment.container.contentSize.width)
+        let measurementKey = HomepageLayoutMeasurementCache.SearchBarMeasurement.Key(
+            shouldShowSearchBar: config.isShowingCenterSearchBar,
+            containerWidth: containerWidth,
+            contentSizeCategory: environment.traitCollection.preferredContentSizeCategory
+        )
+
+        // Reuse the cached result when the key matches, overwrite it when inputs change.
+        if let cachedHeight = measurementsCache.height(for: measurementKey) {
+            return cachedHeight + centerSearchBarTopInset(config: config)
         }
 
         let searchBarCell = SearchBarCell()
@@ -827,13 +908,10 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
             verticalFittingPriority: .fittingSizeLevel
         ).height
 
-        var totalHeight: CGFloat = searchBarHeight
-        totalHeight += UX.standardInset
-        totalHeight += UX.HeaderConstants.bottomSpacing
-
+        let totalHeight = searchBarHeight + UX.CenterSearchBarConstants.spacingAboveShortcuts
         measurementsCache.setHeight(totalHeight, for: measurementKey)
 
-        return totalHeight
+        return totalHeight + centerSearchBarTopInset(config: config)
     }
 
     /// Creates a "dummy" header and returns its height
@@ -874,45 +952,37 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         return headerHeight
     }
 
-    /// Returns the estimated height of the World Cup section when it is visible, or 0 when hidden.
-    ///
-    /// Uses the most recent height pushed up by the live `WorldCupCell` via `setWorldCupCellHeight`.
-    /// Before the cell has measured itself (first render) we fall back to a sensible estimate that the
-    /// cell will correct via `relayoutForCellHeightChange` once it lays out.
-    private func getWorldcupSectionHeight(environment: NSCollectionLayoutEnvironment) -> CGFloat {
-        guard let state = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID),
-              state.worldcupState.shouldShowSection else { return 0 }
-
-        let cellHeight = lastKnownWorldCupCellHeight ?? UX.MessageCardConstants.height
-        return cellHeight + UX.spacingBetweenSections
-    }
-
     /// Returns the height that the spacer should be, before accounting for vertical stories peeking above the fold.
     /// Baseline stories: gets the height available for the spacer to take up to force the stories section to be
     /// right above the fold
     /// Vertical stories: gets the height of the distance between the bottom of the last non-stories section, and the bottom
     /// of the viewport
-    private func getRawSpacerHeight(environment: NSCollectionLayoutEnvironment) -> CGFloat {
+    private func getRawSpacerHeight(
+        environment: NSCollectionLayoutEnvironment,
+        config: HomepageDiffableDataSource.CenterSearchBarLayoutConfiguration
+    ) -> CGFloat {
         let homepageState = store.state.componentState(HomepageState.self, for: .homepage, window: windowUUID)
         let collectionViewHeight = environment.container.contentSize.height
 
-        let availableContentHeight = homepageState?.availableContentHeight ?? 0
+        let availableContentHeight = homepageState?.wallpaperState.availableContentHeight ?? 0
         let height = availableContentHeight > 0 ? availableContentHeight : collectionViewHeight
 
-        let headerLogoHeight = getHeaderLogoHeight(environment: environment)
+        let headerLogoHeight = getHeaderLogoHeight(environment: environment, config: config)
         let privacyNoticeHeight = getPrivacyNoticeSectionHeight(environment: environment)
         let topSitesHeight = getShortcutsSectionHeight(environment: environment)
-        let worldcupHeight = getWorldcupSectionHeight(environment: environment)
         let jumpBackInHeight = getJumpBackInSectionHeight(environment: environment)
+        let webWidgetHeight = getWebWidgetSectionHeight()
+        let trackerBlockerModuleHeight = getTrackerBlockerModuleSectionHeight(environment: environment)
         let bookmarksHeight = getBookmarksSectionHeight(environment: environment)
-        let searchBarHeight = getSearchBarSectionHeight(environment: environment)
+        let searchBarHeight = getCenterSearchBarSectionHeight(environment: environment, config: config)
 
         return height
             - headerLogoHeight
             - privacyNoticeHeight
             - topSitesHeight
-            - worldcupHeight
             - jumpBackInHeight
+            - webWidgetHeight
+            - trackerBlockerModuleHeight
             - bookmarksHeight
             - searchBarHeight
     }
@@ -930,7 +1000,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
         let containerWidth = normalizedDimension(environment.container.contentSize.width)
         let key = HomepageLayoutMeasurementCache.BookmarksMeasurement.Key(
             bookmarks: bookmarkState.bookmarks,
-            headerState: BookmarksSectionState.Constants.sectionHeaderConfiguration,
+            headerState: SectionHeaderConfiguration.bookmarks,
             containerWidth: containerWidth,
             shouldShowSection: bookmarkState.shouldShowSection,
             contentSizeCategory: environment.traitCollection.preferredContentSizeCategory
@@ -967,7 +1037,7 @@ final class HomepageSectionLayoutProvider: FeatureFlaggable {
 
         // Get the rest of the section's height and cache and return the results
         let headerHeight = getHeaderHeight(
-            sectionHeaderConfiguration: BookmarksSectionState.Constants.sectionHeaderConfiguration,
+            sectionHeaderConfiguration: SectionHeaderConfiguration.bookmarks,
             environment: environment
         )
         let totalHeight = headerHeight

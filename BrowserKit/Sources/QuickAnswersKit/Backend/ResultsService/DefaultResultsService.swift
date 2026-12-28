@@ -12,45 +12,80 @@ protocol ResultsService: Sendable {
 }
 
 final class DefaultResultsService: ResultsService {
+    private enum Constants {
+        static let maxCitationsCount = 2
+    }
     private let client: LiteLLMClientProtocol
-    private let config: LLMConfig
+    private let configFetcher: QuickAnswersConfigFetcher
+    private let conversation: QuickAnswersConversation
 
-    init(client: LiteLLMClientProtocol, config: LLMConfig) {
+    init(
+        client: LiteLLMClientProtocol,
+        configFetcher: QuickAnswersConfigFetcher,
+        conversation: QuickAnswersConversation = DefaultQuickAnswersConversation()
+    ) {
         self.client = client
-        self.config = config
+        self.configFetcher = configFetcher
+        self.conversation = conversation
     }
 
     func fetchResults(for transcription: String) async throws -> SearchResult {
-        let message: QuickAnswersMessage = LiteLLMMessage(role: .user, content: transcription)
-
         do {
-            let fullResponse = try await requestChatCompletion(for: message)
+            let config = try await configFetcher.fetch()
+            let messages = await makeMessages(for: transcription, config: config)
+            let fullResponse = try await requestChatCompletion(for: messages, config: config)
             let citations = fullResponse.providerSpecificFields?.citations ?? []
+            if configFetcher.feature.isFollowUpEnabled {
+                await conversation.append(question: transcription, answer: fullResponse.content)
+            }
             return formatResult(from: fullResponse.content, and: citations)
         } catch {
             throw mapError(error)
         }
     }
 
-    private func requestChatCompletion(for message: QuickAnswersMessage) async throws -> QuickAnswersMessage {
+    private func makeMessages(for transcription: String, config: LLMConfig) async -> [QuickAnswersMessage] {
+        let systemMessages = makeSystemMessages(config: config)
+        guard configFetcher.feature.isFollowUpEnabled else {
+            return systemMessages + [QuickAnswersMessage(role: .user, content: transcription)]
+        }
+        return await conversation.applyHistory(
+            to: systemMessages,
+            question: transcription,
+            supportsAssistantRole: configFetcher.supportsAssistantRole
+        )
+    }
+
+    private func makeSystemMessages(config: LLMConfig) -> [QuickAnswersMessage] {
+        guard !config.instructions.isEmpty else { return [] }
+        return [LiteLLMMessage(role: .system, content: config.instructions)]
+    }
+
+    private func requestChatCompletion(
+        for messages: [QuickAnswersMessage],
+        config: LLMConfig
+    ) async throws -> QuickAnswersMessage {
         // TODO: FXIOS-15198 Handle errors appropriately
         // and may need to change type and not use String,
         // but waiting for what we get on server side
         return try await client.requestChatCompletion(
-            messages: [message],
+            messages: messages,
             config: config
         )
     }
 
     private func formatResult(from answer: String, and citations: [Citation]) -> SearchResult {
-        let sources = citations.map { citation in
+        // limit the citations in the array to maximum allowed
+        let filteredCitations = citations.prefix(Constants.maxCitationsCount)
+        let sources = filteredCitations.map { citation in
             SearchResult.Source(
                 title: citation.title ?? "",
+                url: URL(string: citation.url ?? ""),
                 thumbnailURL: URL(string: citation.image ?? ""),
                 faviconURL: URL(string: citation.favicon ?? "")
             )
         }
-        return SearchResult(resultText: answer, sources: sources)
+        return SearchResult(resultText: answer, sources: Array(sources))
     }
 
     /// Maps underlying errors to `ResultsServiceError` types.
@@ -68,8 +103,8 @@ final class DefaultResultsService: ResultsService {
             return .invalidResponse(statusCode: statusCode)
         case LiteLLMClientError.noContent:
             return .noMessage
-        case let e as LiteLLMClientError: return .unknown(e.localizedDescription)
-        default: return .unknown(error.localizedDescription)
+        case let e as LiteLLMClientError: return .unknown(e.telemetryDescription)
+        default: return .unknown(error.telemetryDescription)
         }
     }
 }

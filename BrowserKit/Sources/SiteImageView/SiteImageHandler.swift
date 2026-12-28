@@ -3,9 +3,12 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import UIKit
+import Common
 
 public protocol SiteImageHandler: Sendable {
     func getImage(model: SiteImageModel) async -> UIImage
+
+    func getImageFromMemory(model: SiteImageModel) -> UIImage?
     func cacheFaviconURL(siteURL: URL, faviconURL: URL)
     func clearAllCaches()
 }
@@ -20,8 +23,13 @@ public final class DefaultSiteImageHandler: SiteImageHandler {
     /// prevent too many duplicate calls to remotely fetching URLs and images. (FXIOS-9830, revised FXIOS-9427 bugfix)
     @MainActor private(set) static var requestQueue: [String: Task<UIImage, Never>] = [:]
 
-    public static func factory() -> DefaultSiteImageHandler {
-        return DefaultSiteImageHandler()
+    public static func factory(themeManager: ThemeManager? = nil) -> DefaultSiteImageHandler {
+        let letterImageGenerator = if let themeManager {
+            DefaultLetterImageGenerator(themeManager: themeManager)
+        } else {
+            DefaultLetterImageGenerator()
+        }
+        return DefaultSiteImageHandler(imageHandler: DefaultImageHandler(letterImageGenerator: letterImageGenerator))
     }
 
     init(urlHandler: FaviconURLHandler = DefaultFaviconURLHandler(),
@@ -36,12 +44,22 @@ public final class DefaultSiteImageHandler: SiteImageHandler {
             do {
                 return try await getHeroImage(imageModel: model)
             } catch {
-                // If hero image fails, we return a favicon image
-                return await getFaviconImage(imageModel: model)
+                // If hero image fails, we return a favicon image.
+                // Use a favicon model so the fallback isn't cached under the hero image key.
+                let faviconModel = SiteImageModel(id: model.id,
+                                                  imageType: .favicon,
+                                                  siteURL: model.siteURL,
+                                                  siteResource: model.siteResource)
+                return await getFaviconImage(imageModel: faviconModel)
             }
         case .favicon:
             return await getFaviconImage(imageModel: model)
         }
+    }
+
+    public func getImageFromMemory(model: SiteImageModel) -> UIImage? {
+        guard model.imageType == .favicon else { return nil }
+        return imageHandler.fetchFaviconFromMemory(imageModel: model)
     }
 
     public func cacheFaviconURL(siteURL: URL, faviconURL: URL) {
@@ -91,8 +109,7 @@ public final class DefaultSiteImageHandler: SiteImageHandler {
             }
 
             // Try to load the favicon image from the cache, or make a request to the favicon URL if it's not in the cache
-            let icon = await imageHandler.fetchFavicon(imageModel: faviconImageModel)
-            return icon
+            return await imageHandler.fetchFavicon(imageModel: faviconImageModel)
         }
 
         DefaultSiteImageHandler.requestQueue[requestKey] = requestHandle

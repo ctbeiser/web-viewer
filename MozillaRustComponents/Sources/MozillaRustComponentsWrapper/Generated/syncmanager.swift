@@ -39,6 +39,52 @@ fileprivate extension ForeignBytes {
     init(bufferPointer: UnsafeBufferPointer<UInt8>) {
         self.init(len: Int32(bufferPointer.count), data: bufferPointer.baseAddress)
     }
+
+    init(rawBufferPointer: UnsafeRawBufferPointer) {
+        self.init(
+            len: Int32(rawBufferPointer.count),
+            data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
+}
+
+// Converter for `&[u8]` / `[ByRef] bytes` arguments.
+//
+// Conforms to `FfiConverter` so the compiler enforces the full converter
+// method set. Only the scope-bound `lower(_:_body:)` overload is sound —
+// zero-copy byte buffers only flow foreign -> Rust, and only in argument
+// position. The four protocol-witness methods (`lift`, `lower`, `read`,
+// `write`) `fatalError` at runtime if anyone reaches them.
+//
+// The scope-bound `lower` takes a closure because the `ForeignBytes`
+// pointer is only guaranteed valid for the duration of
+// `Data.withUnsafeBytes`. Callers must run the full FFI call inside
+// the closure body.
+fileprivate enum FfiConverterByRefBytes: FfiConverter {
+    typealias SwiftType = Data
+    typealias FfiType = ForeignBytes
+
+    static func lower<R>(_ value: Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeBytes { rawBuf in
+            try body(ForeignBytes(rawBufferPointer: rawBuf))
+        }
+    }
+
+    static func lower(_ value: Data) -> ForeignBytes {
+        fatalError("ByRef bytes cannot use the plain lower: returning ForeignBytes escapes the Data.withUnsafeBytes scope. Use the scope-bound lower(_:_body:) overload instead.")
+    }
+
+    static func lift(_ value: ForeignBytes) throws -> Data {
+        fatalError("ByRef bytes cannot be lifted: zero-copy &[u8] only flows foreign->Rust")
+    }
+
+    static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        fatalError("ByRef bytes cannot be read from a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+
+    static func write(_ value: Data, into buf: inout [UInt8]) {
+        fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
 }
 
 // For every type used in the interface, we provide helper methods for conveniently
@@ -419,30 +465,6 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterBool : FfiConverter {
-    typealias FfiType = Int8
-    typealias SwiftType = Bool
-
-    public static func lift(_ value: Int8) throws -> Bool {
-        return value != 0
-    }
-
-    public static func lower(_ value: Bool) -> Int8 {
-        return value ? 1 : 0
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Bool {
-        return try lift(readInt(&buf))
-    }
-
-    public static func write(_ value: Bool, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterString: FfiConverter {
     typealias SwiftType = String
     typealias FfiType = RustBuffer
@@ -455,7 +477,11 @@ fileprivate struct FfiConverterString: FfiConverter {
             return String()
         }
         let bytes = UnsafeBufferPointer<UInt8>(start: value.data!, count: Int(value.len))
-        return String(bytes: bytes, encoding: String.Encoding.utf8)!
+        // Use Swift's native UTF-8 decoder; `String(bytes:encoding:.utf8)` goes
+        // through Foundation's NSString and silently strips a leading U+FEFF BOM.
+        // Invalid UTF-8 substitutes U+FFFD instead of trapping (unreachable
+        // given Rust's `String` invariant).
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     public static func lower(_ value: String) -> RustBuffer {
@@ -471,7 +497,8 @@ fileprivate struct FfiConverterString: FfiConverter {
 
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> String {
         let len: Int32 = try readInt(&buf)
-        return String(bytes: try readBytes(&buf, count: Int(len)), encoding: String.Encoding.utf8)!
+        // See `lift` above for why we avoid Foundation's NSString-backed decoder here.
+        return String(decoding: try readBytes(&buf, count: Int(len)), as: UTF8.self)
     }
 
     public static func write(_ value: String, into buf: inout [UInt8]) {
@@ -490,12 +517,17 @@ fileprivate struct FfiConverterTimestamp: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Date {
         let seconds: Int64 = try readInt(&buf)
         let nanoseconds: UInt32 = try readInt(&buf)
+        // Build the Date from whole seconds first, then add the nanoseconds as a
+        // separate TimeInterval.  Date stores CFAbsoluteTime (seconds since 2001),
+        // so adding a small fraction to the ~7.8e8 base is twice as precise as
+        // adding it to the ~1.76e9 Unix-epoch value, because the smaller magnitude
+        // leaves more mantissa bits for the sub-second part.
         if seconds >= 0 {
-            let delta = Double(seconds) + (Double(nanoseconds) / 1.0e9)
-            return Date.init(timeIntervalSince1970: delta)
+            return Date(timeIntervalSince1970: Double(seconds))
+                .addingTimeInterval(Double(nanoseconds) / 1.0e9)
         } else {
-            let delta = Double(seconds) - (Double(nanoseconds) / 1.0e9)
-            return Date.init(timeIntervalSince1970: delta)
+            return Date(timeIntervalSince1970: Double(seconds))
+                .addingTimeInterval(-Double(nanoseconds) / 1.0e9)
         }
     }
 
@@ -536,6 +568,8 @@ public protocol SyncManagerProtocol: AnyObject, Sendable {
     
     /**
      * Perform a sync.  See [SyncParams] and [SyncResult] for details on how this works
+     *
+     * Fails with [SyncManagerError::Busy] if a sync is already in progress.
      */
     func sync(params: SyncParams) throws  -> SyncResult
     
@@ -582,7 +616,8 @@ open class SyncManager: SyncManagerProtocol, @unchecked Sendable {
 public convenience init() {
     let handle =
         try! rustCall() {
-    uniffi_sync_manager_fn_constructor_syncmanager_new($0
+        uniffiCallStatus in
+    uniffi_sync_manager_fn_constructor_syncmanager_new(uniffiCallStatus
     )
 }
     self.init(unsafeFromHandle: handle)
@@ -604,8 +639,9 @@ public convenience init() {
      * Disconnect engines from sync, deleting/resetting the sync-related data
      */
 open func disconnect()  {try! rustCall() {
+        uniffiCallStatus in
     uniffi_sync_manager_fn_method_syncmanager_disconnect(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
 }
@@ -615,20 +651,24 @@ open func disconnect()  {try! rustCall() {
      */
 open func getAvailableEngines() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
     uniffi_sync_manager_fn_method_syncmanager_get_available_engines(
-            self.uniffiCloneHandle(),$0
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
     
     /**
      * Perform a sync.  See [SyncParams] and [SyncResult] for details on how this works
+     *
+     * Fails with [SyncManagerError::Busy] if a sync is already in progress.
      */
 open func sync(params: SyncParams)throws  -> SyncResult  {
     return try  FfiConverterTypeSyncResult_lift(try rustCallWithError(FfiConverterTypeSyncManagerError_lift) {
+        uniffiCallStatus in
     uniffi_sync_manager_fn_method_syncmanager_sync(
             self.uniffiCloneHandle(),
-        FfiConverterTypeSyncParams_lower(params),$0
+        FfiConverterTypeSyncParams_lower(params),uniffiCallStatus
     )
 })
 }
@@ -811,11 +851,20 @@ public struct SyncParams: Equatable, Hashable {
      */
     public var engines: SyncEngineSelection
     /**
-     * Which engines should be enabled in the "account global" list (for
-     * example, if the UI was used to change an engine's state since the last
-     * sync).
+     * How the user's choice of engines to sync is modelled.
      */
-    public var enabledChanges: [String: Bool]
+    public var engineChoicesModel: EngineChoicesModel
+    /**
+     * All the engines this device has chosen to sync, which may be more than
+     * `engines` asks for in this sync, but must include all of them. Doesn't
+     * limit `engines`. Registered engines not chosen are reset, so they stop
+     * tracking changes. Ignored with `EngineChoicesModel::Account`.
+     * With `EngineChoicesModel::Device`, `None` means the device has yet to
+     * make any choices, so this sync skips the engines the account declined.
+     * The app should adopt `SyncResult::account_engine_choices` and declare
+     * them in later syncs, so this is normally only its first sync.
+     */
+    public var enabledEngines: [String]?
     /**
      * Keys to encrypt/decrypt data from local database files.  These are
      * separate from the key we use to encrypt the sync payload as a whole.
@@ -849,10 +898,18 @@ public struct SyncParams: Equatable, Hashable {
          * Which engines should we sync?
          */engines: SyncEngineSelection, 
         /**
-         * Which engines should be enabled in the "account global" list (for
-         * example, if the UI was used to change an engine's state since the last
-         * sync).
-         */enabledChanges: [String: Bool], 
+         * How the user's choice of engines to sync is modelled.
+         */engineChoicesModel: EngineChoicesModel, 
+        /**
+         * All the engines this device has chosen to sync, which may be more than
+         * `engines` asks for in this sync, but must include all of them. Doesn't
+         * limit `engines`. Registered engines not chosen are reset, so they stop
+         * tracking changes. Ignored with `EngineChoicesModel::Account`.
+         * With `EngineChoicesModel::Device`, `None` means the device has yet to
+         * make any choices, so this sync skips the engines the account declined.
+         * The app should adopt `SyncResult::account_engine_choices` and declare
+         * them in later syncs, so this is normally only its first sync.
+         */enabledEngines: [String]? = nil, 
         /**
          * Keys to encrypt/decrypt data from local database files.  These are
          * separate from the key we use to encrypt the sync payload as a whole.
@@ -873,7 +930,8 @@ public struct SyncParams: Equatable, Hashable {
          */deviceSettings: DeviceSettings) {
         self.reason = reason
         self.engines = engines
-        self.enabledChanges = enabledChanges
+        self.engineChoicesModel = engineChoicesModel
+        self.enabledEngines = enabledEngines
         self.localEncryptionKeys = localEncryptionKeys
         self.authInfo = authInfo
         self.persistedState = persistedState
@@ -898,7 +956,8 @@ public struct FfiConverterTypeSyncParams: FfiConverterRustBuffer {
             try SyncParams(
                 reason: FfiConverterTypeSyncReason.read(from: &buf), 
                 engines: FfiConverterTypeSyncEngineSelection.read(from: &buf), 
-                enabledChanges: FfiConverterDictionaryStringBool.read(from: &buf), 
+                engineChoicesModel: FfiConverterTypeEngineChoicesModel.read(from: &buf), 
+                enabledEngines: FfiConverterOptionSequenceString.read(from: &buf), 
                 localEncryptionKeys: FfiConverterDictionaryStringString.read(from: &buf), 
                 authInfo: FfiConverterTypeSyncAuthInfo.read(from: &buf), 
                 persistedState: FfiConverterOptionString.read(from: &buf), 
@@ -909,7 +968,8 @@ public struct FfiConverterTypeSyncParams: FfiConverterRustBuffer {
     public static func write(_ value: SyncParams, into buf: inout [UInt8]) {
         FfiConverterTypeSyncReason.write(value.reason, into: &buf)
         FfiConverterTypeSyncEngineSelection.write(value.engines, into: &buf)
-        FfiConverterDictionaryStringBool.write(value.enabledChanges, into: &buf)
+        FfiConverterTypeEngineChoicesModel.write(value.engineChoicesModel, into: &buf)
+        FfiConverterOptionSequenceString.write(value.enabledEngines, into: &buf)
         FfiConverterDictionaryStringString.write(value.localEncryptionKeys, into: &buf)
         FfiConverterTypeSyncAuthInfo.write(value.authInfo, into: &buf)
         FfiConverterOptionString.write(value.persistedState, into: &buf)
@@ -958,8 +1018,21 @@ public struct SyncResult: Equatable, Hashable {
      * update the local state (ie, to ensure that their Sync UI correctly
      * reflects what engines are enabled and disabled), because these could
      * change after every sync.
+     * Always `None` when using `EngineChoicesModel::Device`, device's engine
+     * choices are local without remote updates. `None` means "no change", not
+     * "nothing declined".
      */
     public var declined: [String]?
+    /**
+     * The account-wide engine choices in `meta/global`, reported with either
+     * `EngineChoicesModel` variant. Will also return the value this sync wrote
+     * to `meta/global` if any.
+     * Apps using `EngineChoicesModel::Device` may use these to seed their own
+     * choices: a sync with no `SyncParams::enabled_engines` only syncs the
+     * engines not declined here. `None` if the sync didn't get far enough to
+     * know them.
+     */
+    public var accountEngineChoices: AccountEngineChoices?
     /**
      * Earliest time that the next sync should happen at
      */
@@ -992,7 +1065,19 @@ public struct SyncResult: Equatable, Hashable {
          * update the local state (ie, to ensure that their Sync UI correctly
          * reflects what engines are enabled and disabled), because these could
          * change after every sync.
+         * Always `None` when using `EngineChoicesModel::Device`, device's engine
+         * choices are local without remote updates. `None` means "no change", not
+         * "nothing declined".
          */declined: [String]?, 
+        /**
+         * The account-wide engine choices in `meta/global`, reported with either
+         * `EngineChoicesModel` variant. Will also return the value this sync wrote
+         * to `meta/global` if any.
+         * Apps using `EngineChoicesModel::Device` may use these to seed their own
+         * choices: a sync with no `SyncParams::enabled_engines` only syncs the
+         * engines not declined here. `None` if the sync didn't get far enough to
+         * know them.
+         */accountEngineChoices: AccountEngineChoices?, 
         /**
          * Earliest time that the next sync should happen at
          */nextSyncAllowedAt: Date?, 
@@ -1004,6 +1089,7 @@ public struct SyncResult: Equatable, Hashable {
         self.failures = failures
         self.persistedState = persistedState
         self.declined = declined
+        self.accountEngineChoices = accountEngineChoices
         self.nextSyncAllowedAt = nextSyncAllowedAt
         self.telemetryJson = telemetryJson
     }
@@ -1029,6 +1115,7 @@ public struct FfiConverterTypeSyncResult: FfiConverterRustBuffer {
                 failures: FfiConverterDictionaryStringString.read(from: &buf), 
                 persistedState: FfiConverterString.read(from: &buf), 
                 declined: FfiConverterOptionSequenceString.read(from: &buf), 
+                accountEngineChoices: FfiConverterOptionTypeAccountEngineChoices.read(from: &buf), 
                 nextSyncAllowedAt: FfiConverterOptionTimestamp.read(from: &buf), 
                 telemetryJson: FfiConverterOptionString.read(from: &buf)
         )
@@ -1040,6 +1127,7 @@ public struct FfiConverterTypeSyncResult: FfiConverterRustBuffer {
         FfiConverterDictionaryStringString.write(value.failures, into: &buf)
         FfiConverterString.write(value.persistedState, into: &buf)
         FfiConverterOptionSequenceString.write(value.declined, into: &buf)
+        FfiConverterOptionTypeAccountEngineChoices.write(value.accountEngineChoices, into: &buf)
         FfiConverterOptionTimestamp.write(value.nextSyncAllowedAt, into: &buf)
         FfiConverterOptionString.write(value.telemetryJson, into: &buf)
     }
@@ -1060,8 +1148,7 @@ public func FfiConverterTypeSyncResult_lower(_ value: SyncResult) -> RustBuffer 
     return FfiConverterTypeSyncResult.lower(value)
 }
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 
 public enum ServiceStatus: Equatable, Hashable {
     
@@ -1155,12 +1242,14 @@ public func FfiConverterTypeServiceStatus_lower(_ value: ServiceStatus) -> RustB
 }
 
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+/**
+ * The engines to sync. Only `Some` exists; this remains an enum to avoid
+ * breaking callers, and may become a plain list of engine names.
+ */
 
 public enum SyncEngineSelection: Equatable, Hashable {
     
-    case all
     case some(engines: [String]
     )
 
@@ -1184,9 +1273,7 @@ public struct FfiConverterTypeSyncEngineSelection: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
-        case 1: return .all
-        
-        case 2: return .some(engines: try FfiConverterSequenceString.read(from: &buf)
+        case 1: return .some(engines: try FfiConverterSequenceString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -1197,12 +1284,8 @@ public struct FfiConverterTypeSyncEngineSelection: FfiConverterRustBuffer {
         switch value {
         
         
-        case .all:
-            writeInt(&buf, Int32(1))
-        
-        
         case let .some(engines):
-            writeInt(&buf, Int32(2))
+            writeInt(&buf, Int32(1))
             FfiConverterSequenceString.write(engines, into: &buf)
             
         }
@@ -1226,13 +1309,18 @@ public func FfiConverterTypeSyncEngineSelection_lower(_ value: SyncEngineSelecti
 
 
 
-public enum SyncManagerError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+public 
+enum SyncManagerError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
     
     case UnknownEngine(message: String)
     
     case UnsupportedFeature(message: String)
+    
+    case UndeclaredEngine(message: String)
+    
+    case Busy(message: String)
     
     case Sync15Error(message: String)
     
@@ -1285,31 +1373,39 @@ public struct FfiConverterTypeSyncManagerError: FfiConverterRustBuffer {
             message: try FfiConverterString.read(from: &buf)
         )
         
-        case 3: return .Sync15Error(
+        case 3: return .UndeclaredEngine(
             message: try FfiConverterString.read(from: &buf)
         )
         
-        case 4: return .UrlParseError(
+        case 4: return .Busy(
             message: try FfiConverterString.read(from: &buf)
         )
         
-        case 5: return .InterruptedError(
+        case 5: return .Sync15Error(
             message: try FfiConverterString.read(from: &buf)
         )
         
-        case 6: return .JsonError(
+        case 6: return .UrlParseError(
             message: try FfiConverterString.read(from: &buf)
         )
         
-        case 7: return .LoginsError(
+        case 7: return .InterruptedError(
             message: try FfiConverterString.read(from: &buf)
         )
         
-        case 8: return .PlacesError(
+        case 8: return .JsonError(
             message: try FfiConverterString.read(from: &buf)
         )
         
-        case 9: return .AnyhowError(
+        case 9: return .LoginsError(
+            message: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 10: return .PlacesError(
+            message: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 11: return .AnyhowError(
             message: try FfiConverterString.read(from: &buf)
         )
         
@@ -1328,20 +1424,24 @@ public struct FfiConverterTypeSyncManagerError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         case .UnsupportedFeature(_ /* message is ignored*/):
             writeInt(&buf, Int32(2))
-        case .Sync15Error(_ /* message is ignored*/):
+        case .UndeclaredEngine(_ /* message is ignored*/):
             writeInt(&buf, Int32(3))
-        case .UrlParseError(_ /* message is ignored*/):
+        case .Busy(_ /* message is ignored*/):
             writeInt(&buf, Int32(4))
-        case .InterruptedError(_ /* message is ignored*/):
+        case .Sync15Error(_ /* message is ignored*/):
             writeInt(&buf, Int32(5))
-        case .JsonError(_ /* message is ignored*/):
+        case .UrlParseError(_ /* message is ignored*/):
             writeInt(&buf, Int32(6))
-        case .LoginsError(_ /* message is ignored*/):
+        case .InterruptedError(_ /* message is ignored*/):
             writeInt(&buf, Int32(7))
-        case .PlacesError(_ /* message is ignored*/):
+        case .JsonError(_ /* message is ignored*/):
             writeInt(&buf, Int32(8))
-        case .AnyhowError(_ /* message is ignored*/):
+        case .LoginsError(_ /* message is ignored*/):
             writeInt(&buf, Int32(9))
+        case .PlacesError(_ /* message is ignored*/):
+            writeInt(&buf, Int32(10))
+        case .AnyhowError(_ /* message is ignored*/):
+            writeInt(&buf, Int32(11))
 
         
         }
@@ -1363,8 +1463,7 @@ public func FfiConverterTypeSyncManagerError_lower(_ value: SyncManagerError) ->
     return FfiConverterTypeSyncManagerError.lower(value)
 }
 
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 
 public enum SyncReason: Equatable, Hashable {
     
@@ -1509,6 +1608,30 @@ fileprivate struct FfiConverterOptionTimestamp: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeAccountEngineChoices: FfiConverterRustBuffer {
+    typealias SwiftType = AccountEngineChoices?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountEngineChoices.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountEngineChoices.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]?
 
@@ -1558,32 +1681,6 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterDictionaryStringBool: FfiConverterRustBuffer {
-    public static func write(_ value: [String: Bool], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for (key, value) in value {
-            FfiConverterString.write(key, into: &buf)
-            FfiConverterBool.write(value, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: Bool] {
-        let len: Int32 = try readInt(&buf)
-        var dict = [String: Bool]()
-        dict.reserveCapacity(Int(len))
-        for _ in 0..<len {
-            let key = try FfiConverterString.read(from: &buf)
-            let value = try FfiConverterBool.read(from: &buf)
-            dict[key] = value
-        }
-        return dict
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
     public static func write(_ value: [String: String], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -1622,16 +1719,16 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_sync_manager_checksum_method_syncmanager_disconnect() != 33773) {
+    if (uniffi_sync_manager_checksum_method_syncmanager_disconnect() != 53220) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_sync_manager_checksum_method_syncmanager_get_available_engines() != 56943) {
+    if (uniffi_sync_manager_checksum_method_syncmanager_get_available_engines() != 47967) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_sync_manager_checksum_method_syncmanager_sync() != 25870) {
+    if (uniffi_sync_manager_checksum_method_syncmanager_sync() != 38154) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_sync_manager_checksum_constructor_syncmanager_new() != 14797) {
+    if (uniffi_sync_manager_checksum_constructor_syncmanager_new() != 9801) {
         return InitializationResult.apiChecksumMismatch
     }
 

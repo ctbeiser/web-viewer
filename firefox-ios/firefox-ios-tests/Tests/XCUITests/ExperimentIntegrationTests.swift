@@ -5,7 +5,6 @@
 import XCTest
 
 final class ExperimentIntegrationTests: BaseTestCase {
-    var secretMenu = false
     var experimentName = ProcessInfo.processInfo.environment["EXPERIMENT_NAME"] ?? "None"
 
     override func setUpApp() {
@@ -14,35 +13,21 @@ final class ExperimentIntegrationTests: BaseTestCase {
         let closeButton = app.buttons["CloseButton"]
         let menuPromoBox = app.buttons["Close"]
 
-        if closeButton.waitForExistence(timeout: TIMEOUT) {
+        if closeButton.mozWaitForElementToExist(timeout: TIMEOUT, failOnTimeout: false) {
             closeButton.waitAndTap()
         }
         super.setUpScreenGraph()
         UIView.setAnimationsEnabled(false) // IMPORTANT
 
-        if menuPromoBox.waitForExistence(timeout: TIMEOUT) {
+        if menuPromoBox.mozWaitForElementToExist(timeout: TIMEOUT, failOnTimeout: false) {
             menuPromoBox.waitAndTap()
         }
     }
 
-    func enableSecretMenu() {
-        let element = app.tables.cells.containing(
-            NSPredicate(format: "identifier CONTAINS 'FxVersion'")
-        )
-        for _ in 0...5 {
-            element.element.waitAndTap()
-        }
-        secretMenu = true
-    }
-
     func checkExperimentEnrollment(experimentName: String) -> Bool {
         navigator.goto(SettingsScreen)
-
-        if !secretMenu {
-            enableSecretMenu()
-        }
-        let experiments = app.tables.cells.containing(NSPredicate(format: "label CONTAINS 'Experiments'"))
-        experiments.element.waitAndTap()
+        navigator.performAction(Action.OpenSecretSettings)
+        navigator.goto(ExperimentsScreen)
 
         let experiment = app.tables.cells.containing(NSPredicate(format: "label CONTAINS '\(experimentName)'"))
         XCTAssertNotNil(experiment)
@@ -59,11 +44,6 @@ final class ExperimentIntegrationTests: BaseTestCase {
         }
     }
     func testVerifyExperimentEnrolled() throws {
-        navigator.goto(SettingsScreen)
-
-        // enable experiments secret menu
-        enableSecretMenu()
-
         // match json experiment name
         XCTAssertTrue(checkExperimentEnrollment(experimentName: experimentName))
     }

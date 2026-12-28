@@ -10,7 +10,7 @@ class StoryCell: UICollectionViewCell,
                       ReusableCell,
                       Notifiable,
                       ThemeApplicable {
-    struct UX {
+    enum UX {
         static let cellCornerRadius: CGFloat = 16
         static let thumbnailSize = CGSize(width: 345, height: 180)
         static let thumbnailHoritonztalInsets: CGFloat = 8
@@ -48,6 +48,10 @@ class StoryCell: UICollectionViewCell,
         label.font = FXFontStyles.Regular.subheadline.scaledFont()
         label.adjustsFontForContentSizeCategory = true
         label.numberOfLines = 0
+    }
+
+    var contextMenuPreviewPath: UIBezierPath {
+        UIBezierPath(roundedRect: contentView.bounds, cornerRadius: UX.cellCornerRadius)
     }
 
     // MARK: Initializers
@@ -162,7 +166,7 @@ class StoryCell: UICollectionViewCell,
 
     // MARK: - ThemeApplicable
     func applyTheme(theme: Theme) {
-        contentView.backgroundColor = theme.colors.layer2
+        contentView.backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer2
         titleLabel.textColor = theme.colors.textPrimary
         attributionTitleLabel.textColor = theme.colors.textSecondary
         setupShadow(theme: theme)

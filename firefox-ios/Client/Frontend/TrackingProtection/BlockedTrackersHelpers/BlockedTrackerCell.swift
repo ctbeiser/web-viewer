@@ -8,7 +8,7 @@ import Common
 class BlockedTrackerCell: UITableViewCell,
                           ReusableCell,
                           ThemeApplicable {
-    private struct UX {
+    private enum UX {
         static let imageMargins: CGFloat = 10
         static let textVerticalDistance: CGFloat = 11
         static let cornerRadius: CGFloat = 5
@@ -92,7 +92,7 @@ class BlockedTrackerCell: UITableViewCell,
     }
 
     func applyTheme(theme: Theme) {
-        backgroundColor = theme.colors.layer2
+        backgroundColor = theme.isNova ? theme.colors.layerSurfaceMedium : theme.colors.layer2
         trackerLabel.textColor = theme.colors.textPrimary
         trackerImageView.tintColor = theme.colors.iconSecondary
         dividerView.backgroundColor = theme.colors.borderPrimary

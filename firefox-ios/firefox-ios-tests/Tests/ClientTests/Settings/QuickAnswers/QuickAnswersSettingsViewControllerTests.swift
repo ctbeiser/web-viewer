@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import ComponentLibrary
 import Shared
 import XCTest
 
@@ -13,7 +14,7 @@ final class QuickAnswersSettingsViewControllerTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        profile = MockProfile()
+        profile = makeProfile()
         DependencyHelperMock().bootstrapDependencies()
     }
 
@@ -55,23 +56,16 @@ final class QuickAnswersSettingsViewControllerTests: XCTestCase {
         XCTAssertEqual(boolSetting.prefKey, PrefsKeys.Settings.quickAnswersFeature)
     }
 
-    func test_generateSettings_boolSettingDefaultValueIsTrue() throws {
-        let subject = createSubject()
-        let section = try XCTUnwrap(subject.generateSettings().first)
-        let boolSetting = try XCTUnwrap(section.children.first as? BoolSetting)
-        XCTAssertTrue(try XCTUnwrap(boolSetting.getDefaultValue()))
-    }
-
     func test_generateSettings_sectionHasNoTitle() throws {
         let subject = createSubject()
         let section = try XCTUnwrap(subject.generateSettings().first)
         XCTAssertNil(section.title)
     }
 
-    func test_generateSettings_sectionHasNoFooter() throws {
+    func test_generateSettings_sectionHasFooter() throws {
         let subject = createSubject()
         let section = try XCTUnwrap(subject.generateSettings().first)
-        XCTAssertNil(section.footerTitle)
+        XCTAssertNotNil(section.footerTitle)
     }
 
     // MARK: - Preference Integration
@@ -93,6 +87,17 @@ final class QuickAnswersSettingsViewControllerTests: XCTestCase {
 
         let displayValue = profile.prefs.boolForKey(boolSetting.prefKey ?? "")
         XCTAssertEqual(displayValue, false)
+    }
+
+    func test_viewForFooterInSection_addsLearnMoreLinkButton() throws {
+        let subject = createSubject()
+        subject.loadViewIfNeeded()
+        subject.settings = subject.generateSettings()
+        let footer = try XCTUnwrap(
+            subject.tableView(subject.tableView, viewForFooterInSection: 0) as? ThemedTableSectionHeaderFooterView
+        )
+        let hasLinkButton = footer.stackView.arrangedSubviews.contains { $0 is LinkButton }
+        XCTAssertTrue(hasLinkButton)
     }
 
     // MARK: - Helpers

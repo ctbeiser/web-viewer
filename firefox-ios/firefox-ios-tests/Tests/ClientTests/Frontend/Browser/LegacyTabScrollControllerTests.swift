@@ -10,7 +10,8 @@ import Shared
 @testable import Client
 
 @MainActor
-final class LegacyTabScrollControllerTests: XCTestCase {
+final class LegacyTabScrollControllerTests: XCTestCase, StoreTestUtility {
+    var mockStore: MockStoreForMiddleware<AppState>!
     var tab: Tab!
     var mockProfile: MockProfile!
     var mockGesture: MockUIPanGestureRecognizer!
@@ -24,15 +25,16 @@ final class LegacyTabScrollControllerTests: XCTestCase {
         try await super.setUp()
 
         DependencyHelperMock().bootstrapDependencies()
-        mockProfile = MockProfile()
+        mockProfile = makeProfile()
         tab = Tab(profile: mockProfile, windowUUID: windowUUID)
         mockGesture = MockUIPanGestureRecognizer()
+        setupStore()
     }
 
     override func tearDown() async throws {
-        mockProfile?.shutdown()
         mockProfile = nil
         tab = nil
+        resetStore()
         DependencyHelperMock().reset()
         try await super.tearDown()
     }
@@ -44,7 +46,7 @@ final class LegacyTabScrollControllerTests: XCTestCase {
         mockGesture.gestureTranslation = CGPoint(x: 0, y: 100)
         subject.handlePan(mockGesture)
 
-        XCTAssertEqual(subject.toolbarState, LegacyTabScrollController.ToolbarState.collapsed)
+        XCTAssertTrue(subject.isToolbarStateCollapsed)
     }
 
     func testHandlePan_ScrollingDown() {
@@ -54,7 +56,7 @@ final class LegacyTabScrollControllerTests: XCTestCase {
         mockGesture.gestureTranslation = CGPoint(x: 0, y: -100)
         subject.handlePan(mockGesture)
 
-        XCTAssertEqual(subject.toolbarState, LegacyTabScrollController.ToolbarState.visible)
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
     }
 
     func testShowToolbar_AfterHidingWithScroll() {
@@ -67,7 +69,20 @@ final class LegacyTabScrollControllerTests: XCTestCase {
 
         // Force call to showToolbars like clicking on top bar area
         subject.showToolbars(animated: true)
-        XCTAssertEqual(subject.toolbarState, LegacyTabScrollController.ToolbarState.visible)
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
+    }
+
+    func testIsToolbarStateCollapsed_reflectsHideAndShowToolbars() {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
+
+        subject.hideToolbars(animated: false)
+        XCTAssertTrue(subject.isToolbarStateCollapsed)
+
+        subject.showToolbars(animated: false)
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
     }
 
     func testScrollDidEndDragging_ScrollingUp() {
@@ -79,7 +94,7 @@ final class LegacyTabScrollControllerTests: XCTestCase {
         subject.handlePan(mockGesture)
         subject.scrollViewDidEndDragging(tab.webView!.scrollView, willDecelerate: true)
 
-        XCTAssertEqual(subject.toolbarState, LegacyTabScrollController.ToolbarState.visible)
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
     }
 
     func testScrollDidEndDragging_ScrollingDown() {
@@ -91,7 +106,34 @@ final class LegacyTabScrollControllerTests: XCTestCase {
         subject.handlePan(mockGesture)
         subject.scrollViewDidEndDragging(tab.webView!.scrollView, willDecelerate: true)
 
-        XCTAssertEqual(subject.toolbarState, LegacyTabScrollController.ToolbarState.collapsed)
+        XCTAssertTrue(subject.isToolbarStateCollapsed)
+    }
+
+    func testScrollDidEndDragging_ScrollingDown_whileKeyboardShowingWithBottomBar_keepsToolbarVisible() {
+        let delegate = MockLegacyTabScrollControllerDelegate()
+        delegate.isKeyboardShowingWithBottomAddressBar = true
+        let subject = createSubject(delegate: delegate)
+        setupTabScroll(with: subject)
+
+        mockGesture.gestureTranslation = CGPoint(x: 0, y: -100)
+        subject.handlePan(mockGesture)
+        subject.scrollViewDidEndDragging(tab.webView!.scrollView, willDecelerate: true)
+
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
+    }
+
+    func testScrollDidEndDragging_ScrollingUp_whileKeyboardShowingWithBottomBar_keepsToolbarCollapsed() {
+        let delegate = MockLegacyTabScrollControllerDelegate()
+        let subject = createSubject(delegate: delegate)
+        setupTabScroll(with: subject)
+        subject.hideToolbars(animated: false)
+        delegate.isKeyboardShowingWithBottomAddressBar = true
+
+        mockGesture.gestureTranslation = CGPoint(x: 0, y: 100)
+        subject.handlePan(mockGesture)
+        subject.scrollViewDidEndDragging(tab.webView!.scrollView, willDecelerate: true)
+
+        XCTAssertTrue(subject.isToolbarStateCollapsed)
     }
 
     func testDidSetTab_addsPullRefreshViewToScrollView() {
@@ -134,6 +176,61 @@ final class LegacyTabScrollControllerTests: XCTestCase {
 
         let pullRefresh = scrollView.subviews.first { $0 is PullRefreshView }
         XCTAssertNotNil(pullRefresh)
+    }
+
+    func testContentSizeChange_WhenCollapsedAndContentBecomesNonScrollable_ShowsToolbar() throws {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+
+        let scrollView = try XCTUnwrap(tab.webView?.scrollView)
+        // Collapse while the content is still scrollable, as only a scroll gesture can.
+        subject.hideToolbars(animated: false)
+        XCTAssertTrue(subject.isToolbarStateCollapsed)
+
+        // Simulate an overlay shrinking the document so it can no longer be scrolled.
+        scrollView.contentSize = CGSize(width: 200, height: 10)
+        subject.observeValue(forKeyPath: "contentSize", of: scrollView, change: nil, context: nil)
+
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
+    }
+
+    func testContentSizeChange_WhenCollapsedAndContentStaysScrollable_KeepsToolbarCollapsed() throws {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+
+        let scrollView = try XCTUnwrap(tab.webView?.scrollView)
+        subject.hideToolbars(animated: false)
+        XCTAssertTrue(subject.isToolbarStateCollapsed)
+
+        // Content grows but is still taller than the viewport, so the toolbar must stay collapsed.
+        scrollView.contentSize = CGSize(width: 200, height: 3000)
+        subject.observeValue(forKeyPath: "contentSize", of: scrollView, change: nil, context: nil)
+
+        XCTAssertTrue(subject.isToolbarStateCollapsed)
+    }
+
+    // MARK: - hasScrollableContent
+
+    func testHasScrollableContent_contentTallerThanViewportPlusToolbars_isTrue() throws {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+
+        // setupTabScroll sets the scroll view's own frame height to 2000, independent of the
+        // simulator/device's actual screen size.
+        let scrollView = try XCTUnwrap(tab.webView?.scrollView)
+        scrollView.contentSize = CGSize(width: 200, height: 2000 + 2 * UIConstants.ToolbarHeight + 1)
+
+        XCTAssertTrue(subject.hasScrollableContent)
+    }
+
+    func testHasScrollableContent_contentShorterThanViewportPlusToolbars_isFalse() throws {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+
+        let scrollView = try XCTUnwrap(tab.webView?.scrollView)
+        scrollView.contentSize = CGSize(width: 200, height: 2000 + 2 * UIConstants.ToolbarHeight - 1)
+
+        XCTAssertFalse(subject.hasScrollableContent)
     }
 
     // MARK: - overKeyboardScrollHeight Helper Method Tests
@@ -279,37 +376,72 @@ final class LegacyTabScrollControllerTests: XCTestCase {
     func testToolbarTapHandler_WhenMinimalAddressBarEnabledAndCollapsed_ShowsToolbar() {
         let subject = createSubject()
         setupTabScroll(with: subject)
-        subject.toolbarState = .collapsed
+        subject.hideToolbars(animated: false)
 
         let handler = subject.createToolbarTapHandler()
         handler()
 
-        XCTAssertEqual(subject.toolbarState, .visible)
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
     }
 
     func testToolbarTapHandler_WhenToolbarVisible_DoesNothing() {
         let subject = createSubject()
         setupTabScroll(with: subject)
-
-        subject.toolbarState = .visible
+        subject.showToolbars(animated: false)
 
         let handler = subject.createToolbarTapHandler()
         handler()
 
-        XCTAssertEqual(subject.toolbarState, .visible)
+        XCTAssertFalse(subject.isToolbarStateCollapsed)
+    }
+
+    func testHideToolbars_whenTabHasNoURL_dispatchesMinimizedUserDidScroll() throws {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+        XCTAssertNil(tab.url)
+
+        subject.hideToolbars(animated: false)
+
+        let action = try XCTUnwrap(mockStore.dispatchedModernActions.last as? ToolbarModernAction)
+        guard case .userDidScroll(true) = action else {
+            return XCTFail("Unexpected action \(action)")
+        }
+    }
+
+    func testShowToolbars_whenTabHasNoURL_dispatchesNotMinimizedUserDidScroll() throws {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+        subject.hideToolbars(animated: false)
+
+        subject.showToolbars(animated: false)
+
+        let action = try XCTUnwrap(mockStore.dispatchedModernActions.last as? ToolbarModernAction)
+        guard case .userDidScroll(false) = action else {
+            return XCTFail("Unexpected action \(action)")
+        }
+    }
+
+    func testHideToolbars_whenTabIsReaderModeURL_doesNotDispatchUserDidScroll() {
+        let subject = createSubject()
+        setupTabScroll(with: subject)
+        tab.url = URL(string: "http://localhost:6571/reader-mode/page?url=https://example.com")!
+
+        subject.hideToolbars(animated: false)
+
+        XCTAssertTrue(mockStore.dispatchedModernActions.isEmpty)
     }
 
     // MARK: - Setup
     private func setupTabScroll(with subject: LegacyTabScrollController) {
         tab.createWebview(configuration: .init())
         tab.webView?.scrollView.frame.size = CGSize(width: 200, height: 2000)
-        tab.webView?.scrollView.contentSize = CGSize(width: 200, height: 2000)
+        tab.webView?.scrollView.contentSize = CGSize(width: 200, height: 4000)
         tab.webView?.scrollView.delegate = subject
         subject.tab = tab
     }
 
-    private func createSubject() -> LegacyTabScrollController {
-        let subject = LegacyTabScrollController(windowUUID: .XCTestDefaultUUID)
+    private func createSubject(delegate: LegacyTabScrollController.Delegate? = nil) -> LegacyTabScrollController {
+        let subject = LegacyTabScrollController(windowUUID: .XCTestDefaultUUID, delegate: delegate)
         setupToolbarViews(with: subject, overKeyboardContainer: overKeyboardContainer)
         trackForMemoryLeaks(subject)
         return subject
@@ -323,4 +455,20 @@ final class LegacyTabScrollControllerTests: XCTestCase {
                                       bottomContainer: bottomContainer,
                                       headerContainer: header)
     }
+
+    // MARK: - StoreTestUtility
+    func setupAppState() -> AppState {
+        return AppState()
+    }
+
+    func resetStore() {
+        mockStore = nil
+        StoreTestUtilityHelper.resetStore()
+    }
+}
+
+private final class MockLegacyTabScrollControllerDelegate: LegacyTabScrollController.Delegate {
+    var isKeyboardShowingWithBottomAddressBar = false
+
+    func toolbarDisplayStateDidChange() {}
 }

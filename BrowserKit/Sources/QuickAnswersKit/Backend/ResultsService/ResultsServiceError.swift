@@ -12,12 +12,16 @@ enum ResultsServiceError: Error, Equatable {
     case unableToCreateService
     case unknown(String)
 
-    var shouldRetry: Bool {
+    var telemetryLabel: String {
         switch self {
-        case .invalidResponse, .noMessage:
-            return false
-        default:
-            return true
+        case .invalidResponse: return "invalid_response"
+        case .noMessage: return "no_message"
+        case .rateLimited: return "rate_limited"
+        case .requestCreationFailed: return "request_creation_failed"
+        case .maxUsers: return "max_users"
+        case .payloadTooLarge: return "payload_too_large"
+        case .unableToCreateService: return "unable_to_create_service"
+        case .unknown(let description): return "unknown(\(description))"
         }
     }
 }

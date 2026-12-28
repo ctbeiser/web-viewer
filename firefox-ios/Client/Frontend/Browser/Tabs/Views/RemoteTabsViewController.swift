@@ -3,10 +3,12 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import Common
-import Storage
 import SiteImageView
 
 import enum MozillaAppServices.VisitType
+import struct Storage.ClientAndTabs
+import struct Storage.RemoteTab
+import struct Storage.Site
 
 protocol CollapsibleTableViewSection: AnyObject {
     @MainActor
@@ -20,7 +22,7 @@ class RemoteTabsViewController: UIViewController,
                                 FeatureFlaggable,
                                 UITableViewDelegate,
                                 UITableViewDataSource {
-    struct UX {
+    enum UX {
         static let rowHeight = SiteTableViewControllerUX.RowHeight
     }
 
@@ -41,9 +43,17 @@ class RemoteTabsViewController: UIViewController,
     weak var remoteTabsPanel: RemoteTabsPanel?
     let windowUUID: WindowUUID
     var currentWindowUUID: UUID? { windowUUID }
+    private let tabTrayUtils: TabTrayUtils
 
     var tableView: UITableView = .build()
-    private var isShowingEmptyView: Bool { state.showingEmptyState != nil }
+    private var isShowingEmptyView: Bool {
+        guard case .empty = state.contentState else { return false }
+        return true
+    }
+    private var tableViewContent: [ClientAndTabs]? {
+        guard case .tabs = state.contentState else { return nil }
+        return state.clientAndTabs
+    }
     private lazy var emptyView: RemoteTabsEmptyViewProtocol = {
         if isTabTrayUIExperimentsEnabled {
             let view = ExperimentRemoteTabsEmptyView()
@@ -71,13 +81,15 @@ class RemoteTabsViewController: UIViewController,
          windowUUID: WindowUUID,
          themeManager: ThemeManager = AppContainer.shared.resolve(),
          notificationCenter: NotificationProtocol = NotificationCenter.default,
-         logger: Logger = DefaultLogger.shared
+         logger: Logger = DefaultLogger.shared,
+         tabTrayUtils: TabTrayUtils = DefaultTabTrayUtils()
     ) {
         self.state = state
         self.windowUUID = windowUUID
         self.themeManager = themeManager
         self.notificationCenter = notificationCenter
         self.logger = logger
+        self.tabTrayUtils = tabTrayUtils
         super.init(nibName: nil, bundle: nil)
 
         tableView.dataSource = self
@@ -99,6 +111,10 @@ class RemoteTabsViewController: UIViewController,
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         (navigationController as? ThemedNavigationController)?.applyTheme()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
         updateInsets()
     }
 
@@ -110,8 +126,8 @@ class RemoteTabsViewController: UIViewController,
     }
 
     override func viewSafeAreaInsetsDidChange() {
-        super.view.safeAreaInsetsDidChange()
-        updateInsets()
+        super.viewSafeAreaInsetsDidChange()
+        view.setNeedsLayout()
     }
 
     // MARK: - UI
@@ -151,16 +167,18 @@ class RemoteTabsViewController: UIViewController,
     }
 
     func newState(state: RemoteTabsPanelState) {
-        let currentClientAndTabs = self.state.clientAndTabs
+        let previousTableViewContent = tableViewContent
         self.state = state
-        reloadUI(currentClientAndTabs: currentClientAndTabs)
-    }
-
-    private func reloadUI(currentClientAndTabs: [ClientAndTabs] = []) {
         updateUI()
-        if currentClientAndTabs != self.state.clientAndTabs {
+
+        if previousTableViewContent != tableViewContent {
             tableView.reloadData()
         }
+    }
+
+    private func reloadUI() {
+        updateUI()
+        tableView.reloadData()
     }
 
     private func updateUI() {
@@ -193,37 +211,22 @@ class RemoteTabsViewController: UIViewController,
         return false
     }
 
+    /// This override predates the Nova implementation and must remain unchanged.
+    var isSubjectToNovaPrivateOverride: Bool {
+        return false
+    }
+
     func applyTheme() {
         let theme = retrieveTheme()
         emptyView.applyTheme(theme: theme)
         tableView.visibleCells.forEach { ($0 as? ThemeApplicable)?.applyTheme(theme: theme) }
-        view.backgroundColor = theme.colors.layer3
+        view.backgroundColor = theme.isNova ? theme.colors.layer1 : theme.colors.layer3
     }
 
     private func configureEmptyView(isSyncing: Bool = false) {
-        guard let emptyStateReason = state.showingEmptyState else { return }
+        guard case let .empty(emptyStateReason) = state.contentState else { return }
         emptyView.configure(config: emptyStateReason, delegate: remoteTabsPanel, isSyncing: isSyncing)
         emptyView.applyTheme(theme: retrieveTheme())
-    }
-
-    private func show(toast: Toast,
-                      afterWaiting delay: DispatchTimeInterval = Toast.UX.toastDelayBefore,
-                      duration: DispatchTimeInterval? = Toast.UX.toastDismissAfter) {
-        guard !isTabTrayUIExperimentsEnabled else { return }
-
-        if let buttonToast = toast as? ButtonToast {
-            self.buttonToast = buttonToast
-        }
-
-        toast.showToast(viewController: self, delay: delay, duration: duration) { toast in
-            [
-                toast.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor,
-                                               constant: Toast.UX.toastSidePadding),
-                toast.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor,
-                                                constant: -Toast.UX.toastSidePadding),
-                toast.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor)
-            ]
-        }
     }
 
     // MARK: - Refreshing TableView
@@ -297,12 +300,10 @@ class RemoteTabsViewController: UIViewController,
     }
 
     func getSiteDetails(for indexPath: IndexPath) -> Site? {
-        // TODO: Forthcoming as part of ongoing Redux refactors. [FXIOS-6942] & [FXIOS-7509]
         return nil
     }
 
     func getContextMenuActions(for site: Site, with indexPath: IndexPath) -> [PhotonRowActions]? {
-        // TODO: Forthcoming as part of ongoing Redux refactors. [FXIOS-6942] & [FXIOS-7509]
         return nil
     }
 
@@ -399,10 +400,8 @@ class RemoteTabsViewController: UIViewController,
         }
 
         // Checking whether the device has the capability to send a close remote tab command
-        let isCloseRemoteTabCompatible = self.state.devices.first(where: { $0.id == deviceId })?
-                                                            .capabilities.contains(.closeTabs) ?? false
-
-        return isCloseRemoteTabCompatible
+        return self.state.devices.first(where: { $0.id == deviceId })?
+                                  .capabilities.contains(.closeTabs) ?? false
     }
 
     func tableView(_ tableView: UITableView,
@@ -483,12 +482,13 @@ class RemoteTabsViewController: UIViewController,
             emptyView.updateInsets(top: view.safeAreaInsets.top, bottom: 0)
         } else {
             let bottomInset = if emptyView.needsSafeArea {
-                DefaultTabTrayUtils().segmentedControlHeight + view.safeAreaInsets.bottom
+                tabTrayUtils.segmentedControlHeight + view.safeAreaInsets.bottom
             } else {
-                DefaultTabTrayUtils().segmentedControlHeight
+                tabTrayUtils.segmentedControlHeight
             }
 
             emptyView.updateInsets(top: 0, bottom: bottomInset)
+            tableView.contentInset.bottom = view.safeAreaInsets.bottom
         }
     }
 }

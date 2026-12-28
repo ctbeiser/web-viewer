@@ -6,6 +6,7 @@ import Common
 import Foundation
 import Shared
 import Kingfisher
+import WebKit
 
 import class MozillaAppServices.HardcodedNimbusFeatures
 
@@ -13,6 +14,7 @@ class UITestAppDelegate: AppDelegate {
     nonisolated static let dirForTestProfile = "\(UITestAppDelegate.appRootDir())/profile.testProfile"
 
     private var internalProfile: Profile?
+    private var pendingLaunchURLs = LaunchArguments.openURLs(in: ProcessInfo.processInfo.arguments)
 
     override var profile: Profile {
         get {
@@ -90,10 +92,20 @@ class UITestAppDelegate: AppDelegate {
         // Skip the intro when requested by for example tests or automation
         if launchArguments.contains(LaunchArguments.SkipIntro) {
             IntroScreenManager(prefs: profile.prefs).didSeeIntroScreen()
+            profile.prefs.setBool(true, forKey: PrefsKeys.VPNSettings.onboardingSheetShown)
         }
 
         if launchArguments.contains(LaunchArguments.StageServer) {
             profile.prefs.setInt(1, forKey: PrefsKeys.UseStageServer)
+        }
+
+        // Point the FxA account manager at a custom content server (e.g. a local
+        // FxA stack) so pairing/sign-in can run against it. Set before the
+        // account manager initializes. Used by the pairing E2E test.
+        if let customFxA = ProcessInfo.processInfo.environment["CUSTOM_FXA_SERVER"],
+           !customFxA.isEmpty {
+            profile.prefs.setBool(true, forKey: PrefsKeys.KeyUseCustomFxAContentServer)
+            profile.prefs.setString(customFxA, forKey: PrefsKeys.KeyCustomFxAContentServer)
         }
 
         if launchArguments.contains(LaunchArguments.FxAChinaServer) {
@@ -102,10 +114,6 @@ class UITestAppDelegate: AppDelegate {
 
         if launchArguments.contains(LaunchArguments.DisableAnimations) {
             UIView.setAnimationsEnabled(false)
-        }
-
-        if launchArguments.contains(LaunchArguments.SkipSplashScreenExperiment) {
-            profile.prefs.setBool(true, forKey: PrefsKeys.splashScreenShownKey)
         }
 
         if launchArguments.contains(LaunchArguments.ResetMicrosurveyExpirationCount) {
@@ -117,6 +125,13 @@ class UITestAppDelegate: AppDelegate {
 
         self.profile = profile
         return profile
+    }
+
+    /// The URLs passed with `LaunchArguments.OpenURL`. Returns them only on the first call, so they're
+    /// routed once even when several scenes connect.
+    func takeLaunchURLs() -> [URL] {
+        defer { pendingLaunchURLs = [] }
+        return pendingLaunchURLs
     }
 
     private func configureWebserverPort(_ arg: String) {
@@ -229,10 +244,50 @@ class UITestAppDelegate: AppDelegate {
             resetApplication()
         }
 
+        // ClearProfile does not reset UserDefaults.standard, so the default-browser flag leaks across
+        // tests on a shared simulator. Force it false here so the default-browser onboarding card renders.
+        if ProcessInfo.processInfo.arguments.contains(LaunchArguments.ResetDefaultBrowserStatus) {
+            UserDefaults.standard.set(false, forKey: DefaultBrowserUtility.UserDefaultsKey.isBrowserDefault)
+        }
+
+        // Opt-in: WKWebView cookies/site data live in WKWebsiteDataStore, which ClearProfile does not
+        // clear. Only cleared when this argument is present so it doesn't reset web state for every test.
+        if ProcessInfo.processInfo.arguments.contains(LaunchArguments.ClearWebData) {
+            WKWebsiteDataStore.default().removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: .distantPast
+            ) {}
+        }
+
+        #if MOZ_CHANNEL_beta || MOZ_CHANNEL_developer
+        prepareInstallationFlowIfNeeded(arguments: ProcessInfo.processInfo.arguments)
+        #endif
+
         Tab.ChangeUserAgent.clear()
 
         return super.application(application, willFinishLaunchingWithOptions: launchOptions)
     }
+
+    #if MOZ_CHANNEL_beta || MOZ_CHANNEL_developer
+    /// App installation history lives in the keychain, which `ClearProfile` doesn't clear, so tests can opt in to starting
+    /// from a known installation state. If both arguments are passed, preference is given to `ResetInstallationHistory`.
+    private func prepareInstallationFlowIfNeeded(arguments: [String]) {
+        let flow: InstallationFlowPreparer.Flow
+        if arguments.contains(LaunchArguments.ResetInstallationHistory) {
+            flow = .newInstallation
+        } else if arguments.contains(LaunchArguments.SimulateReinstall) {
+            flow = .reinstall
+        } else {
+            return
+        }
+
+        do {
+            try InstallationFlowPreparer().prepare(flow)
+        } catch {
+            fatalError("Could not prepare the \(flow) installation flow: \(error)")
+        }
+    }
+    #endif
 
     /// Use this to reset the application between tests.
     func resetApplication() {

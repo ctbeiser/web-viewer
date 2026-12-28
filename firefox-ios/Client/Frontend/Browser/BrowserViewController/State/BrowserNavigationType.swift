@@ -4,6 +4,7 @@
 
 import Foundation
 import enum MozillaAppServices.VisitType
+import QuickAnswersKit
 import SummarizeKit
 
 /// View types that the browser coordinator can navigate to
@@ -12,17 +13,19 @@ enum BrowserNavigationDestination: Equatable {
     case contextMenu
     case settings(Route.SettingsSection)
     case trackingProtectionSettings
+    case trackerBlockerSheet
     case tabTray(TabTrayPanelType)
     case bookmarksPanel
     case homepageZeroSearch
     case zeroSearch
     case shortcutsLibrary
-    case worldCupCountryPicker
-    case quickAnswers
+    case quickAnswers(transitionType: QuickAnswersTransitionType)
+    case foxDash
     case privacyNoticeLink(URL)
     case summarizer(config: SummarizerConfig, trigger: SummarizerTrigger)
     case certificatesFromErrorPage
     case nativeErrorPageLearnMore
+    case readerMode
 
     // Webpage views
     case link
@@ -52,7 +55,6 @@ struct NavigationDestination: Equatable {
     let visitType: VisitType?
     let contextMenuConfiguration: ContextMenuConfiguration?
     let errorPageURL: URL?
-    let certificateTitle: String?
 
     init(
         _ destination: BrowserNavigationDestination,
@@ -63,7 +65,6 @@ struct NavigationDestination: Equatable {
         visitType: VisitType? = nil,
         contextMenuConfiguration: ContextMenuConfiguration? = nil,
         errorPageURL: URL? = nil,
-        certificateTitle: String? = nil
     ) {
         self.destination = destination
         self.url = url
@@ -73,6 +74,5 @@ struct NavigationDestination: Equatable {
         self.visitType = visitType
         self.contextMenuConfiguration = contextMenuConfiguration
         self.errorPageURL = errorPageURL
-        self.certificateTitle = certificateTitle
     }
 }

@@ -2,10 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-/// We need these compile time checks so the app can be built with pre‑iOS 26 SDKs.
-/// Once our BR workflow switches to 26, we can remove them,
-/// as the runtime @available checks will be enough.
-#if canImport(FoundationModels)
 import FoundationModels
 import Foundation
 
@@ -30,9 +26,7 @@ final class LanguageModelSessionAdapter: LanguageModelSessionProtocol {
         options: GenerationOptions,
         isolation: isolated (any Actor)?
     ) async throws -> any LanguageModelResponseProtocol {
-        let realResponse: LanguageModelSession.Response<String> =
-            try await realSession.respond(to: prompt, options: options)
-        return realResponse
+        return try await realSession.respond(to: prompt, options: options) as LanguageModelSession.Response<String>
     }
 
     func streamResponse(
@@ -42,5 +36,3 @@ final class LanguageModelSessionAdapter: LanguageModelSessionProtocol {
         return realSession.streamResponse(to: prompt, options: options)
     }
 }
-
-#endif

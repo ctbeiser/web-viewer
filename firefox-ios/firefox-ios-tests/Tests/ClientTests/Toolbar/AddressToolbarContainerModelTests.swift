@@ -9,14 +9,14 @@ import XCTest
 
 final class AddressToolbarContainerModelTests: XCTestCase {
     private var mockProfile: MockProfile!
-    private var searchEnginesManager: SearchEnginesManagerProvider!
+    private var searchEnginesManager: SearchEnginesManager!
     private let windowUUID: WindowUUID = .XCTestDefaultUUID
 
     override func setUp() async throws {
         try await super.setUp()
-        await DependencyHelperMock().bootstrapDependencies()
+        await DependencyHelperMock().bootstrapDependencies(injectedFeatureFlagProvider: MockNimbusFeatureFlags())
 
-        mockProfile = MockProfile()
+        mockProfile = makeProfile()
         searchEnginesManager = await SearchEnginesManager(
             prefs: mockProfile.prefs,
             files: mockProfile.files,
@@ -151,7 +151,7 @@ final class AddressToolbarContainerModelTests: XCTestCase {
         // Verify leading action (share).
         let leadingAction = config.leadingPageActions.first
         XCTAssertNotNil(leadingAction)
-        XCTAssertEqual(leadingAction?.iconName, StandardImageIdentifiers.Medium.share)
+        XCTAssertEqual(leadingAction?.iconName, StandardImageIdentifiers.Medium.shareApple)
         XCTAssertTrue(leadingAction?.isEnabled ?? false)
 
         // Verify trailing action (reload).
@@ -178,6 +178,135 @@ final class AddressToolbarContainerModelTests: XCTestCase {
         XCTAssertNil(locationConfig.searchEngineImage)
         XCTAssertNil(locationConfig.searchTerm)
         XCTAssertNil(locationConfig.droppableUrl)
+    }
+
+    @MainActor
+    func testAddressToolbarConfig_withGoogleLensFeatureEnabled_configuresEditingAccessoryButton() {
+        let state = createToolbarState(isGoogleLensEnabled: true)
+        let model = createSubject(withState: state)
+        let expectedMenuElements = [
+            ToolbarMenuElement(
+                title: .AddressToolbar.GoogleLens.ContextMenu.TakePhotoActionTitle,
+                imageName: StandardImageIdentifiers.Large.screenshot,
+                a11yIdentifier: AccessibilityIdentifiers.Browser.AddressToolbar.googleLensTakePhotoAction,
+                onSelected: { _ in }
+            ),
+            ToolbarMenuElement(
+                title: .AddressToolbar.GoogleLens.ContextMenu.PhotoLibraryActionTitle,
+                imageName: StandardImageIdentifiers.Large.image,
+                a11yIdentifier: AccessibilityIdentifiers.Browser.AddressToolbar.googleLensPhotoLibraryAction,
+                onSelected: { _ in }
+            )
+        ]
+
+        XCTAssertEqual(state.addressToolbar.editingAccessoryAction?.actionType, .googleLens)
+        let accessoryAction = model.addressToolbarConfig.locationViewConfiguration.editingAccessoryAction
+        XCTAssertEqual(accessoryAction?.iconName, StandardImageIdentifiers.Medium.logoGoogleLens)
+        XCTAssertEqual(accessoryAction?.contextualHintType, TipKitHintType.googleLens.rawValue)
+        XCTAssertEqual(accessoryAction?.a11yLabel, .AddressToolbar.GoogleLens.A11yLabel)
+        XCTAssertEqual(accessoryAction?.menuElements, expectedMenuElements)
+    }
+
+    @MainActor
+    func testAddressToolbarConfig_withGoogleLensFeatureDisabled_doesNotConfigureEditingAccessoryButton() {
+        let state = createToolbarState()
+        let model = createSubject(withState: state)
+
+        XCTAssertNil(state.addressToolbar.editingAccessoryAction)
+        XCTAssertNil(model.addressToolbarConfig.locationViewConfiguration.editingAccessoryAction)
+    }
+
+    // MARK: - Search term in address bar
+
+    @MainActor
+    func testAddressToolbarConfig_whenFlagEnabled_andMultiWordSearchURL_displaysDecodedSearchTerm() {
+        let url = URL(string: "http://firefox.com/find?q=hello+world")
+        let model = createSubject(withState: createToolbarState(url: url), isSearchTermInAddressBarEnabled: true)
+        let locationConfig = model.addressToolbarConfig.locationViewConfiguration
+
+        XCTAssertEqual(locationConfig.searchTerm, "hello world")
+        XCTAssertTrue(locationConfig.shouldDisplaySearchTerm)
+    }
+
+    @MainActor
+    func testAddressToolbarConfig_whenFlagEnabled_andEmptySearchQuery_doesNotDisplaySearchTerm() {
+        let url = URL(string: "http://firefox.com/find?q=")
+        let model = createSubject(withState: createToolbarState(url: url), isSearchTermInAddressBarEnabled: true)
+        let locationConfig = model.addressToolbarConfig.locationViewConfiguration
+
+        XCTAssertFalse(locationConfig.shouldDisplaySearchTerm)
+    }
+
+    @MainActor
+    func testAddressToolbarConfig_whenFlagEnabled_andNonDefaultEngineSearchURL_displaysSearchTerm() {
+        let nonDefaultEngine = OpenSearchEngine(engineID: "other",
+                                                shortName: "Other",
+                                                telemetrySuffix: nil,
+                                                image: UIImage(),
+                                                searchTemplate: "http://example.com/search?q={searchTerms}",
+                                                suggestTemplate: nil,
+                                                trendingTemplate: nil,
+                                                isCustomEngine: true)
+        searchEnginesManager.orderedEngines.append(nonDefaultEngine)
+        let url = URL(string: "http://example.com/search?q=test")
+        let model = createSubject(withState: createToolbarState(url: url), isSearchTermInAddressBarEnabled: true)
+        let locationConfig = model.addressToolbarConfig.locationViewConfiguration
+
+        XCTAssertEqual(locationConfig.searchTerm, "test")
+        XCTAssertTrue(locationConfig.shouldDisplaySearchTerm)
+    }
+
+    @MainActor
+    func testAddressToolbarConfig_whenFlagEnabled_andDefaultEngineSearchURL_displaysSearchTerm() {
+        let url = URL(string: "http://firefox.com/find?q=test")
+        let model = createSubject(withState: createToolbarState(url: url), isSearchTermInAddressBarEnabled: true)
+        let locationConfig = model.addressToolbarConfig.locationViewConfiguration
+
+        XCTAssertEqual(locationConfig.url, url)
+        XCTAssertEqual(locationConfig.searchTerm, "test")
+        XCTAssertTrue(locationConfig.shouldDisplaySearchTerm)
+    }
+
+    @MainActor
+    func testAddressToolbarConfig_whenFlagDisabled_andDefaultEngineSearchURL_doesNotDisplaySearchTerm() {
+        let url = URL(string: "http://firefox.com/find?q=test")
+        let model = createSubject(withState: createToolbarState(url: url))
+        let locationConfig = model.addressToolbarConfig.locationViewConfiguration
+
+        XCTAssertEqual(locationConfig.url, url)
+        XCTAssertEqual(locationConfig.searchTerm, "test")
+        XCTAssertFalse(locationConfig.shouldDisplaySearchTerm)
+    }
+
+    @MainActor
+    func testAddressToolbarConfig_whenFlagEnabled_andNonSearchURL_doesNotDisplaySearchTerm() {
+        let url = URL(string: "https://mozilla.org")
+        let model = createSubject(withState: createToolbarState(url: url), isSearchTermInAddressBarEnabled: true)
+        let locationConfig = model.addressToolbarConfig.locationViewConfiguration
+
+        XCTAssertEqual(locationConfig.url, url)
+        XCTAssertNil(locationConfig.searchTerm)
+        XCTAssertFalse(locationConfig.shouldDisplaySearchTerm)
+    }
+
+    @MainActor
+    func testConfigureSkeletonAddressBar_whenFlagEnabled_andDefaultEngineSearchURL_displaysSearchTerm() {
+        let model = createSubject(withState: createToolbarState(), isSearchTermInAddressBarEnabled: true)
+        let tab = createTab(url: URL(string: "http://firefox.com/find?q=test"))
+        let locationConfig = model.getSkeletonAddressBarConfiguration(for: tab).locationViewConfiguration
+
+        XCTAssertEqual(locationConfig.searchTerm, "test")
+        XCTAssertTrue(locationConfig.shouldDisplaySearchTerm)
+    }
+
+    @MainActor
+    func testConfigureSkeletonAddressBar_whenFlagDisabled_andDefaultEngineSearchURL_doesNotDisplaySearchTerm() {
+        let model = createSubject(withState: createToolbarState())
+        let tab = createTab(url: URL(string: "http://firefox.com/find?q=test"))
+        let locationConfig = model.getSkeletonAddressBarConfiguration(for: tab).locationViewConfiguration
+
+        XCTAssertEqual(locationConfig.searchTerm, "test")
+        XCTAssertFalse(locationConfig.shouldDisplaySearchTerm)
     }
 
     @MainActor
@@ -253,27 +382,112 @@ final class AddressToolbarContainerModelTests: XCTestCase {
         XCTAssertFalse(viewModel.hasAlternativeLocationColor)
     }
 
+    @MainActor
+    func testTabsLongPress_inAddressToolbar_providesMenuWithAndWithoutTopTabs() throws {
+        for isShowingTopTabs in [true, false] {
+            let menu = UIMenu(children: [UIAction(title: "New Tab") { _ in }])
+            var requestedAction: ToolbarActionConfiguration.ActionType?
+            let model = createSubject(
+                withState: createToolbarState(isShowingNavigationToolbar: false,
+                                              isShowingTopTabs: isShowingTopTabs),
+                longPressMenuProvider: { actionType in
+                    requestedAction = actionType
+                    return menu
+                }
+            )
+            let tabs = try XCTUnwrap(model.browserActions.first {
+                $0.a11yId == AccessibilityIdentifiers.Toolbar.tabsButton
+            })
+
+            guard case let .menu(provider) = tabs.longPressBehavior else {
+                return XCTFail("Expected a tabs long-press menu, isShowingTopTabs: \(isShowingTopTabs)")
+            }
+            XCTAssertTrue(provider() === menu)
+            XCTAssertEqual(requestedAction, .tabs)
+        }
+    }
+
+    @MainActor
+    func testTabsLongPress_inNavigationToolbar_providesMenuWithAndWithoutTopTabs() throws {
+        for isShowingTopTabs in [true, false] {
+            let state = createToolbarState(isShowingTopTabs: isShowingTopTabs)
+            let appState = AppState(presentedComponents: PresentedComponentsState(components: [.toolbar(state)]))
+            let lens = AddressToolbarContainerLens(appState: appState, uuid: windowUUID)
+
+            let menu = UIMenu(children: [UIAction(title: "New Tab") { _ in }])
+            var requestedAction: ToolbarActionConfiguration.ActionType?
+            let model = NavigationToolbarContainerModel(
+                lens: lens,
+                longPressMenuProvider: { actionType in
+                    requestedAction = actionType
+                    return menu
+                },
+                windowUUID: windowUUID
+            )
+            let tabs = try XCTUnwrap(model.actions.first {
+                $0.a11yId == AccessibilityIdentifiers.Toolbar.tabsButton
+            })
+
+            guard case let .menu(provider) = tabs.longPressBehavior else {
+                return XCTFail("Expected a tabs long-press menu, isShowingTopTabs: \(isShowingTopTabs)")
+            }
+            XCTAssertTrue(provider() === menu)
+            XCTAssertEqual(requestedAction, .tabs)
+        }
+    }
+
     // MARK: - Private helpers
 
     @MainActor
-    private func createSubject(withState state: ToolbarState) -> AddressToolbarContainerModel {
+    func testEquality_whenStatesAreIdentical_modelsAreEqual() {
+        let state = createToolbarState()
+
+        XCTAssertEqual(createSubject(withState: state), createSubject(withState: state))
+    }
+
+    @MainActor
+    func testEquality_whenOnlyIsTranslucentDiffers_modelsAreNotEqual() {
+        let state = createToolbarState()
+        let opaqueModel = createSubject(withState: state.copy(isTranslucent: false))
+        let translucentModel = createSubject(withState: state.copy(isTranslucent: true))
+
+        XCTAssertNotEqual(opaqueModel, translucentModel)
+    }
+
+    @MainActor
+    private func createSubject(
+        withState state: ToolbarState,
+        isSearchTermInAddressBarEnabled: Bool = false,
+        longPressMenuProvider: @escaping AddressToolbarContainerModel.LongPressMenuProvider = { _ in nil }
+    ) -> AddressToolbarContainerModel {
+        let appState = AppState(presentedComponents: PresentedComponentsState(components: [.toolbar(state)]))
+        let lens = AddressToolbarContainerLens(appState: appState, uuid: windowUUID)
+        let featureFlagsProvider = MockNimbusFeatureFlags()
+        if isSearchTermInAddressBarEnabled {
+            featureFlagsProvider.enabledFlags = [.searchTermInAddressBar]
+        }
         return AddressToolbarContainerModel(state: state,
+                                            addressToolbarContainerLens: lens,
                                             profile: mockProfile,
+                                            searchEnginesManager: searchEnginesManager,
+                                            featureFlagsProvider: featureFlagsProvider,
+                                            longPressMenuProvider: longPressMenuProvider,
                                             windowUUID: windowUUID)
     }
 
-    private func createAddressBarState(withSearchEngine: SearchEngineModel?) -> AddressBarState {
+    private func createAddressBarState(
+        withSearchEngine: SearchEngineModel?,
+        isGoogleLensEnabled: Bool = false,
+        url: URL? = nil
+    ) -> AddressBarState {
         return AddressBarState(windowUUID: windowUUID,
-                               navigationActions: [],
-                               leadingPageActions: [],
-                               trailingPageActions: [],
-                               browserActions: [],
-                               borderPosition: nil,
-                               url: nil,
+                               editingAccessoryAction: makeEditingAccessoryAction(
+                                   isGoogleLensEnabled: isGoogleLensEnabled
+                               ),
+                               url: url,
                                searchTerm: nil,
-                               lockIconButtonA11yId: nil,
-                               lockIconImageName: nil,
-                               lockIconNeedsTheming: true,
+                               hasOnlySecureContent: nil,
+                               isWebsiteMode: false,
                                safeListedURLImageName: nil,
                                isEditing: false,
                                shouldShowKeyboard: true,
@@ -283,39 +497,74 @@ final class AddressToolbarContainerModelTests: XCTestCase {
                                canSummarize: false,
                                translationConfiguration: nil,
                                didStartTyping: false,
-                               isEmptySearch: true,
-                               alternativeSearchEngine: withSearchEngine)
+                               isEmptySearch: url == nil,
+                               alternativeSearchEngine: withSearchEngine,
+                               isNovaDesignEnabled: false)
+    }
+
+    private func makeEditingAccessoryAction(isGoogleLensEnabled: Bool) -> ToolbarActionConfiguration? {
+        guard isGoogleLensEnabled else { return nil }
+
+        return ToolbarActionConfiguration(
+            actionType: .googleLens,
+            iconName: StandardImageIdentifiers.Medium.logoGoogleLens,
+            isEnabled: true,
+            contextualHintType: TipKitHintType.googleLens.rawValue,
+            a11yLabel: .AddressToolbar.GoogleLens.A11yLabel,
+            a11yId: AccessibilityIdentifiers.Browser.AddressToolbar.googleLensButton,
+            menuElements: [
+                ToolbarMenuElementConfiguration(
+                    actionType: .googleLensTakePhoto,
+                    title: .AddressToolbar.GoogleLens.ContextMenu.TakePhotoActionTitle,
+                    imageName: StandardImageIdentifiers.Large.screenshot,
+                    a11yIdentifier: AccessibilityIdentifiers.Browser.AddressToolbar.googleLensTakePhotoAction
+                ),
+                ToolbarMenuElementConfiguration(
+                    actionType: .googleLensPhotoLibrary,
+                    title: .AddressToolbar.GoogleLens.ContextMenu.PhotoLibraryActionTitle,
+                    imageName: StandardImageIdentifiers.Large.image,
+                    a11yIdentifier: AccessibilityIdentifiers.Browser.AddressToolbar.googleLensPhotoLibraryAction
+                )
+            ])
     }
 
     private func createBasicNavigationBarState() -> NavigationBarState {
         return NavigationBarState(windowUUID: windowUUID,
-                                  actions: [],
-                                  displayBorder: false,
-                                  middleButton: .newTab)
+                                  middleButton: .newTab,
+                                  isNovaDesignEnabled: false)
     }
 
     private func createToolbarState(toolbarPosition: AddressToolbarPosition = .top,
                                     isShowingNavigationToolbar: Bool = true,
-                                    isShowingTopTabs: Bool = true) -> ToolbarState {
+                                    isShowingTopTabs: Bool = true,
+                                    isGoogleLensEnabled: Bool = false,
+                                    url: URL? = nil) -> ToolbarState {
         return ToolbarState(windowUUID: windowUUID,
                             toolbarPosition: toolbarPosition,
                             toolbarLayout: .version1,
                             tabTrayButtonStyle: .number,
                             isPrivateMode: false,
-                            addressToolbar: createAddressBarState(withSearchEngine: nil),
+                            addressToolbar: createAddressBarState(
+                                withSearchEngine: nil,
+                                isGoogleLensEnabled: isGoogleLensEnabled,
+                                url: url
+                            ),
                             navigationToolbar: createBasicNavigationBarState(),
                             isShowingNavigationToolbar: isShowingNavigationToolbar,
                             isShowingTopTabs: isShowingTopTabs,
                             canGoBack: true,
                             canGoForward: true,
                             numberOfTabs: 1,
-                            scrollAlpha: 1,
                             showMenuWarningBadge: false,
                             canShowNavigationHint: false,
                             shouldAnimate: false,
                             isTranslucent: false,
+                            isTranslationsEnabled: true,
                             previousTabScreenshot: nil,
-                            nextTabScreenshot: nil)
+                            nextTabScreenshot: nil,
+                            isAddressBarMinimized: false,
+                            isAccessoryViewVisible: false,
+                            isScrolled: false)
     }
 
     private func createToolbarStateWithAlternativeSearchEngine(searchEngine: SearchEngineModel) -> ToolbarState {
@@ -331,13 +580,16 @@ final class AddressToolbarContainerModelTests: XCTestCase {
                             canGoBack: true,
                             canGoForward: true,
                             numberOfTabs: 1,
-                            scrollAlpha: 1,
                             showMenuWarningBadge: false,
                             canShowNavigationHint: false,
                             shouldAnimate: false,
                             isTranslucent: false,
+                            isTranslationsEnabled: true,
                             previousTabScreenshot: nil,
-                            nextTabScreenshot: nil)
+                            nextTabScreenshot: nil,
+                            isAddressBarMinimized: false,
+                            isAccessoryViewVisible: false,
+                            isScrolled: false)
     }
 
     @MainActor

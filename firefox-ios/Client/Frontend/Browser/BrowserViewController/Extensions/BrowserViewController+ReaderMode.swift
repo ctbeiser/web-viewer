@@ -58,6 +58,12 @@ extension BrowserViewController: ReaderModeStyleViewModelDelegate {
 }
 
 extension BrowserViewController {
+    /// Uses the tab's committed URL instead of `ReaderMode.state`, since that state is updated
+    /// asynchronously by the page script and can still describe the previous page while navigating.
+    func isShowingReaderMode(tab: Tab) -> Bool {
+        return tab.url?.isReaderModeURL ?? false
+    }
+
     func updateReaderModeBar() {
         guard let readerModeBar = readerModeBar else { return }
         readerModeBar.applyTheme(theme: themeManager.getCurrentTheme(for: windowUUID))
@@ -70,9 +76,12 @@ extension BrowserViewController {
             readerModeBar.unread = true
             readerModeBar.added = false
         }
-        readerModeBar.updateContent(
-            shouldShowSummarizerButton: browserViewControllerState?.shouldShowReaderModeBarSummarizerButton ?? false
-        )
+
+        let shouldShowReaderModeBarSummarizerButton = browserViewControllerLens?
+            .browserViewControllerState
+            .shouldShowReaderModeBarSummarizerButton ?? false
+
+        readerModeBar.updateContent(shouldShowSummarizerButton: shouldShowReaderModeBarSummarizerButton)
     }
 
     func showReaderModeBar(animated: Bool) {
@@ -93,9 +102,7 @@ extension BrowserViewController {
 
         updateReaderModeBar()
 
-        if !isSnapKitRemovalEnabled {
-            updateViewConstraints()
-        } else if needsConstraintsUpdate, let readerModeBar {
+        if needsConstraintsUpdate, let readerModeBar {
             browserLayoutManager.addReaderModeBarHeight(readerModeBar)
         }
     }
@@ -109,10 +116,6 @@ extension BrowserViewController {
             header.removeArrangedView(readerModeBar)
         }
         self.readerModeBar = nil
-
-        if !isSnapKitRemovalEnabled {
-            updateViewConstraints()
-        }
     }
 
     /// There are two ways we can enable reader mode. In the simplest case we open a URL to our internal reader mode
@@ -127,7 +130,7 @@ extension BrowserViewController {
         let forwardList = webView.backForwardList.forwardList
 
         guard let currentURL = webView.backForwardList.currentItem?.url,
-                let readerModeURL = currentURL.encodeReaderModeURL(WebServer.sharedInstance.baseReaderModeURL())
+              let readerModeURL = currentURL.encodeReaderModeURL(ReaderModeSchemeHandler.currentBaseURL)
         else { return }
         zoomPageHandleEnterReaderMode()
         if backList.count > 1 && backList.last?.url == readerModeURL {

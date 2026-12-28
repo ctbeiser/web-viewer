@@ -8,15 +8,16 @@ import Glean
 import MozillaAppServices
 import OnboardingKit
 
+enum Links {
+    static let termsOfService = "https://www.mozilla.org/about/legal/terms/firefox/"
+    static let privacyNotice = "https://www.mozilla.org/privacy/firefox/"
+}
+
 struct TermsOfServiceManager: FeatureFlaggable, Sendable {
     var prefs: Prefs
 
     init(prefs: Prefs) {
         self.prefs = prefs
-    }
-
-    var isModernOnboardingEnabled: Bool {
-        featureFlagsProvider.isEnabled(.modernOnboardingUI)
     }
 
     var isFeatureEnabled: Bool {
@@ -88,17 +89,20 @@ struct TermsOfServiceManager: FeatureFlaggable, Sendable {
                 EmbeddedLink(
                     fullText: termsOfUseAgreement,
                     linkText: termsOfUseLink,
-                    action: .openTermsOfService
+                    action: .openTermsOfService,
+                    accessibilityIdentifier: AccessibilityIdentifiers.TermsOfService.termsOfServiceAgreement
                 ),
                 EmbeddedLink(
                     fullText: privacyAgreement,
                     linkText: privacyNoticeLink,
-                    action: .openPrivacyNotice
+                    action: .openPrivacyNotice,
+                    accessibilityIdentifier: AccessibilityIdentifiers.TermsOfService.privacyNoticeAgreement
                 ),
                 EmbeddedLink(
                     fullText: manageAgreement,
                     linkText: manageLink,
-                    action: .openManageSettings
+                    action: .openManageSettings,
+                    accessibilityIdentifier: AccessibilityIdentifiers.TermsOfService.manageDataCollectionAgreement
                 )
             ]
         )

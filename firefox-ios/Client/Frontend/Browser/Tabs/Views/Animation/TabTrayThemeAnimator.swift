@@ -9,8 +9,8 @@ protocol TabTrayAnimationDelegate: AnyObject {
 }
 
 @MainActor
-class TabTrayThemeAnimator {
-    struct UX {
+final class TabTrayThemeAnimator {
+    enum UX {
         static let animationDuration: CFTimeInterval = 0.25
     }
 

@@ -4,12 +4,12 @@
 
 import UIKit
 
-private struct UX {
+private enum UX {
     static let maxTabCount = 99
     static let infinitySymbol = "\u{221E}"
 }
 
-/// Adds tab-count display capability to any ToolbaButton subclass.
+/// Adds tab-count display capability to any ToolbarButton subclass.
 protocol TabCountable: AnyObject {
     /// Updates accessibility value, large-content title, and returns the
     /// display string for the current tab count.
